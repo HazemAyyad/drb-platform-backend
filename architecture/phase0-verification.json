@@ -1,0 +1,62 @@
+{
+  "date": "2026-11-19",
+  "legacy_unchanged": true,
+  "checks": [
+    {
+      "source": "C:\\laragon\\www\\doctor-bike",
+      "target": "C:\\laragon\\www\\retail-platform-backend",
+      "sha": "cfc6673978cd2c7f60cab44f21de53a3fb0417d8",
+      "source_branch": "main",
+      "legacy_status": "clean",
+      "head_commits": 1072,
+      "all_reachable_commits": 1074,
+      "archived_refs": 33,
+      "excluded_files": 1261,
+      "modified_inherited_files": [
+        ".env.example",
+        ".github/workflows/store-quality.yml",
+        ".gitignore"
+      ],
+      "line_ending_only_files": 44,
+      "no_remote": true,
+      "independent_objects": true
+    },
+    {
+      "source": "C:\\flutter_projects\\doctorbike",
+      "target": "C:\\flutter_projects\\retail-platform-admin-app",
+      "sha": "471c3afbaf2f7bdae3e4f021cf15b90bbb56f9b8",
+      "source_branch": "main",
+      "legacy_status": "clean",
+      "head_commits": 858,
+      "all_reachable_commits": 860,
+      "archived_refs": 14,
+      "excluded_files": 0,
+      "modified_inherited_files": [
+        ".gitignore",
+        "test/product_sale_status_test.dart"
+      ],
+      "line_ending_only_files": 326,
+      "no_remote": true,
+      "independent_objects": true
+    },
+    {
+      "source": "C:\\flutter_projects\\doctorbike_store",
+      "target": "C:\\flutter_projects\\retail-platform-store-app",
+      "sha": "bca71c6e6fed95bc879b3179a4f7583da504b465",
+      "source_branch": "master",
+      "legacy_status": "?? android/build/",
+      "head_commits": 70,
+      "all_reachable_commits": 70,
+      "archived_refs": 12,
+      "excluded_files": 2,
+      "modified_inherited_files": [
+        ".github/workflows/store-quality.yml",
+        ".gitignore",
+        "tool/test-store.ps1"
+      ],
+      "line_ending_only_files": 124,
+      "no_remote": true,
+      "independent_objects": true
+    }
+  ]
+}

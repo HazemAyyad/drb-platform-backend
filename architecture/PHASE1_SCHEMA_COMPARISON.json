@@ -1,0 +1,2255 @@
+{
+  "reference_table_count": 289,
+  "fresh_table_count": 290,
+  "migrations_applied": 439,
+  "missing_tables": [],
+  "extra_tables": [
+    "suspended_instant_sale_revisions"
+  ],
+  "missing_columns": {},
+  "extra_columns": {
+    "bills": [
+      "discount"
+    ],
+    "box_logs": [
+      "transfered_balance"
+    ],
+    "goals": [
+      "main_value"
+    ],
+    "instant_sales": [
+      "maintenance_cost"
+    ],
+    "products": [
+      "department_id",
+      "name",
+      "sub_department_id"
+    ],
+    "sizes": [
+      "product_id"
+    ]
+  },
+  "type_or_nullability_differences": [
+    {
+      "table": "accounting_cutovers",
+      "column": "journal_entry_ids",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "accounting_cutovers",
+      "column": "snapshot",
+      "reference": {
+        "type": "longtext",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": false
+      }
+    },
+    {
+      "table": "accounting_journal_entries",
+      "column": "metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "accounting_journal_lines",
+      "column": "metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "accounting_projection_failures",
+      "column": "context",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "admin_notifications",
+      "column": "data",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "app_development_tasks",
+      "column": "tags",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "asset_logs",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "assets",
+      "column": "depreciation_price",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "assets",
+      "column": "depreciation_rate",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "assets",
+      "column": "media",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "assets",
+      "column": "months_number",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "assets",
+      "column": "price",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "attendance_devices",
+      "column": "metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "bill_items",
+      "column": "price",
+      "reference": {
+        "type": "float",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "decimal(14,4)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "bill_items",
+      "column": "status",
+      "reference": {
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "varchar(255)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "bills",
+      "column": "status",
+      "reference": {
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "varchar(255)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "bills",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "box_logs",
+      "column": "type",
+      "reference": {
+        "type": "varchar(255)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "varchar(32)",
+        "nullable": true
+      }
+    },
+    {
+      "table": "box_logs",
+      "column": "value",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "boxes",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "categories",
+      "column": "dateAdd",
+      "reference": {
+        "type": "datetime",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "timestamp",
+        "nullable": true
+      }
+    },
+    {
+      "table": "categories",
+      "column": "dateEdit",
+      "reference": {
+        "type": "datetime",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "timestamp",
+        "nullable": true
+      }
+    },
+    {
+      "table": "categories",
+      "column": "isShow",
+      "reference": {
+        "type": "tinyint(1)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "tinyint(1)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "categories",
+      "column": "nameAr",
+      "reference": {
+        "type": "varchar(255)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "varchar(255)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "cron_job_logs",
+      "column": "payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "debt_ledger_activity_logs",
+      "column": "meta",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "debt_transactions",
+      "column": "receipt_images",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "debts",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "deposits",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "destructions",
+      "column": "media",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "draws",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "employee_activity_logs",
+      "column": "metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_attendance_adjustments",
+      "column": "after_values",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_attendance_adjustments",
+      "column": "before_values",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_details",
+      "column": "debts",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_details",
+      "column": "hour_work_price",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_details",
+      "column": "overtime_work_price",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_details",
+      "column": "salary",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_details",
+      "column": "total_work_hours",
+      "reference": {
+        "type": "float",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "employee_details",
+      "column": "weekly_days_off",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_notifications",
+      "column": "data",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_orders",
+      "column": "status",
+      "reference": {
+        "type": "varchar(255)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "varchar(255)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "employee_permission_audits",
+      "column": "metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_point_rule_executions",
+      "column": "details",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_point_rules",
+      "column": "settings",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_reminder_histories",
+      "column": "meta",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_reminders",
+      "column": "repeat_days",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_salary_periods",
+      "column": "calculation_snapshot",
+      "reference": {
+        "type": "longtext",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": false
+      }
+    },
+    {
+      "table": "employee_task_occurrence_subtasks",
+      "column": "admin_img",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_task_occurrence_subtasks",
+      "column": "employee_img",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_task_occurrences",
+      "column": "admin_img",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_task_occurrences",
+      "column": "employee_img",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_task_template_subtasks",
+      "column": "admin_img",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_task_templates",
+      "column": "admin_img",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_task_templates",
+      "column": "recurrence_config",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "employee_task_timeline",
+      "column": "metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "expenses",
+      "column": "media",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "expenses",
+      "column": "price",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "fingerprint_device_users",
+      "column": "raw_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "fingerprint_raw_logs",
+      "column": "raw_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "followup_activity_logs",
+      "column": "changes",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "followups",
+      "column": "product_id",
+      "reference": {
+        "type": "varchar(255)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "bigint unsigned",
+        "nullable": true
+      }
+    },
+    {
+      "table": "goals",
+      "column": "achievement_percentage",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "goals",
+      "column": "current_value",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "decimal(14,4)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "goals",
+      "column": "form",
+      "reference": {
+        "type": "varchar(255)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "varchar(50)",
+        "nullable": true
+      }
+    },
+    {
+      "table": "goals",
+      "column": "scope",
+      "reference": {
+        "type": "varchar(255)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "varchar(20)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "goals",
+      "column": "targeted_value",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "incoming_checks",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "instant_buyings",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "instant_sale_revisions",
+      "column": "after_snapshot",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "instant_sale_revisions",
+      "column": "before_snapshot",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "instant_sale_revisions",
+      "column": "metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "instant_sales",
+      "column": "additional_notes",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "instant_sales",
+      "column": "cost",
+      "reference": {
+        "type": "float",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "instant_sales",
+      "column": "discount",
+      "reference": {
+        "type": "float",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "instant_sales",
+      "column": "quantity",
+      "reference": {
+        "type": "int(11)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "int",
+        "nullable": false
+      }
+    },
+    {
+      "table": "instant_sales",
+      "column": "total_cost",
+      "reference": {
+        "type": "float",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "inventory_cost_reviews",
+      "column": "evidence",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "invoices",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "logs",
+      "column": "description",
+      "reference": {
+        "type": "mediumtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "text",
+        "nullable": true
+      }
+    },
+    {
+      "table": "maintenance",
+      "column": "additional_charges",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "maintenance",
+      "column": "files",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "maintenance",
+      "column": "service_lines",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "maintenance_activity_logs",
+      "column": "metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "maintenance_daily_closing_requests",
+      "column": "cash_counts",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "maintenance_daily_closing_requests",
+      "column": "transfers",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "meta_catalog_product_sets",
+      "column": "filter_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "meta_catalog_product_syncs",
+      "column": "payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "meta_catalog_sync_logs",
+      "column": "request_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "meta_catalog_sync_logs",
+      "column": "response_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "notes",
+      "column": "body_json",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "notes",
+      "column": "labels",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "notification_policies",
+      "column": "recipient_roles",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "notification_policies",
+      "column": "recipient_user_ids",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "notification_policy_audits",
+      "column": "after",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "notification_policy_audits",
+      "column": "before",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_audit_events",
+      "column": "after_values",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_audit_events",
+      "column": "before_values",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_banners",
+      "column": "content_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_banners",
+      "column": "title_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_categories",
+      "column": "description_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_categories",
+      "column": "name_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": false
+      }
+    },
+    {
+      "table": "online_store_home_sections",
+      "column": "selection_config",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_home_sections",
+      "column": "title_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_listings",
+      "column": "badge_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_listings",
+      "column": "description_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_listings",
+      "column": "detail_presentation",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_listings",
+      "column": "name_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_listings",
+      "column": "readiness_issues",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_media_presentations",
+      "column": "media_metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_notification_broadcasts",
+      "column": "body_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": false
+      }
+    },
+    {
+      "table": "online_store_notification_broadcasts",
+      "column": "title_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": false
+      }
+    },
+    {
+      "table": "online_store_popup_campaigns",
+      "column": "button_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_popup_campaigns",
+      "column": "content_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_popup_campaigns",
+      "column": "title_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": false
+      }
+    },
+    {
+      "table": "online_store_promotions",
+      "column": "description_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_settings",
+      "column": "cancellation_policy_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_settings",
+      "column": "enabled_languages",
+      "reference": {
+        "type": "longtext",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": false
+      }
+    },
+    {
+      "table": "online_store_settings",
+      "column": "return_policy_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_settings",
+      "column": "terms_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "online_store_settings",
+      "column": "warranty_policy_translations",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "outgoing_checks",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "partnerships",
+      "column": "partnership_percentage",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "partnerships",
+      "column": "share",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "product_development_activity_logs",
+      "column": "changes",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "products",
+      "column": "is_sold_with_paper",
+      "reference": {
+        "type": "tinyint(1)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "tinyint(1)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "products",
+      "column": "meta_catalog_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "products",
+      "column": "min_sale_price",
+      "reference": {
+        "type": "decimal(10,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "decimal(14,4)",
+        "nullable": true
+      }
+    },
+    {
+      "table": "products",
+      "column": "min_stock",
+      "reference": {
+        "type": "int(11)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "int",
+        "nullable": false
+      }
+    },
+    {
+      "table": "products",
+      "column": "nameAr",
+      "reference": {
+        "type": "varchar(255)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "varchar(255)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "products",
+      "column": "price",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "products",
+      "column": "rate",
+      "reference": {
+        "type": "float",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "products",
+      "column": "rotation_date",
+      "reference": {
+        "type": "decimal(10,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "date",
+        "nullable": true
+      }
+    },
+    {
+      "table": "profit_sales",
+      "column": "total_cost",
+      "reference": {
+        "type": "float",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "project_expenses",
+      "column": "expenses",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "projects",
+      "column": "achievement_percentage",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "projects",
+      "column": "images",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "projects",
+      "column": "project_cost",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": true
+      }
+    },
+    {
+      "table": "purchase_activity_logs",
+      "column": "after_values",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "purchase_activity_logs",
+      "column": "before_values",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "purchase_activity_logs",
+      "column": "meta",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "purchase_invoice_purge_backups",
+      "column": "result_summary",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "purchase_products",
+      "column": "price",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "purchase_returns",
+      "column": "price",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "returns",
+      "column": "total",
+      "reference": {
+        "type": "double(8,2)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "double",
+        "nullable": false
+      }
+    },
+    {
+      "table": "salary_payment_batches",
+      "column": "invoice_img",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "salary_payment_batches",
+      "column": "media",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "sales_daily_closing_requests",
+      "column": "cash_counts",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "sales_daily_closing_requests",
+      "column": "sales_orders_cash_counts",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "sales_daily_closing_requests",
+      "column": "transfers",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "sales_daily_sessions",
+      "column": "opening_balances",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "sales_daily_sessions",
+      "column": "sales_orders_opening_balances",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "sales_orders",
+      "column": "additional_notes",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "sales_orders",
+      "column": "address_snapshot",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "size_colors",
+      "column": "meta_catalog_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_device_activity_logs",
+      "column": "command_value",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_device_schedules",
+      "column": "command_value",
+      "reference": {
+        "type": "longtext",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": false
+      }
+    },
+    {
+      "table": "smart_device_schedules",
+      "column": "commands",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_device_schedules",
+      "column": "recurrence_config",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_device_schedules",
+      "column": "repeat_days",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_devices",
+      "column": "last_status",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_devices",
+      "column": "raw_metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_home_event_logs",
+      "column": "context",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_home_tuya_users",
+      "column": "raw_metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_homes",
+      "column": "raw_metadata",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_scene_executions",
+      "column": "details",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "smart_scenes",
+      "column": "actions",
+      "reference": {
+        "type": "longtext",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": false
+      }
+    },
+    {
+      "table": "smart_scenes",
+      "column": "conditions",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "social_contacts",
+      "column": "raw_profile",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "social_messages",
+      "column": "raw_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "social_messages",
+      "column": "response_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "stock_image_exports",
+      "column": "filters",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "stock_image_exports",
+      "column": "source_summary",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "sub_employee_tasks",
+      "column": "status",
+      "reference": {
+        "type": "varchar(50)",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "varchar(255)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "support_conversations",
+      "column": "context_snapshot",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "suspended_instant_sales",
+      "column": "note_log",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "suspended_instant_sales",
+      "column": "payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": false
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": false
+      }
+    },
+    {
+      "table": "users",
+      "column": "admin_sections",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "users",
+      "column": "ui_preferences",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "whatsapp_accounts",
+      "column": "settings",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "whatsapp_conversations",
+      "column": "automation_data",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "whatsapp_messages",
+      "column": "raw_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "whatsapp_messages",
+      "column": "response_payload",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    },
+    {
+      "table": "whatsapp_templates",
+      "column": "variables",
+      "reference": {
+        "type": "longtext",
+        "nullable": true
+      },
+      "fresh": {
+        "type": "json",
+        "nullable": true
+      }
+    }
+  ],
+  "scope": "Columns/types/nullability only. Defaults, indexes, FKs and data are not asserted equivalent. Integer display widths are normalized; MariaDB longtext vs MySQL JSON is reported."
+}

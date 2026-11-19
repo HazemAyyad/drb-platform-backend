@@ -1,0 +1,84 @@
+name: Phase 0 backend quality
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+      CACHE_DRIVER: array
+      SESSION_DRIVER: array
+      MAIL_MAILER: array
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, mbstring, gd, zip, bcmath, intl
+          coverage: none
+      - run: python ci/repository-hygiene.py
+      - run: composer install --no-interaction --prefer-dist --no-scripts --no-plugins
+      - run: python ci/php-lint.py
+      - name: Pint inherited formatting report
+        continue-on-error: true
+        timeout-minutes: 10
+        run: php vendor/bin/pint --test
+      - name: Allowlisted tests without application boot or database services
+        run: php vendor/bin/phpunit -c ci/phpunit-phase0.xml --no-coverage
+  phase1-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-root-password
+          MYSQL_DATABASE: retail_platform_phase1_test_ci
+          MYSQL_USER: retail_phase1
+          MYSQL_PASSWORD: disposable-test-password
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -h localhost -pdisposable-root-password" --health-interval=10s --health-timeout=5s --health-retries=10
+    env:
+      APP_ENV: testing
+      APP_DEBUG: 'false'
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: retail_platform_phase1_test_ci
+      DB_USERNAME: retail_phase1
+      DB_PASSWORD: disposable-test-password
+      RETAIL_DISPOSABLE_DB: retail_platform_phase1_test_ci
+      ONLINE_STORE_DISPOSABLE_DB: 'true'
+      ONLINE_STORE_DISPOSABLE_DB_NAME: retail_platform_phase1_test_ci
+      CACHE_DRIVER: array
+      SESSION_DRIVER: array
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+      BROADCAST_DRIVER: 'null'
+      SECURITY_CENTER_GEOLOCATION_ENABLED: 'false'
+      PLATFORM_MODE: legacy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, pdo_sqlite, mbstring, gd, zip, bcmath, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-scripts --no-plugins
+      - name: Fresh source migrations and neutral tenant baseline
+        run: php ci/phase1-audit.php
+      - name: Compare column metadata with the read-only reference
+        run: python ci/compare-phase1-schema.py
+      - name: Security and baseline smoke checks
+        run: php vendor/bin/phpunit -c ci/phpunit-phase1.xml --no-coverage

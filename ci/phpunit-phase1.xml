@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="../vendor/autoload.php" colors="true" cacheDirectory="../.phase1/phpunit-cache">
+  <testsuites><testsuite name="Phase1DisposableBaseline">
+    <directory>../tests/Feature/Phase1</directory>
+    <directory>../tests/Unit/Phase1</directory>
+  </testsuite></testsuites>
+  <php>
+    <env name="APP_ENV" value="testing" force="true"/>
+    <env name="DB_CONNECTION" value="mysql" force="true"/>
+    <env name="ONLINE_STORE_DISPOSABLE_DB" value="true" force="true"/>
+    <env name="CACHE_DRIVER" value="array" force="true"/>
+    <env name="SESSION_DRIVER" value="array" force="true"/>
+    <env name="MAIL_MAILER" value="array" force="true"/>
+    <env name="BROADCAST_DRIVER" value="null" force="true"/>
+    <env name="SECURITY_CENTER_GEOLOCATION_ENABLED" value="false" force="true"/>
+  </php>
+</phpunit>
