@@ -15,6 +15,10 @@ class SecurityAccessService
 
     public function tablesReady(): bool
     {
+        if (app(\App\Tenancy\TenantContext::class)->active()) {
+            // The legacy process-wide flag must not be reused across stores.
+            return Schema::hasTable('security_ip_blocks') && Schema::hasTable('security_access_visitors');
+        }
         if (self::$tablesReady !== null) {
             return self::$tablesReady;
         }

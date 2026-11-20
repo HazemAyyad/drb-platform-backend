@@ -90,3 +90,4 @@ build/
 # Phase 1 disposable audit databases and logs
 .phase1/
 .phase2/
+.phase3/

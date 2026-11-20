@@ -30,7 +30,7 @@ class RouteServiceProvider extends ServiceProvider
         $this->routes(function () {
             Route::middleware('web')->prefix('platform')->name('platform.')
                 ->group(base_path('routes/platform.php'));
-            Route::middleware(['api', \App\Http\Middleware\EnforceAdminSections::class])
+            Route::middleware([config('platform.mode') === 'platform' ? 'tenant-api' : 'api', \App\Http\Middleware\EnforceAdminSections::class])
                 ->prefix('api')
                 ->group(base_path('routes/api.php'));
 

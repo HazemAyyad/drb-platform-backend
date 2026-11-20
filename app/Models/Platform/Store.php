@@ -9,7 +9,9 @@ class Store extends PlatformModel
 {
     protected $fillable = ['organization_id', 'name', 'slug', 'business_type', 'timezone', 'currency'];
 
-    protected $hidden = ['database_name'];
+    protected $hidden = ['database_name', 'connection_config'];
+
+    protected $casts = ['connection_config' => 'encrypted:array'];
 
     public function organization(): BelongsTo
     {
@@ -19,5 +21,10 @@ class Store extends PlatformModel
     public function subscriptions(): HasMany
     {
         return $this->hasMany(Subscription::class);
+    }
+
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(StoreMembership::class);
     }
 }

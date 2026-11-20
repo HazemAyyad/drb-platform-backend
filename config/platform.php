@@ -1,8 +1,12 @@
 <?php
 
 return [
-    // Platform mode exposes only /platform central administration. Operational
-    // APIs stay closed until store-scoped authentication and resolution exist.
+    // Platform mode exposes central administration and the audited tenant routes
+    // below. Every other operational route remains closed.
     'mode' => env('PLATFORM_MODE', 'legacy'),
     'inventory_audit_token' => env('INVENTORY_AUDIT_TOKEN'),
+    // Expand this audited compatibility surface only alongside isolation and
+    // side-effect tests. Customer APIs, uploads, jobs and integrations stay shut.
+    'tenant_routes' => ['POST api/me', 'GET api/app/settings', 'POST api/update/profile'],
+    'tenant_rate_limit' => 120,
 ];

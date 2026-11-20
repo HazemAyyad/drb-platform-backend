@@ -30,6 +30,13 @@ class Kernel extends HttpKernel
      * @var array<string, array<int, class-string|string>>
      */
     protected $middlewareGroups = [
+        'tenant-api' => [
+            \App\Http\Middleware\EnforceSecurityIpBlock::class,
+            \App\Http\Middleware\MonitorSecurityAccess::class,
+            \App\Http\Middleware\TenantRateLimit::class,
+            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            \App\Http\Middleware\SetLocale::class,
+        ],
         'web' => [
             \App\Http\Middleware\EncryptCookies::class,
             \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,

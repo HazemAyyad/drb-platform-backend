@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Support\Platform\PlatformDatabase;
+use App\Tenancy\TenantRuntime;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,6 +23,12 @@ class EnsureApplicationMode
             config()->set('session.path', '/platform');
 
             return $next($request);
+        }
+        if (config('platform.mode') === 'platform'
+            && in_array($request->method().' '.$request->path(), config('platform.tenant_routes', []), true)) {
+            PlatformDatabase::assertConfigured();
+
+            return app(TenantRuntime::class)->handle($request, $next);
         }
         if (config('platform.mode') !== 'legacy') {
             // Fail closed: a flag must never expose legacy APIs as a tenant

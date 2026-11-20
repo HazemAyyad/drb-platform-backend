@@ -138,7 +138,8 @@ final class PlatformResources
             $record = $record->newQuery()->lockForUpdate()->findOrFail($record->id);
             $blocked = match (true) {
                 $record instanceof Organization => $record->stores()->exists(),
-                $record instanceof Store => $record->status !== 'draft' || $record->subscriptions()->exists(),
+                $record instanceof Store => $record->status !== 'draft' || $record->database_name !== null
+                    || $record->subscriptions()->exists() || $record->memberships()->exists(),
                 $record instanceof Plan => $record->subscriptions()->exists(),
                 $record instanceof Subscription => $record->status !== 'cancelled',
                 default => true,

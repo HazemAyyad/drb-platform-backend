@@ -33,6 +33,8 @@ jobs:
         run: php vendor/bin/phpunit -c ci/phpunit-phase0.xml --no-coverage
       - name: Central platform isolated SQLite checks
         run: php vendor/bin/phpunit -c ci/phpunit-phase2.xml --no-coverage
+      - name: Tenant runtime SQLite isolation checks
+        run: php vendor/bin/phpunit -c ci/phpunit-phase3.xml --no-coverage
   phase1-baseline:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -117,3 +119,30 @@ jobs:
       - run: composer install --no-interaction --prefer-dist --no-scripts --no-plugins
       - name: Central administration with tenant PDO forbidden
         run: php vendor/bin/phpunit -c ci/phpunit-phase2.xml --no-coverage
+  phase3-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-root-password
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -h localhost -pdisposable-root-password" --health-interval=10s --health-timeout=5s --health-retries=10
+    env:
+      APP_ENV: testing
+      PHASE3_CI_ROOT_PASSWORD: disposable-root-password
+      PHASE3_MYSQL_CONFIG: .phase3/connections.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, pdo_sqlite, mbstring, gd, zip, bcmath, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-scripts --no-plugins
+      - name: Create three empty disposable schemas with separate accounts
+        run: php ci/create-phase3-ci-fixtures.php
+      - name: Colliding IDs, revocation and request cleanup on real MySQL
+        run: php vendor/bin/phpunit -c ci/phpunit-phase3.xml --no-coverage

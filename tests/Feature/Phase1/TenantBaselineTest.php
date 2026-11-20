@@ -120,14 +120,20 @@ class TenantBaselineTest extends TestCase
 
     public function test_platform_and_invalid_modes_fail_closed_before_database_access(): void
     {
-        foreach (['platform', 'invalid', ''] as $mode) {
-            config()->set('platform.mode', $mode);
-            DB::enableQueryLog();
-            DB::flushQueryLog();
-            $this->postJson('/api/login', ['email' => 'owner@example.test', 'password' => 'test-only'])
-                ->assertStatus(503)->assertJsonPath('code', 'platform_runtime_unavailable');
-            $this->assertSame([], DB::getQueryLog());
-            DB::disableQueryLog();
+        $connection = DB::connection();
+        $originalMode = config('platform.mode');
+        try {
+            foreach (['platform', 'invalid', ''] as $mode) {
+                config()->set('platform.mode', $mode);
+                $connection->enableQueryLog();
+                $connection->flushQueryLog();
+                $this->postJson('/api/login', ['email' => 'owner@example.test', 'password' => 'test-only'])
+                    ->assertStatus(503)->assertJsonPath('code', 'platform_runtime_unavailable');
+                $this->assertSame([], $connection->getQueryLog());
+                $connection->disableQueryLog();
+            }
+        } finally {
+            config()->set('platform.mode', $originalMode);
         }
     }
 

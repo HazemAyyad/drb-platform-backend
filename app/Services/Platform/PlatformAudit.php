@@ -27,7 +27,7 @@ final class PlatformAudit
             return null;
         }
         foreach ($data as $key => $value) {
-            if (preg_match('/password|token|secret|credential|database_name/i', (string) $key)) {
+            if (preg_match('/password|token|secret|credential|database_name|connection_config/i', (string) $key)) {
                 unset($data[$key]);
             } elseif (is_array($value)) {
                 $data[$key] = $this->redact($value);

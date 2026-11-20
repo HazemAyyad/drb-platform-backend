@@ -57,11 +57,8 @@ class PlatformAdminTest extends TestCase
                 'prefix' => '', 'foreign_key_constraints' => true]);
         }
         DB::purge('platform');
-        // A successful test cannot conceal a tenant query: even PDO creation is
-        // forbidden, and all completed queries must report the central name.
-        DB::connection('mysql')->setPdo(function () {
-            throw new RuntimeException('A platform action attempted to open a tenant database.');
-        });
+        // The runtime database manager now rejects legacy connections before
+        // PDO creation; all completed queries must still be central.
         DB::listen(function (QueryExecuted $event): void {
             $this->assertSame('platform', $event->connectionName);
         });
@@ -114,7 +111,7 @@ class PlatformAdminTest extends TestCase
     public function test_only_central_tables_are_migrated_and_a_second_migration_is_noop(): void
     {
         $tables = DB::connection('platform')->getSchemaBuilder()->getTableListing(null, false);
-        $this->assertCount(9, $tables);
+        $this->assertCount(11, $tables);
         $this->assertNotContains('users', $tables);
         $this->assertNotContains('products', $tables);
         $this->assertSame(0, Artisan::call('platform:migrate', ['--force' => true]));
