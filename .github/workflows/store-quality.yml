@@ -20,7 +20,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: pdo_sqlite, mbstring, gd, zip, bcmath, intl
+          extensions: pdo_sqlite, mbstring, gd, zip, bcmath, intl, sodium
           coverage: none
       - run: python ci/repository-hygiene.py
       - run: composer install --no-interaction --prefer-dist --no-scripts --no-plugins
@@ -35,6 +35,8 @@ jobs:
         run: php vendor/bin/phpunit -c ci/phpunit-phase2.xml --no-coverage
       - name: Tenant runtime SQLite isolation checks
         run: php vendor/bin/phpunit -c ci/phpunit-phase3.xml --no-coverage
+      - name: Tenant operations guard and encryption checks
+        run: php vendor/bin/phpunit -c ci/phpunit-phase4.xml --no-coverage
   phase1-baseline:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -146,3 +148,33 @@ jobs:
         run: php ci/create-phase3-ci-fixtures.php
       - name: Colliding IDs, revocation and request cleanup on real MySQL
         run: php vendor/bin/phpunit -c ci/phpunit-phase3.xml --no-coverage
+  phase4-operations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-root-password
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -h localhost -pdisposable-root-password" --health-interval=10s --health-timeout=5s --health-retries=10
+    env:
+      APP_ENV: testing
+      PHASE4_CI_ROOT_PASSWORD: disposable-root-password
+      PHASE4_MYSQL_CONFIG: .phase4/connections.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, pdo_sqlite, mbstring, gd, zip, bcmath, intl, sodium
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-scripts --no-plugins
+      - name: Install MySQL snapshot client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mysql-client
+      - run: php ci/create-phase4-ci-fixtures.php
+      - name: Full fresh tenants, retry, queue and encrypted restore into an isolated database
+        run: php vendor/bin/phpunit -c ci/phpunit-phase4.xml --no-coverage

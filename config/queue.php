@@ -30,6 +30,15 @@ return [
 
     'connections' => [
 
+        'platform' => [
+            'driver' => 'database',
+            'connection' => 'platform',
+            'table' => 'platform_jobs',
+            'queue' => 'tenant-operations',
+            'retry_after' => 2100,
+            'after_commit' => true,
+        ],
+
         'sync' => [
             'driver' => 'sync',
         ],
@@ -86,8 +95,8 @@ return [
 
     'failed' => [
         'driver' => env('QUEUE_FAILED_DRIVER', 'database-uuids'),
-        'database' => env('DB_CONNECTION', 'mysql'),
-        'table' => 'failed_jobs',
+        'database' => env('PLATFORM_MODE', 'legacy') === 'platform' ? 'platform' : env('DB_CONNECTION', 'mysql'),
+        'table' => env('PLATFORM_MODE', 'legacy') === 'platform' ? 'platform_failed_jobs' : 'failed_jobs',
     ],
 
 ];

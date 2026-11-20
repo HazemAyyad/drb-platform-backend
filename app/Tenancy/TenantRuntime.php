@@ -4,6 +4,8 @@ namespace App\Tenancy;
 
 use App\Models\Platform\StoreAccessToken;
 use App\Models\User;
+use App\Tenancy\Operations\OperationFailed;
+use App\Tenancy\Operations\StoreOperationLock;
 use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
@@ -33,11 +35,13 @@ final class TenantRuntime
         $requestId = (string) Str::uuid();
         Log::withoutContext($logKeys)->flushSharedContext()->shareContext($originalLog + ['request_id' => $requestId]);
         Auth::forgetGuards();
+        $release = null;
         try {
             if ($request->allFiles() !== []) {
                 throw new TenantAccessDenied('tenant_uploads_not_available', 503);
             }
             $token = $this->authenticate($request);
+            $release = app(StoreOperationLock::class)->acquire($token->store_id);
             $membership = app(StoreResolver::class)->fromToken($token);
             $store = $membership->store;
             $this->assertSelectors($request, $store->id, $store->organization_id);
@@ -63,6 +67,8 @@ final class TenantRuntime
             }
         } catch (HttpResponseException $error) {
             $response = $error->getResponse();
+        } catch (OperationFailed $error) {
+            $response = response()->json(['code' => 'tenant_operation_busy'], 409);
         } catch (ValidationException $error) {
             $response = response()->json(['message' => 'تعذر التحقق من المدخلات.', 'errors' => $error->errors()], 422);
         } catch (HttpExceptionInterface $error) {
@@ -84,6 +90,9 @@ final class TenantRuntime
             $request->setUserResolver($originalResolver);
             app()->setLocale($originalLocale);
             Log::withoutContext($logKeys)->flushSharedContext()->shareContext($originalLog);
+            if ($release) {
+                $release();
+            }
         }
         $response->headers->set('X-Request-ID', $requestId);
 

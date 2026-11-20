@@ -8,6 +8,7 @@ use App\Models\Platform\PlatformModel;
 use App\Models\Platform\Store;
 use App\Models\Platform\Subscription;
 use App\Models\Platform\SubscriptionEvent;
+use App\Models\Platform\TenantOperationRun;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -139,7 +140,8 @@ final class PlatformResources
             $blocked = match (true) {
                 $record instanceof Organization => $record->stores()->exists(),
                 $record instanceof Store => $record->status !== 'draft' || $record->database_name !== null
-                    || $record->subscriptions()->exists() || $record->memberships()->exists(),
+                    || $record->subscriptions()->exists() || $record->memberships()->exists()
+                    || TenantOperationRun::where('store_id', $record->id)->exists(),
                 $record instanceof Plan => $record->subscriptions()->exists(),
                 $record instanceof Subscription => $record->status !== 'cancelled',
                 default => true,

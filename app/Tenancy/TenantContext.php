@@ -30,6 +30,14 @@ final class TenantContext
         return $this->store !== null;
     }
 
+    public function activateOperation(Store $store): void
+    {
+        if ($this->active() || ! app()->runningInConsole()) {
+            throw new LogicException('An isolated console operation is required.');
+        }
+        $this->store = $store;
+    }
+
     public function store(): Store
     {
         return $this->store ?? throw new LogicException('Tenant context is required.');

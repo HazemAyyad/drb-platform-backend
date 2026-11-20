@@ -13,6 +13,10 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
+        if (config('platform.mode') !== 'legacy') {
+            // Legacy schedulers have no store UUID; never run them centrally.
+            return;
+        }
         $schedule->command('assets:run-monthly-depreciation')
             ->monthlyOn(1, '00:05')
             ->timezone('Asia/Hebron')
