@@ -1,4 +1,4 @@
-name: Phase 0 backend quality
+name: Retail platform backend quality
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -31,6 +31,8 @@ jobs:
         run: php vendor/bin/pint --test
       - name: Allowlisted tests without application boot or database services
         run: php vendor/bin/phpunit -c ci/phpunit-phase0.xml --no-coverage
+      - name: Central platform isolated SQLite checks
+        run: php vendor/bin/phpunit -c ci/phpunit-phase2.xml --no-coverage
   phase1-baseline:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -82,3 +84,36 @@ jobs:
         run: python ci/compare-phase1-schema.py
       - name: Security and baseline smoke checks
         run: php vendor/bin/phpunit -c ci/phpunit-phase1.xml --no-coverage
+  phase2-central:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-root-password
+          MYSQL_DATABASE: retail_platform_phase2_test_ci
+          MYSQL_USER: retail_phase2
+          MYSQL_PASSWORD: disposable-central-password
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -h localhost -pdisposable-root-password" --health-interval=10s --health-timeout=5s --health-retries=10
+    env:
+      PHASE2_PLATFORM_MYSQL: 'true'
+      RETAIL_PLATFORM_DISPOSABLE_DB: retail_platform_phase2_test_ci
+      PLATFORM_DB_DRIVER: mysql
+      PLATFORM_DB_HOST: 127.0.0.1
+      PLATFORM_DB_PORT: 3306
+      PLATFORM_DB_DATABASE: retail_platform_phase2_test_ci
+      PLATFORM_DB_USERNAME: retail_phase2
+      PLATFORM_DB_PASSWORD: disposable-central-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, pdo_sqlite, mbstring, gd, zip, bcmath, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-scripts --no-plugins
+      - name: Central administration with tenant PDO forbidden
+        run: php vendor/bin/phpunit -c ci/phpunit-phase2.xml --no-coverage

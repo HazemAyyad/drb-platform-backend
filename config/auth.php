@@ -36,6 +36,10 @@ return [
     */
 
     'guards' => [
+        'platform' => [
+            'driver' => 'session',
+            'provider' => 'platform_users',
+        ],
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
@@ -60,6 +64,10 @@ return [
     */
 
     'providers' => [
+        'platform_users' => [
+            'driver' => 'eloquent',
+            'model' => App\Models\Platform\PlatformUser::class,
+        ],
         'users' => [
             'driver' => 'eloquent',
             'model' => App\Models\User::class,

@@ -2,7 +2,7 @@
 import os, pathlib, subprocess, sys
 root=pathlib.Path(__file__).resolve().parents[1]
 paths=[]
-for folder in ('app','bootstrap','config','database','routes','tests'):
+for folder in ('app','bootstrap','config','database','routes','tests','ci'):
     paths.extend(sorted((root/folder).rglob('*.php')))
 paths.append(root/'artisan')
 failures=[]

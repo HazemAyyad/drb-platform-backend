@@ -13,4 +13,4 @@
 فحص ملفات العمل: `python ci/repository-hygiene.py`.
 التقرير المرجعي والقرارات المعمارية في `C:/laragon/www/retail-platform-backend/architecture/`.
 
-متابعة المرحلة 1 موثقة في `architecture/PHASE1_REPORT_AR.md`، وفرع عمل الـBackend الحالي `codex/phase-1-baseline`. هذه الصفحة تحتفظ بوصف تسليم المرحلة 0 التاريخي.
+متابعة المرحلة 1 موثقة في `architecture/PHASE1_REPORT_AR.md` وفرع تسليمها `codex/phase-1-baseline`. المرحلة 2 موثقة في `architecture/PHASE2_REPORT_AR.md` وفرعها `codex/phase-2-platform-admin`. هذه الصفحة تحتفظ بوصف تسليم المرحلة 0 التاريخي.

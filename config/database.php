@@ -34,6 +34,19 @@ return [
     */
 
     'connections' => [
+        'platform' => [
+            'driver' => env('PLATFORM_DB_DRIVER', 'mysql'),
+            'host' => env('PLATFORM_DB_HOST', '127.0.0.1'),
+            'port' => env('PLATFORM_DB_PORT', '3306'),
+            'database' => env('PLATFORM_DB_DATABASE', ''),
+            'username' => env('PLATFORM_DB_USERNAME', ''),
+            'password' => env('PLATFORM_DB_PASSWORD', ''),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+            'foreign_key_constraints' => true,
+        ],
 
         'sqlite' => [
             'driver' => 'sqlite',

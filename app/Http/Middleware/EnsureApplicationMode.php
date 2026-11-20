@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\Platform\PlatformDatabase;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -10,6 +11,18 @@ class EnsureApplicationMode
 {
     public function handle(Request $request, Closure $next): Response
     {
+        if ($request->is('platform', 'platform/*')) {
+            if (config('platform.mode') !== 'platform') {
+                abort(404);
+            }
+            PlatformDatabase::assertConfigured();
+            // These sessions and login limits must not use tenant DB/cache.
+            config()->set('session.driver', app()->environment('testing') ? 'array' : 'file');
+            config()->set('session.cookie', 'retail_platform_session');
+            config()->set('session.path', '/platform');
+
+            return $next($request);
+        }
         if (config('platform.mode') !== 'legacy') {
             // Fail closed: a flag must never expose legacy APIs as a tenant
             // runtime before store-scoped authentication and resolution exist.
