@@ -11,6 +11,7 @@ use App\Models\Platform\StoreBranding;
 use App\Models\Platform\StoreInvitation;
 use App\Models\Platform\StoreMembership;
 use App\Models\Platform\SupportAccessSession;
+use App\Services\Platform\Branding;
 use App\Services\Platform\CentralIdentity;
 use App\Services\Platform\PlatformApiContext;
 use App\Services\Platform\PlatformAudit;
@@ -83,7 +84,9 @@ class PlatformIdentityController extends Controller
     public function stores(PlatformApiContext $context)
     {
         $rows = [];
-        foreach (StoreMembership::with('store.organization')->where('platform_user_id', $context->user->id)->where('status', 'active')->get() as $membership) {
+        $memberships = StoreMembership::with('store.organization')->where('platform_user_id', $context->user->id)->where('status', 'active')->get();
+        $brands = StoreBranding::whereIn('store_id', $memberships->pluck('store_id'))->get()->keyBy('store_id');
+        foreach ($memberships as $membership) {
             $store = $membership->store;
             if (! $store) {
                 continue;
@@ -95,6 +98,7 @@ class PlatformIdentityController extends Controller
                 $available = false;
             }
             $rows[] = ['id' => $store->id, 'organization_id' => $store->organization_id, 'name' => $store->name,
+                'display_name' => $brands->get($store->id)?->customized ? $brands->get($store->id)->display_name : $store->name,
                 'slug' => $store->slug, 'role' => $membership->role, 'status' => $store->status, 'available' => $available];
         }
 
@@ -113,7 +117,7 @@ class PlatformIdentityController extends Controller
         $membership = app(StoreIdentity::class)->member($context->user, $store);
 
         return response()->json(['store' => $membership->store, 'role' => $membership->role,
-            'branding' => StoreBranding::where('store_id', $store)->first(), 'api_prefix' => '/api', 'store_token_required' => true]);
+            'branding' => app(Branding::class)->payload($membership->store), 'api_prefix' => '/api', 'store_token_required' => true]);
     }
 
     public function members(string $store, PlatformApiContext $context)
@@ -188,7 +192,11 @@ class PlatformIdentityController extends Controller
         $data = $request->validate(['store_id' => 'required|uuid', 'reason' => 'required|string|min:10|max:1000',
             'read_only' => 'prohibited', 'expires_at' => 'prohibited']);
 
-        return response()->json(app(SupportAccess::class)->create($context, Store::findOrFail($data['store_id']), $data['reason']), 201);
+        $store = Store::findOrFail($data['store_id']);
+        $issued = app(SupportAccess::class)->create($context, $store, $data['reason']);
+        $issued['branding'] = app(Branding::class)->payload($store);
+
+        return response()->json($issued, 201);
     }
 
     public function elevateSupport(Request $request, string $support, PlatformApiContext $context)

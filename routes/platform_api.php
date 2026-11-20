@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Platform\PlatformIdentityController as Identity;
+use App\Http\Controllers\Platform\StoreBrandingController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('auth/login', [Identity::class, 'login']);
@@ -8,6 +9,9 @@ Route::post('auth/logout', [Identity::class, 'logout']);
 Route::post('auth/logout-all', [Identity::class, 'logoutAll']);
 Route::get('me', [Identity::class, 'me']);
 Route::get('stores', [Identity::class, 'stores']);
+Route::get('public/stores/{slug}/branding', [StoreBrandingController::class, 'publicShow'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::get('stores/{store}/branding', [StoreBrandingController::class, 'show'])->whereUuid('store');
+Route::patch('stores/{store}/branding', [StoreBrandingController::class, 'update'])->whereUuid('store');
 Route::post('stores/{store}/switch', [Identity::class, 'switchStore'])->whereUuid('store');
 Route::get('stores/{store}/bootstrap', [Identity::class, 'bootstrap'])->whereUuid('store');
 Route::get('stores/{store}/memberships', [Identity::class, 'members'])->whereUuid('store');

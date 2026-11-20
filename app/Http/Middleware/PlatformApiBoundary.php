@@ -29,9 +29,10 @@ final class PlatformApiBoundary
         $requestId = (string) Str::uuid();
         Auth::forgetGuards();
         try {
+            $publicBranding = $request->isMethod('get') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/branding$~D', $request->path());
             $public = $request->isMethod('post') && ($request->is('api/platform/auth/login')
                 || preg_match('~^api/platform/invitations/[a-f0-9-]{36}/accept$~D', $request->path()));
-            if (! $public || $request->bearerToken()) {
+            if (! $publicBranding && (! $public || $request->bearerToken())) {
                 [$context->user, $context->session] = app(CentralIdentity::class)->authenticate($request->bearerToken());
             }
             if ($context->user) {
