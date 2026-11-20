@@ -2,12 +2,16 @@
 
 namespace App\Tenancy;
 
+use App\Models\Platform\Store;
 use App\Models\Platform\StoreAccessToken;
 use App\Models\User;
+use App\Services\Platform\PlatformAudit;
+use App\Services\Platform\SupportAccess;
 use App\Tenancy\Operations\OperationFailed;
 use App\Tenancy\Operations\StoreOperationLock;
 use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -30,31 +34,50 @@ final class TenantRuntime
         $originalGuard = Auth::getDefaultDriver();
         $originalResolver = $request->getUserResolver();
         $originalLocale = app()->getLocale();
-        $logKeys = ['store_uuid', 'organization_uuid', 'platform_user_uuid', 'tenant_user_id', 'request_id'];
+        $logKeys = ['store_uuid', 'organization_uuid', 'platform_user_uuid', 'tenant_user_id', 'request_id', 'support_session_uuid'];
         $originalLog = array_diff_key(Log::sharedContext(), array_flip($logKeys));
         $requestId = (string) Str::uuid();
         Log::withoutContext($logKeys)->flushSharedContext()->shareContext($originalLog + ['request_id' => $requestId]);
         Auth::forgetGuards();
         $release = null;
+        $support = null;
         try {
             if ($request->allFiles() !== []) {
                 throw new TenantAccessDenied('tenant_uploads_not_available', 503);
             }
             $token = $this->authenticate($request);
             $release = app(StoreOperationLock::class)->acquire($token->store_id);
-            $membership = app(StoreResolver::class)->fromToken($token);
-            $store = $membership->store;
+            if ($token->support_session_id) {
+                $support = app(SupportAccess::class)->requireSession($token);
+                $store = Store::findOrFail($support->store_id);
+            } else {
+                $membership = app(StoreResolver::class)->fromToken($token);
+                $store = $membership->store;
+            }
             $this->assertSelectors($request, $store->id, $store->organization_id);
-            $context->activate($store, $membership, $token);
+            if ($support) {
+                $context->activateSupport($store, $support, $token);
+                // Log the attempt before any tenant connection or side effect.
+                app(PlatformAudit::class)->record('support.request', $support, null,
+                    ['store_id' => $store->id, 'method' => $request->method(), 'path' => $request->path(), 'read_only' => $support->read_only], $support->platform_user_id);
+                if ($support->read_only && ! in_array($request->method().' '.$request->path(), ['POST api/me', 'GET api/app/settings'], true)) {
+                    throw new TenantAccessDenied('support_read_only');
+                }
+            } else {
+                $context->activate($store, $membership, $token);
+            }
             Log::shareContext(['store_uuid' => $store->id, 'organization_uuid' => $store->organization_id,
-                'platform_user_uuid' => $membership->platform_user_id, 'tenant_user_id' => $membership->tenant_user_id]);
+                'platform_user_uuid' => $token->platform_user_id, 'support_session_uuid' => $support?->id]);
             app(TenantConnectionManager::class)->connect($context);
-            $localUser = User::on($context->connectionName())->find($membership->tenant_user_id);
+            $localUser = $support
+                ? User::on($context->connectionName())->where('type', 'admin')->where('is_blocked', false)->orderBy('id')->first()
+                : User::on($context->connectionName())->find($membership->tenant_user_id);
             if (! $localUser || $localUser->is_blocked
-                || ($membership->role === 'employee' ? $localUser->type !== 'employee' : $localUser->type !== 'admin')
+                || (! $support && ($membership->role === 'employee' ? $localUser->type !== 'employee' : $localUser->type !== 'admin'))
                 || ($localUser->type === 'employee' && (! $localUser->employee || $localUser->employee->is_suspended))) {
                 throw new TenantAccessDenied('tenant_user_unavailable');
             }
+            Log::shareContext(['tenant_user_id' => $localUser->id]);
             $localUser->withAccessToken($token);
             Auth::guard('sanctum')->setUser($localUser);
             Auth::shouldUse('sanctum');
@@ -77,6 +100,15 @@ final class TenantRuntime
             Log::warning('tenant.request_failed', ['exception_type' => class_basename($error)]);
             $response = response()->json(['code' => 'tenant_request_failed', 'message' => 'تعذر تنفيذ الطلب.'], 500);
         } finally {
+            if ($support) {
+                try {
+                    app(PlatformAudit::class)->record('support.response', $support, null,
+                        ['store_id' => $support->store_id, 'tenant_user_id' => isset($localUser) ? $localUser?->id : null,
+                            'status' => isset($response) ? $response->getStatusCode() : 500], $support->platform_user_id);
+                } catch (\Throwable) {
+                    $response = response()->json(['code' => 'support_audit_unavailable'], 503);
+                }
+            }
             if ($context->active()) {
                 $name = $context->connectionName();
                 DB::purge($name);
@@ -95,6 +127,15 @@ final class TenantRuntime
             }
         }
         $response->headers->set('X-Request-ID', $requestId);
+        if ($support) {
+            $meta = ['id' => $support->id, 'read_only' => $support->read_only, 'expires_at' => $support->expires_at->toIso8601String(),
+                'banner' => $support->read_only ? 'جلسة دعم مؤقتة — للقراءة فقط' : 'جلسة دعم مؤقتة — التعديل مفعل'];
+            $response->headers->set('X-Support-Session', $support->id);
+            $response->headers->set('X-Support-Read-Only', $support->read_only ? 'true' : 'false');
+            if ($response instanceof JsonResponse && is_array($data = $response->getData(true))) {
+                $response->setData($data + ['_support' => $meta]);
+            }
+        }
 
         return $response;
     }

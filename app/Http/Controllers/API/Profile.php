@@ -121,6 +121,10 @@ class Profile extends Controller
                 'errors' => $e->errors(),
             ], 200);
         } catch (QueryException $e) {
+            if (app(\App\Tenancy\TenantContext::class)->active()) {
+                Log::warning('tenant.profile_update_failed', ['exception_type' => class_basename($e)]);
+                return response()->json(['status' => 'error', 'code' => 'profile_update_failed'], 503);
+            }
             Log::error('Profile update query failed', [
                 'user_id' => $request->user()?->id,
                 'code' => $e->errorInfo[1] ?? null,
@@ -140,6 +144,10 @@ class Profile extends Controller
                 'details' => $e->getMessage(),
             ], 200);
         } catch (\Throwable $e) {
+            if (app(\App\Tenancy\TenantContext::class)->active()) {
+                Log::warning('tenant.profile_update_failed', ['exception_type' => class_basename($e)]);
+                return response()->json(['status' => 'error', 'code' => 'profile_update_failed'], 500);
+            }
             Log::error('Profile update failed', [
                 'user_id' => $request->user()?->id,
                 'message' => $e->getMessage(),

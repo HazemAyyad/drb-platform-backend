@@ -109,6 +109,10 @@ class TenantOperationsTest extends TestCase
     {
         $connection = DB::connection('platform');
         // This method is reachable only after the exact disposable schema gate.
+        $connection->table('platform_personal_access_tokens')->delete();
+        foreach (['support_access_sessions', 'store_invitations', 'platform_sessions', 'organization_memberships'] as $table) {
+            $connection->table($table)->delete();
+        }
         foreach (['platform_failed_jobs', 'platform_jobs', 'tenant_schema_versions', 'store_brandings',
             'tenant_database_resources'] as $table) {
             $connection->table($table)->delete();

@@ -1,0 +1,224 @@
+<?php
+
+namespace App\Http\Controllers\Platform;
+
+use App\Http\Controllers\Controller;
+use App\Models\Platform\PlatformSession;
+use App\Models\Platform\PlatformUser;
+use App\Models\Platform\Store;
+use App\Models\Platform\StoreAccessToken;
+use App\Models\Platform\StoreBranding;
+use App\Models\Platform\StoreInvitation;
+use App\Models\Platform\StoreMembership;
+use App\Models\Platform\SupportAccessSession;
+use App\Services\Platform\CentralIdentity;
+use App\Services\Platform\PlatformApiContext;
+use App\Services\Platform\PlatformAudit;
+use App\Services\Platform\StoreIdentity;
+use App\Services\Platform\SupportAccess;
+use App\Tenancy\Operations\StoreOperationLock;
+use App\Tenancy\StoreResolver;
+use App\Tenancy\TenantAccessDenied;
+use Illuminate\Cache\RateLimiter;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+
+class PlatformIdentityController extends Controller
+{
+    public function login(Request $request)
+    {
+        $data = $request->validate(['email' => 'required|email|max:255', 'password' => 'required|string|max:200']);
+        $email = strtolower(trim($data['email']));
+        $limiter = new RateLimiter(Cache::store('file'));
+        $key = 'central-login:'.hash('sha256', $email.'|'.$request->ip());
+        $ipKey = 'central-login-ip:'.$request->ip();
+        if ($limiter->tooManyAttempts($key, 5) || $limiter->tooManyAttempts($ipKey, 20)) {
+            throw new TenantAccessDenied('login_rate_limited', 429);
+        }
+        $limiter->hit($key, 60);
+        $limiter->hit($ipKey, 60);
+        $user = PlatformUser::where('email', $email)->first();
+        if (! $user) {
+            Hash::make($data['password']);
+        }
+        if (! $user || $user->status !== 'active' || ! Hash::check($data['password'], $user->password)) {
+            app(PlatformAudit::class)->record('identity.login_failed');
+            throw new TenantAccessDenied('invalid_credentials', 401);
+        }
+        $limiter->clear($key);
+        $issued = app(CentralIdentity::class)->issue($user);
+        app(PlatformAudit::class)->record('identity.login', $issued['session'], null, null, $user->id);
+
+        return response()->json(['platform_token' => $issued['token'], 'expires_at' => $issued['session']->expires_at, 'user' => $user]);
+    }
+
+    public function me(PlatformApiContext $context)
+    {
+        return response()->json(['user' => $context->user, 'expires_at' => $context->session->expires_at]);
+    }
+
+    public function logout(PlatformApiContext $context)
+    {
+        app(CentralIdentity::class)->logout($context->session);
+
+        return response()->json(['status' => 'success']);
+    }
+
+    public function logoutAll(PlatformApiContext $context)
+    {
+        DB::connection('platform')->transaction(function () use ($context): void {
+            $context->user->forceFill(['auth_version' => (string) Str::uuid()])->save();
+            PlatformSession::where('platform_user_id', $context->user->id)->update(['revoked_at' => now()]);
+            SupportAccessSession::where('platform_user_id', $context->user->id)->whereNull('ended_at')->update(['ended_at' => now()]);
+            StoreAccessToken::where('platform_user_id', $context->user->id)->delete();
+            app(PlatformAudit::class)->record('identity.logout_all', $context->user);
+        });
+
+        return response()->json(['status' => 'success']);
+    }
+
+    public function stores(PlatformApiContext $context)
+    {
+        $rows = [];
+        foreach (StoreMembership::with('store.organization')->where('platform_user_id', $context->user->id)->where('status', 'active')->get() as $membership) {
+            $store = $membership->store;
+            if (! $store) {
+                continue;
+            }
+            $available = true;
+            try {
+                app(StoreResolver::class)->requireMembership($membership);
+            } catch (TenantAccessDenied) {
+                $available = false;
+            }
+            $rows[] = ['id' => $store->id, 'organization_id' => $store->organization_id, 'name' => $store->name,
+                'slug' => $store->slug, 'role' => $membership->role, 'status' => $store->status, 'available' => $available];
+        }
+
+        return response()->json(['stores' => $rows]);
+    }
+
+    public function switchStore(string $store, PlatformApiContext $context)
+    {
+        $token = app(StoreIdentity::class)->switchStore($context, $store);
+
+        return response()->json(['store_id' => $store, 'store_token' => $token, 'expires_in' => 3600, 'clear_store_state' => true]);
+    }
+
+    public function bootstrap(string $store, PlatformApiContext $context)
+    {
+        $membership = app(StoreIdentity::class)->member($context->user, $store);
+
+        return response()->json(['store' => $membership->store, 'role' => $membership->role,
+            'branding' => StoreBranding::where('store_id', $store)->first(), 'api_prefix' => '/api', 'store_token_required' => true]);
+    }
+
+    public function members(string $store, PlatformApiContext $context)
+    {
+        app(StoreIdentity::class)->member($context->user, $store, true);
+
+        return response()->json(['memberships' => StoreMembership::with('user')->where('store_id', $store)->get()]);
+    }
+
+    public function updateMember(Request $request, string $store, string $member, PlatformApiContext $context)
+    {
+        $data = $request->validate(['status' => 'required|in:active,suspended', 'role' => 'prohibited', 'tenant_user_id' => 'prohibited']);
+
+        return app(StoreOperationLock::class)->run($store, function () use ($store, $member, $context, $data) {
+            app(StoreIdentity::class)->member($context->user, $store, true);
+            $record = StoreMembership::where('store_id', $store)->findOrFail($member);
+            if ($record->role === 'owner') {
+                throw new TenantAccessDenied('owner_membership_protected');
+            }
+            DB::connection('platform')->transaction(function () use ($record, $data): void {
+                $before = $record->only(['status']);
+                $record->update($data);
+                app(PlatformAudit::class)->record('identity.membership_updated', $record, $before, $data);
+            });
+
+            return response()->json(['membership' => $record]);
+        });
+    }
+
+    public function invite(Request $request, string $store, PlatformApiContext $context)
+    {
+        $data = $request->validate(['email' => 'required|email|max:255', 'role' => 'required|in:manager,employee']);
+
+        return response()->json(app(StoreIdentity::class)->invite($context->user, $store, $data['email'], $data['role']), 201);
+    }
+
+    public function invitations(string $store, PlatformApiContext $context)
+    {
+        app(StoreIdentity::class)->member($context->user, $store, true);
+
+        return response()->json(['invitations' => StoreInvitation::where('store_id', $store)->latest()->limit(100)->get()]);
+    }
+
+    public function revokeInvitation(string $store, string $invitation, PlatformApiContext $context)
+    {
+        return app(StoreOperationLock::class)->run($store, function () use ($store, $invitation, $context) {
+            app(StoreIdentity::class)->member($context->user, $store, true);
+            $record = StoreInvitation::where('store_id', $store)->findOrFail($invitation);
+            if ($record->status === 'accepted') {
+                throw new TenantAccessDenied('invitation_already_accepted', 409);
+            }
+            DB::connection('platform')->transaction(function () use ($record): void {
+                $record->update(['status' => 'revoked']);
+                app(PlatformAudit::class)->record('identity.invitation_revoked', $record);
+            });
+
+            return response()->json(['status' => 'success']);
+        });
+    }
+
+    public function accept(Request $request, string $invitation, PlatformApiContext $context)
+    {
+        $data = $request->validate(['invitation_token' => 'required|string|size:64', 'name' => 'nullable|string|max:255',
+            'password' => 'nullable|string|min:12|max:200|confirmed']);
+        $member = app(StoreIdentity::class)->accept($invitation, $data['invitation_token'], $data, $context->user);
+
+        return response()->json(['membership' => $member, 'login_required' => true], 201);
+    }
+
+    public function support(Request $request, PlatformApiContext $context)
+    {
+        $data = $request->validate(['store_id' => 'required|uuid', 'reason' => 'required|string|min:10|max:1000',
+            'read_only' => 'prohibited', 'expires_at' => 'prohibited']);
+
+        return response()->json(app(SupportAccess::class)->create($context, Store::findOrFail($data['store_id']), $data['reason']), 201);
+    }
+
+    public function elevateSupport(Request $request, string $support, PlatformApiContext $context)
+    {
+        $data = $request->validate(['write_reason' => 'required|string|min:10|max:1000', 'confirm_write' => 'required|accepted']);
+        $record = app(SupportAccess::class)->own($context, $support);
+        if (! $context->user->can_write_support) {
+            throw new TenantAccessDenied('support_write_permission_required');
+        }
+        app(StoreOperationLock::class)->run($record->store_id, function () use ($record, $data): void {
+            DB::connection('platform')->transaction(function () use ($record, $data): void {
+                $record->update(['read_only' => false, 'write_reason' => $data['write_reason']]);
+                app(PlatformAudit::class)->record('support.write_enabled', $record, null, ['write_reason' => $data['write_reason'], 'store_id' => $record->store_id]);
+            });
+        });
+
+        return response()->json(['support' => $record, 'banner' => 'جلسة دعم مؤقتة — التعديل مفعل']);
+    }
+
+    public function endSupport(string $support, PlatformApiContext $context)
+    {
+        $record = app(SupportAccess::class)->own($context, $support);
+        app(StoreOperationLock::class)->run($record->store_id, function () use ($record): void {
+            DB::connection('platform')->transaction(function () use ($record): void {
+                $record->update(['ended_at' => now()]);
+                StoreAccessToken::where('support_session_id', $record->id)->delete();
+                app(PlatformAudit::class)->record('support.ended', $record);
+            });
+        });
+
+        return response()->json(['status' => 'success']);
+    }
+}

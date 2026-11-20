@@ -37,6 +37,8 @@ jobs:
         run: php vendor/bin/phpunit -c ci/phpunit-phase3.xml --no-coverage
       - name: Tenant operations guard and encryption checks
         run: php vendor/bin/phpunit -c ci/phpunit-phase4.xml --no-coverage
+      - name: Central identity and support access checks
+        run: php vendor/bin/phpunit -c ci/phpunit-phase5.xml --no-coverage
   phase1-baseline:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -148,6 +150,8 @@ jobs:
         run: php ci/create-phase3-ci-fixtures.php
       - name: Colliding IDs, revocation and request cleanup on real MySQL
         run: php vendor/bin/phpunit -c ci/phpunit-phase3.xml --no-coverage
+      - name: Identity, invitations and support on restricted MySQL fixtures
+        run: php vendor/bin/phpunit -c ci/phpunit-phase5.xml --no-coverage
   phase4-operations:
     runs-on: ubuntu-latest
     timeout-minutes: 25

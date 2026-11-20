@@ -111,7 +111,7 @@ class PlatformAdminTest extends TestCase
     public function test_only_central_tables_are_migrated_and_a_second_migration_is_noop(): void
     {
         $tables = DB::connection('platform')->getSchemaBuilder()->getTableListing(null, false);
-        $this->assertCount(17, $tables);
+        $this->assertCount(21, $tables);
         $this->assertNotContains('users', $tables);
         $this->assertNotContains('products', $tables);
         $this->assertSame(0, Artisan::call('platform:migrate', ['--force' => true]));

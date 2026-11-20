@@ -11,6 +11,8 @@ class StoreMembership extends PlatformModel
 
     protected $casts = ['tenant_user_id' => 'integer'];
 
+    protected $hidden = ['auth_version'];
+
     protected static function booted(): void
     {
         static::creating(function (self $membership): void {

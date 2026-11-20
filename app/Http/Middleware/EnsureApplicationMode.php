@@ -12,6 +12,12 @@ class EnsureApplicationMode
 {
     public function handle(Request $request, Closure $next): Response
     {
+        if ($request->is('api/platform', 'api/platform/*')) {
+            abort_unless(config('platform.mode') === 'platform', 404);
+            PlatformDatabase::assertConfigured();
+
+            return app(PlatformApiBoundary::class)->handle($request, $next);
+        }
         if ($request->is('platform', 'platform/*')) {
             if (config('platform.mode') !== 'platform') {
                 abort(404);

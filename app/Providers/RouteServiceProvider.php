@@ -28,6 +28,7 @@ class RouteServiceProvider extends ServiceProvider
         $this->configureRateLimiting();
 
         $this->routes(function () {
+            Route::prefix('api/platform')->group(base_path('routes/platform_api.php'));
             Route::middleware('web')->prefix('platform')->name('platform.')
                 ->group(base_path('routes/platform.php'));
             Route::middleware([config('platform.mode') === 'platform' ? 'tenant-api' : 'api', \App\Http\Middleware\EnforceAdminSections::class])

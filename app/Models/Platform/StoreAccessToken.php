@@ -8,7 +8,7 @@ class StoreAccessToken extends PlatformModel implements HasAbilities
 {
     protected $table = 'platform_personal_access_tokens';
 
-    protected $fillable = ['platform_user_id', 'store_id', 'membership_id', 'membership_version', 'token_hash', 'expires_at', 'last_used_at'];
+    protected $fillable = ['platform_user_id', 'store_id', 'membership_id', 'membership_version', 'token_hash', 'expires_at', 'last_used_at', 'platform_session_id', 'support_session_id'];
 
     protected $hidden = ['token_hash'];
 

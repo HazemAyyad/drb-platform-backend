@@ -3,6 +3,7 @@
 namespace App\Tenancy\Operations;
 
 use App\Jobs\RunTenantOperation;
+use App\Models\Platform\OrganizationMembership;
 use App\Models\Platform\PlatformUser;
 use App\Models\Platform\Store;
 use App\Models\Platform\StoreBranding;
@@ -182,6 +183,9 @@ final class TenantOperations
             if ($membership->role !== 'owner' || $membership->status !== 'active' || $membership->tenant_user_id !== $local->id) {
                 throw new OperationFailed('owner_membership_changed');
             }
+            OrganizationMembership::firstOrCreate(
+                ['organization_id' => $store->organization_id, 'platform_user_id' => $owner->id],
+                ['role' => 'owner', 'status' => 'active']);
             $this->step($run, 'storage_and_branding');
             app(TenantFiles::class)->namespace($store->id);
             StoreBranding::firstOrCreate(['store_id' => $store->id], ['display_name' => $store->name]);

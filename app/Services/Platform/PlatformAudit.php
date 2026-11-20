@@ -8,10 +8,10 @@ use Illuminate\Support\Facades\Auth;
 
 final class PlatformAudit
 {
-    public function record(string $action, ?Model $subject = null, ?array $before = null, ?array $after = null): void
+    public function record(string $action, ?Model $subject = null, ?array $before = null, ?array $after = null, ?string $actorId = null): void
     {
         PlatformAuditLog::create([
-            'actor_id' => Auth::guard('platform')->id(),
+            'actor_id' => $actorId ?? app(PlatformApiContext::class)->user?->id ?? Auth::guard('platform')->id(),
             'action' => $action,
             'subject_type' => $subject ? class_basename($subject) : null,
             'subject_id' => $subject?->getKey(),

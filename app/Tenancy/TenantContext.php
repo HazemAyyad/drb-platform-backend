@@ -5,6 +5,8 @@ namespace App\Tenancy;
 use App\Models\Platform\Store;
 use App\Models\Platform\StoreAccessToken;
 use App\Models\Platform\StoreMembership;
+use App\Models\Platform\SupportAccessSession;
+use App\Services\Platform\PlatformApiContext;
 use LogicException;
 
 final class TenantContext
@@ -14,6 +16,8 @@ final class TenantContext
     private ?StoreMembership $membership = null;
 
     private ?StoreAccessToken $token = null;
+
+    private ?SupportAccessSession $support = null;
 
     public function activate(Store $store, StoreMembership $membership, StoreAccessToken $token): void
     {
@@ -32,10 +36,30 @@ final class TenantContext
 
     public function activateOperation(Store $store): void
     {
-        if ($this->active() || ! app()->runningInConsole()) {
+        if ($this->active() || (! app()->runningInConsole() && ! app(PlatformApiContext::class)->user)) {
             throw new LogicException('An isolated console operation is required.');
         }
         $this->store = $store;
+    }
+
+    public function activateSupport(Store $store, SupportAccessSession $support, StoreAccessToken $token): void
+    {
+        if ($this->active()) {
+            throw new LogicException('An active tenant context cannot be replaced.');
+        }
+        $this->store = $store;
+        $this->support = $support;
+        $this->token = $token;
+    }
+
+    public function support(): ?SupportAccessSession
+    {
+        return $this->support;
+    }
+
+    public function rateIdentity(): string
+    {
+        return $this->support ? 'support:'.$this->support->platform_user_id : (string) $this->membership()->tenant_user_id;
     }
 
     public function store(): Store
@@ -63,5 +87,6 @@ final class TenantContext
         $this->store = null;
         $this->membership = null;
         $this->token = null;
+        $this->support = null;
     }
 }

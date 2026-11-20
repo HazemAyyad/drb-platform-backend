@@ -15,7 +15,7 @@ class TenantRateLimit
     {
         $context = app(TenantContext::class);
         $limiter = new RateLimiter(Cache::store('file'));
-        $key = 'tenant-rate:'.$context->store()->id.':user:'.$context->membership()->tenant_user_id.':'.$request->ip();
+        $key = 'tenant-rate:'.$context->store()->id.':user:'.$context->rateIdentity().':'.$request->ip();
         $limit = max(1, (int) config('platform.tenant_rate_limit', 120));
         if ($limiter->tooManyAttempts($key, $limit)) {
             return response()->json(['code' => 'tenant_rate_limited'], 429)

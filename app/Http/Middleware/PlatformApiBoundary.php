@@ -1,0 +1,69 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Services\Platform\CentralIdentity;
+use App\Services\Platform\PlatformApiContext;
+use App\Tenancy\Operations\OperationFailed;
+use App\Tenancy\TenantAccessDenied;
+use Closure;
+use Illuminate\Cache\RateLimiter;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+
+final class PlatformApiBoundary
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        $context = app(PlatformApiContext::class);
+        $context->clear();
+        $guard = Auth::getDefaultDriver();
+        $resolver = $request->getUserResolver();
+        $requestId = (string) Str::uuid();
+        Auth::forgetGuards();
+        try {
+            $public = $request->isMethod('post') && ($request->is('api/platform/auth/login')
+                || preg_match('~^api/platform/invitations/[a-f0-9-]{36}/accept$~D', $request->path()));
+            if (! $public || $request->bearerToken()) {
+                [$context->user, $context->session] = app(CentralIdentity::class)->authenticate($request->bearerToken());
+            }
+            if ($context->user) {
+                Auth::guard('platform-api')->setUser($context->user);
+                Auth::shouldUse('platform-api');
+            }
+            $request->setUserResolver(fn () => $context->user);
+            $limiter = new RateLimiter(Cache::store('file'));
+            $key = 'platform-api:'.hash('sha256', ($context->user?->id ?? $request->ip()).'|'.$request->ip());
+            if ($limiter->tooManyAttempts($key, 120)) {
+                throw new TenantAccessDenied('platform_rate_limited', 429);
+            }
+            $limiter->hit($key, 60);
+            $response = $next($request);
+        } catch (HttpResponseException $error) {
+            $response = $error->getResponse();
+        } catch (ValidationException $error) {
+            $response = response()->json(['code' => 'validation_failed', 'errors' => $error->errors()], 422);
+        } catch (OperationFailed $error) {
+            $response = response()->json(['code' => 'store_operation_busy'], 409);
+        } catch (HttpExceptionInterface $error) {
+            $response = response()->json(['code' => 'platform_request_rejected'], $error->getStatusCode());
+        } catch (\Throwable $error) {
+            Log::warning('platform.api_failed', ['request_id' => $requestId, 'exception_type' => class_basename($error)]);
+            $response = response()->json(['code' => 'platform_request_failed'], 500);
+        } finally {
+            $context->clear();
+            Auth::forgetGuards()->shouldUse($guard);
+            $request->setUserResolver($resolver);
+        }
+        $response->headers->set('X-Request-ID', $requestId);
+
+        return $response;
+    }
+}
