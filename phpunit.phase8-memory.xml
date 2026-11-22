@@ -11,6 +11,7 @@
             <file>tests/Feature/Phase8/CustomerCollectionsTest.php</file>
             <file>tests/Feature/Phase8/CustomerOrdersTest.php</file>
             <file>tests/Feature/Phase8/CustomerSupportTest.php</file>
+            <file>tests/Feature/Phase8/StoreProductLinkTest.php</file>
         </testsuite>
     </testsuites>
     <php>

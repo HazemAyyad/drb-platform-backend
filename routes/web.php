@@ -5,13 +5,18 @@ use App\Http\Controllers\API\FingerprintPushController;
 use App\Http\Controllers\API\Products;
 use App\Http\Controllers\DebtLedgerShareWebController;
 use App\Http\Controllers\EmployeePointsCleanupWebController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InventoryLegacyAuditWebController;
+use App\Http\Controllers\Platform\PublicStoreController;
 use App\Http\Controllers\PublicStoreProductController;
 use App\Http\Controllers\PurchaseDataResetWebController;
 use App\Http\Controllers\SecurityCenterWebController;
 use App\Http\Controllers\StorefrontLinkManifestController;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /*
 |--------------------------------------------------------------------------
@@ -34,6 +39,10 @@ Route::view('/data-deletion', 'legal.data-deletion')->name('data-deletion');
 Route::get('/store/products/{product}', [PublicStoreProductController::class, 'show'])
     ->whereNumber('product')
     ->name('store.products.show');
+Route::get('/s/{slug}/products/{listing}', [PublicStoreController::class, 'productLanding'])
+    ->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'listing' => '[1-9][0-9]{0,15}'])
+    ->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class])
+    ->name('platform.public.product');
 Route::get('/.well-known/assetlinks.json', [StorefrontLinkManifestController::class, 'android'])
     ->name('store.links.android');
 Route::get('/.well-known/apple-app-site-association', [StorefrontLinkManifestController::class, 'ios'])
@@ -118,7 +127,7 @@ Route::get('/debt-ledger/share/{token}', [DebtLedgerShareWebController::class, '
 
 Auth::routes(['register' => false]);
 
-Route::get('/home', [App\Http\Controllers\HomeController::class, 'index'])->name('home');
+Route::get('/home', [HomeController::class, 'index'])->name('home');
 
 Route::get('/store/shown/main/categories', [Products::class, 'storeShownMainCategories']);
 Route::get('/store/unshown/main/categories', [Products::class, 'storeUnshownMainCategories']);

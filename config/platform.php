@@ -12,6 +12,9 @@ return [
     'storefront_orders_enabled' => env('PLATFORM_STOREFRONT_ORDERS_ENABLED', false),
     'storefront_checkout_enabled' => env('PLATFORM_STOREFRONT_CHECKOUT_ENABLED', false),
     'storefront_support_enabled' => env('PLATFORM_STOREFRONT_SUPPORT_ENABLED', false),
+    'storefront_links_enabled' => env('PLATFORM_STOREFRONT_LINKS_ENABLED', false),
+    // Explicit Doctor Bike migration binding; never inferred from branding.
+    'storefront_legacy_link_store_id' => env('PLATFORM_STOREFRONT_LEGACY_LINK_STORE_ID'),
     'inventory_audit_token' => env('INVENTORY_AUDIT_TOKEN'),
     // Expand this audited compatibility surface only alongside isolation and
     // side-effect tests. Customer APIs, uploads, jobs and integrations stay shut.

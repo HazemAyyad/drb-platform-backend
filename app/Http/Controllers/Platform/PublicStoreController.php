@@ -6,6 +6,8 @@ use App\Http\Controllers\API\Store\StoreItemsController;
 use App\Models\OnlineStore\OnlineStoreCategory;
 use App\Models\Platform\Store;
 use App\Services\OnlineStore\StoreCatalogQuery;
+use App\Services\OnlineStore\StorefrontCatalogService;
+use App\Services\OnlineStore\StorefrontReadBatch;
 use App\Services\Platform\Branding;
 use App\Services\Storefront\PublicStoreProduct;
 use App\Services\Storefront\PublicStoreRead;
@@ -24,7 +26,9 @@ final class PublicStoreController extends StoreItemsController
                     'cart' => $collections = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_collections_enabled'),
                     'favorites' => $collections, 'orders' => $orders = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_orders_enabled'),
                     'checkout' => $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
-                    'support' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_support_enabled')]]);
+                    'support' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_support_enabled'),
+                    'product_links' => $links = (bool) config('platform.storefront_links_enabled'),
+                    'doctor_bike_legacy_links' => $links && config('platform.storefront_legacy_link_store_id') === $store->id]]);
         });
     }
 
@@ -47,6 +51,80 @@ final class PublicStoreController extends StoreItemsController
 
             return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'categories' => $rows]);
         });
+    }
+
+    public function product(Request $request, string $slug, string $listing, PublicStoreRead $read, StoreCatalogQuery $query)
+    {
+        return $read->run($request, $slug, function ($store) use ($request, $listing, $query) {
+            $this->linkFields($request);
+
+            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store),
+                'item' => $this->linkProduct($store, (int) $listing, $query)]);
+        });
+    }
+
+    public function legacyProduct(Request $request, string $slug, string $product, PublicStoreRead $read, StoreCatalogQuery $query)
+    {
+        return $read->run($request, $slug, function ($store) use ($request, $product, $query) {
+            $this->linkFields($request);
+            abort_unless(config('platform.storefront_legacy_link_store_id') === $store->id, 404);
+            $rows = $query->page($query->build([])->where('online_store_listings.product_id', (int) $product), [], 1, 2);
+            // A legacy product maps only when one eligible listing is unambiguous.
+            abort_unless($rows->count() === 1, 404);
+
+            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store),
+                'legacy_product_id' => (int) $product, 'item' => $this->linkProduct($store, (int) $rows->first()->id, $query)]);
+        });
+    }
+
+    public function productLanding(Request $request, string $slug, string $listing, PublicStoreRead $read, StoreCatalogQuery $query)
+    {
+        abort_unless(config('platform.mode') === 'platform', 404);
+        $id = $request->query('store_id');
+        abort_unless(is_string($id) && preg_match('/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/D', $id), 404);
+        // Browsers cannot provide the app header. The immutable UUID must be in
+        // the link and still be verified against the slug by StorefrontAccess.
+        $bound = $request->duplicate();
+        if ($bound->hasHeader('X-Store-ID')) {
+            abort_unless($bound->header('X-Store-ID') === $id, 403);
+        }
+        $bound->headers->set('X-Store-ID', $id);
+
+        return $read->run($bound, $slug, function ($store) use ($bound, $listing, $query) {
+            $this->linkFields($bound);
+            $item = $this->linkProduct($store, (int) $listing, $query);
+            $variantPrices = collect($item['itemSizes'])->flatMap(fn ($size) => $size['itemSizeColor'])->pluck('normailPrice')
+                ->filter(fn ($price) => is_numeric($price) && $price >= 0);
+
+            return response()->view('platform.product-link', ['storeBrand' => app(Branding::class)->payload($store),
+                'currency' => $store->currency, 'item' => $item, 'displayPrice' => $variantPrices->isEmpty() ? $item['normailPrice'] : $variantPrices->min()])
+                ->header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+                ->header('Referrer-Policy', 'no-referrer')->header('X-Content-Type-Options', 'nosniff');
+        });
+    }
+
+    private function linkFields(Request $request): void
+    {
+        abort_unless(config('platform.storefront_links_enabled'), 503);
+        if (array_diff(array_keys($request->all()), ['store_id', 'store_uuid', 'tenant_id', 'organization_id', 'organization_uuid'])) {
+            abort(422, 'Unsupported public product fields.');
+        }
+    }
+
+    private function linkProduct(Store $store, int $id, StoreCatalogQuery $query): array
+    {
+        $rows = $query->page($query->build([])->where('online_store_listings.id', $id), [], 1, 1);
+        $listing = $rows->first();
+        abort_unless($listing, 404);
+        $batch = app(StorefrontReadBatch::class);
+        $batch->prepare($rows);
+        try {
+            abort_unless(app(StorefrontCatalogService::class)->isEligible($listing), 404);
+
+            return app(PublicStoreProduct::class)->row($this->storefrontListingPayload($listing), $store);
+        } finally {
+            $batch->clear();
+        }
     }
 
     public function media(Request $request, string $slug, string $path, PublicStoreRead $read)

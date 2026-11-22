@@ -30,6 +30,12 @@ class EnsureApplicationMode
 
             return $next($request);
         }
+        if (config('platform.mode') === 'platform' && $request->isMethod('get')
+            && preg_match('~^s/[a-z0-9][a-z0-9-]{0,79}/products/[1-9][0-9]{0,15}$~D', $request->path())) {
+            PlatformDatabase::assertConfigured();
+
+            return $next($request);
+        }
         if (config('platform.mode') === 'platform'
             && in_array($request->method().' '.$request->path(), config('platform.tenant_routes', []), true)) {
             PlatformDatabase::assertConfigured();
