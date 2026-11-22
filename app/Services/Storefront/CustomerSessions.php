@@ -82,7 +82,7 @@ final class CustomerSessions
         return ['session_id' => $session->id, 'expires_at' => Carbon::parse($session->expires_at)->toIso8601String(), 'user' => $this->user($user)];
     }
 
-    private function eligible(?User $user): bool
+    public function eligible(?User $user): bool
     {
         return $user && $user->type === 'User' && ! $user->is_blocked
             && app(StoreIdentityService::class)->activeLinks($user, 'customer')->count() === 1;

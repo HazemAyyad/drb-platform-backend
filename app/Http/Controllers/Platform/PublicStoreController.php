@@ -30,7 +30,8 @@ final class PublicStoreController extends StoreItemsController
                     'product_links' => $links = (bool) config('platform.storefront_links_enabled'),
                     'doctor_bike_legacy_links' => $links && config('platform.storefront_legacy_link_store_id') === $store->id,
                     'customer_profile' => $profile = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_profile_enabled'),
-                    'saved_addresses' => $profile]]);
+                    'saved_addresses' => $profile,
+                    'password_recovery' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_recovery_enabled')]]);
         });
     }
 

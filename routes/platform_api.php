@@ -3,6 +3,7 @@
 use App\Http\Controllers\Platform\CustomerCollectionsController;
 use App\Http\Controllers\Platform\CustomerOrdersController;
 use App\Http\Controllers\Platform\CustomerProfileController;
+use App\Http\Controllers\Platform\CustomerRecoveryController;
 use App\Http\Controllers\Platform\CustomerSessionController;
 use App\Http\Controllers\Platform\CustomerSupportController;
 use App\Http\Controllers\Platform\PlatformIdentityController as Identity;
@@ -16,6 +17,7 @@ Route::post('auth/logout', [Identity::class, 'logout']);
 Route::post('auth/logout-all', [Identity::class, 'logoutAll']);
 Route::get('me', [Identity::class, 'me']);
 Route::get('stores', [Identity::class, 'stores']);
+Route::post('customer/stores/{slug}/recovery/{action}', [CustomerRecoveryController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'action' => 'request|verify|reset']);
 Route::get('customer/stores/{slug}/profile', [CustomerProfileController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::put('customer/stores/{slug}/profile', [CustomerProfileController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::post('customer/stores/{slug}/addresses', [CustomerProfileController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');

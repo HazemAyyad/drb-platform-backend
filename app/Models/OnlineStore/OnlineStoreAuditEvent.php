@@ -10,7 +10,7 @@ class OnlineStoreAuditEvent extends Model
 {
     public const ENTITY_TYPES = [
         'listing', 'promotion', 'coupon', 'popup_campaign', 'settings', 'account_link', 'credit_policy', 'review', 'pricing',
-        'customer_profile', 'customer_address',
+        'customer_profile', 'customer_address', 'customer_recovery',
     ];
 
     public const ACTIONS = [
