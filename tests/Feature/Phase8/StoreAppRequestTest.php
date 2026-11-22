@@ -7,11 +7,13 @@ use App\Models\Platform\StoreAppEvent;
 use App\Models\Platform\StoreAppRequest;
 use App\Services\Platform\StoreAppRequests;
 use App\Tenancy\TenantAccessDenied;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
-use Tests\Feature\Phase3\TenantRuntimeTest;
+use LogicException;
+use Tests\Support\Phase8MemoryTestCase;
 
-class StoreAppRequestTest extends TenantRuntimeTest
+class StoreAppRequestTest extends Phase8MemoryTestCase
 {
     protected function setUp(): void
     {
@@ -34,6 +36,12 @@ class StoreAppRequestTest extends TenantRuntimeTest
     {
         return $this->postJson('/api/platform/auth/login', ['email' => $this->owner->email,
             'password' => 'disposable-password'])->assertOk()->json('platform_token');
+    }
+
+    private function reviewer(): PlatformUser
+    {
+        return PlatformUser::create(['name' => 'Reviewer', 'email' => 'reviewer@example.test',
+            'password' => 'disposable-password', 'status' => 'active', 'is_super_admin' => true]);
     }
 
     public function test_owner_draft_submission_and_version_conflicts_are_central_only(): void
@@ -114,5 +122,95 @@ class StoreAppRequestTest extends TenantRuntimeTest
         $row = app(StoreAppRequests::class)->save($this->owner, $this->stores['a']->id, $this->body(['submit' => true]));
         $this->expectException(TenantAccessDenied::class);
         app(StoreAppRequests::class)->review($this->owner, $row->id, ['expected_version' => 1, 'status' => 'published']);
+    }
+
+    public function test_web_form_tracks_a_release_without_uploading_and_rejects_old_builds(): void
+    {
+        $row = app(StoreAppRequests::class)->save($this->owner, $this->stores['a']->id, $this->body(['submit' => true]));
+        $this->actingAs($this->reviewer(), 'platform');
+        $url = '/platform/store-apps/'.$row->id;
+        $this->post($url, ['expected_version' => '1', 'status' => 'approved',
+            'android_id' => 'com.example.storea', 'ios_id' => 'com.example.storea'])->assertRedirect();
+        $this->post($url, ['expected_version' => '1', 'status' => 'building'])->assertStatus(409);
+        $this->post($url, ['expected_version' => '2', 'status' => 'building'])->assertRedirect();
+        $this->post($url, ['expected_version' => '3', 'status' => 'ready_for_review'])->assertSessionHasErrors('artifact_sha256');
+        $artifact = ['artifact_sha256' => str_repeat('a', 64), 'source_commit' => str_repeat('b', 40),
+            'app_version' => '0.1.0', 'build_number' => '1'];
+        $this->post($url, $artifact + ['expected_version' => '3', 'status' => 'ready_for_review'])->assertRedirect();
+        $this->assertSame(1, $row->fresh()->latest_build_number);
+        $this->post($url, ['expected_version' => '4', 'status' => 'submitted_to_store'])->assertRedirect();
+        $this->post($url, ['expected_version' => '5', 'status' => 'published'])->assertSessionHasErrors('store_url');
+        $this->post($url, ['expected_version' => '5', 'status' => 'published',
+            'store_url' => 'https://example.test/store-a'])->assertRedirect();
+        $this->post($url, ['expected_version' => '6', 'status' => 'building'])->assertRedirect();
+        $this->post($url, $artifact + ['expected_version' => '7', 'status' => 'ready_for_review'])->assertSessionHasErrors('build_number');
+        $artifact['build_number'] = '2';
+        $this->post($url, $artifact + ['expected_version' => '7', 'status' => 'ready_for_review'])->assertRedirect();
+        $this->assertSame(8, $row->fresh()->version);
+        $this->assertSame(2, $row->fresh()->latest_build_number);
+        $this->assertSame(8, StoreAppEvent::where('request_id', $row->id)->count());
+        $this->get($url)->assertOk()->assertSee('صفحة')->assertSee(str_repeat('a', 64));
+    }
+
+    public function test_two_store_requests_keep_distinct_immutable_app_identifiers(): void
+    {
+        $service = app(StoreAppRequests::class);
+        $a = $service->save($this->owner, $this->stores['a']->id, $this->body(['submit' => true]));
+        $b = $service->save($this->owner, $this->stores['b']->id, $this->body(['submit' => true]));
+        $this->actingAs($this->reviewer(), 'platform');
+        $ids = ['android_id' => 'com.example.storea', 'ios_id' => 'com.example.storea'];
+        $this->post('/platform/store-apps/'.$a->id, $ids + ['expected_version' => '1', 'status' => 'approved'])->assertRedirect();
+        $this->post('/platform/store-apps/'.$b->id, $ids + ['expected_version' => '1', 'status' => 'approved'])->assertSessionHasErrors('android_id');
+        $ids = ['android_id' => 'com.example.storeb', 'ios_id' => 'com.example.storeb'];
+        $this->post('/platform/store-apps/'.$b->id, $ids + ['expected_version' => '1', 'status' => 'approved'])->assertRedirect();
+        $this->post('/platform/store-apps/'.$b->id, ['expected_version' => '2', 'status' => 'needs_changes', 'note' => 'Update description'])->assertRedirect();
+        $service->save($this->owner, $this->stores['b']->id, $this->body(['expected_version' => 3, 'submit' => true]));
+        $this->post('/platform/store-apps/'.$b->id, ['expected_version' => '4', 'status' => 'approved',
+            'android_id' => 'com.changed.storeb', 'ios_id' => 'com.changed.storeb'])->assertSessionHasErrors('android_id');
+        $this->assertSame('com.example.storeb', $b->fresh()->android_id);
+        $this->assertSame('submitted', $b->fresh()->status);
+        $this->assertSame('com.example.storea', $a->fresh()->android_id);
+    }
+
+    public function test_review_audit_failure_rolls_back_version_identifiers_and_events(): void
+    {
+        $row = app(StoreAppRequests::class)->save($this->owner, $this->stores['a']->id, $this->body(['submit' => true]));
+        $this->actingAs($this->reviewer(), 'platform');
+        Event::listen('eloquent.creating: App\Models\Platform\PlatformAuditLog', function ($audit): void {
+            if ($audit->action === 'store_app.approved') {
+                throw new \RuntimeException('Synthetic review audit failure');
+            }
+        });
+        $this->post('/platform/store-apps/'.$row->id, ['expected_version' => '1', 'status' => 'approved',
+            'android_id' => 'com.example.storea', 'ios_id' => 'com.example.storea'])->assertStatus(500);
+        $this->assertSame('submitted', $row->fresh()->status);
+        $this->assertSame(1, $row->fresh()->version);
+        $this->assertNull($row->fresh()->android_id);
+        $this->assertSame(1, StoreAppEvent::where('request_id', $row->id)->count());
+    }
+
+    public function test_feature_switch_closes_api_and_owner_ui_without_querying_app_tables(): void
+    {
+        $token = $this->login();
+        config()->set('platform.store_app_requests_enabled', false);
+        $this->queries = [];
+        $this->withToken($token)->getJson('/api/platform/stores/'.$this->stores['a']->id.'/app-request')->assertStatus(503);
+        $this->get('/platform/store-app-request')->assertOk()->assertSee('غير متاحة حاليًا')->assertDontSee('id="login"', false);
+        foreach ($this->queries as $query) {
+            $this->assertStringNotContainsString('store_app_', $query['sql']);
+        }
+    }
+
+    public function test_connection_is_memory_only_and_operational_access_is_blocked_before_connecting(): void
+    {
+        $central = DB::connection('platform');
+        $this->assertSame('sqlite', $central->getPdo()->getAttribute(\PDO::ATTR_DRIVER_NAME));
+        foreach ($central->getPdo()->query('PRAGMA database_list')->fetchAll(\PDO::FETCH_ASSOC) as $database) {
+            $this->assertSame('', $database['file'], 'The fixture must not use an on-disk SQLite database.');
+        }
+        $this->assertSame(['platform'], array_keys(DB::getConnections()));
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Operational database access requires the matching tenant context.');
+        DB::connection('mysql');
     }
 }
