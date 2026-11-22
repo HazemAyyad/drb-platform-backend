@@ -17,9 +17,7 @@ class StoreHomeController extends StoreBaseController
 
     public function index(Request $request, BannerService $banners, PopupCampaignService $popups): JsonResponse
     {
-        $sections = OnlineStoreHomeSection::query()->where('is_visible', true)
-            ->with('items')->orderBy('sort_order')->orderBy('id')->get()
-            ->map(fn ($section) => $this->compose($section, $banners))->values();
+        $sections = $this->readSections($banners);
 
         $viewedSectionIds = $sections
             ->filter(fn (array $section) => $section['section_type'] === 'maintenance' || count($section['items']) > 0)
@@ -37,6 +35,15 @@ class StoreHomeController extends StoreBaseController
         }
 
         return response()->json(['data' => ['sections' => $sections, 'popup_campaign' => $popupPayload]]);
+    }
+
+    /** Composition only. Public platform reads must never increment analytics. */
+    public function readSections(BannerService $banners, ?int $limit = null)
+    {
+        return OnlineStoreHomeSection::query()->where('is_visible', true)
+            ->with('items')->orderBy('sort_order')->orderBy('id')
+            ->when($limit !== null, fn ($query) => $query->limit($limit))->get()
+            ->map(fn ($section) => $this->compose($section, $banners))->values();
     }
 
     private function compose(OnlineStoreHomeSection $section, BannerService $banners): array

@@ -22,7 +22,7 @@ final class PublicStoreController extends StoreItemsController
                 'branding' => app(Branding::class)->payload($store),
                 'settings' => ['languages' => $settings->enabled_languages, 'support_phone' => $settings->support_phone],
                 // Catalog availability is distinct from transactional readiness.
-                'capabilities' => ['catalog' => true, 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
+                'capabilities' => ['catalog' => true, 'home' => (bool) config('platform.storefront_home_enabled'), 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
                     'cart' => $collections = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_collections_enabled'),
                     'favorites' => $collections, 'orders' => $orders = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_orders_enabled'),
                     'checkout' => $checkout = $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
@@ -34,6 +34,61 @@ final class PublicStoreController extends StoreItemsController
                     'password_recovery' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_recovery_enabled'),
                     'coupons' => $checkout && (bool) config('platform.storefront_coupons_enabled'),
                     'order_cancellation' => $orders && (bool) config('platform.storefront_cancellation_enabled')]]);
+        });
+    }
+
+    public function home(Request $request, string $slug, PublicStoreRead $read, StoreCatalogQuery $query)
+    {
+        return $read->run($request, $slug, function (Store $store) use ($request, $query) {
+            abort_unless(config('platform.storefront_home_enabled'), 503);
+            abort_if(array_diff(array_keys($request->all()), ['store_id', 'store_uuid', 'tenant_id', 'organization_id', 'organization_uuid']), 422);
+            $dto = app(PublicStoreProduct::class);
+            $sections = app(\App\Http\Controllers\API\Store\StoreHomeController::class)
+                ->readSections(app(\App\Services\OnlineStore\BannerService::class), 30)
+                ->map(function ($section) use ($store, $dto, $query) {
+                    // Configuration is administrative; only renderable public fields cross the wire.
+                    $section = array_intersect_key($section, array_flip(['id', 'key', 'section_type', 'title_translations', 'items']));
+                    $section['selection_config'] = [];
+                    $section['title_translations'] = (object) (array) $section['title_translations'];
+                    $section['items'] = collect($section['items'])->take(50)->map(function ($item) use ($store, $dto, $query) {
+                        if (isset($item['listing'])) {
+                            return ['target_type' => 'listing', 'target_id' => (int) $item['target_id'], 'listing' => $dto->row($item['listing'], $store)];
+                        }
+                        if (isset($item['category'])) {
+                            $category = array_intersect_key($item['category'], array_flip(['id', 'nameAr', 'nameEng', 'nameAbree', 'imageUrl', 'isShow']));
+                            $category['imageUrl'] = $dto->mediaPath($category['imageUrl'] ?? null, $store);
+                            return ['target_type' => 'category', 'target_id' => (int) $item['target_id'], 'category' => $category];
+                        }
+                        if (isset($item['image_path'])) {
+                            $item = array_intersect_key($item, array_flip(['id', 'image_path', 'title_translations', 'content_translations', 'action_type', 'action_target_id', 'action_url']));
+                            $item['image_path'] = $dto->mediaPath($item['image_path'], $store);
+                            $item['title_translations'] = (object) (array) $item['title_translations'];
+                            $item['content_translations'] = (object) (array) $item['content_translations'];
+                            if ($item['action_type'] === 'listing') {
+                                try {
+                                    $item['target_listing'] = $this->linkProduct($store, (int) $item['action_target_id'], $query);
+                                } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+                                    if ($error->getStatusCode() !== 404) { throw $error; }
+                                    $item['action_type'] = 'none';
+                                }
+                            }
+                            if ($item['action_type'] === 'url' && (! filter_var($item['action_url'], FILTER_VALIDATE_URL)
+                                || parse_url($item['action_url'], PHP_URL_SCHEME) !== 'https'
+                                || parse_url($item['action_url'], PHP_URL_USER) !== null || parse_url($item['action_url'], PHP_URL_PASS) !== null)) {
+                                $item['action_type'] = 'none';
+                            }
+                            if (! in_array($item['action_type'], ['listing', 'category', 'url', 'none'], true)) {
+                                $item['action_type'] = 'none';
+                            }
+                            if ($item['action_type'] !== 'url') { $item['action_url'] = null; }
+                            if (! in_array($item['action_type'], ['listing', 'category'], true)) { $item['action_target_id'] = null; }
+                            return $item;
+                        }
+                        return null;
+                    })->filter()->values()->all();
+                    return $section;
+                });
+            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'sections' => $sections]);
         });
     }
 

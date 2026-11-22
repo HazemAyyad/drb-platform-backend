@@ -7,6 +7,14 @@ use App\Models\Platform\Store;
 /** Retail-only DTO shared by public catalog and private customer lists. */
 final class PublicStoreProduct
 {
+    public function mediaPath(?string $path, Store $store): string
+    {
+        $prefix = 'tenants/'.$store->id.'/public/';
+        return is_string($path) && str_starts_with($path, $prefix) && ! str_contains($path, '..')
+            && preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif)$~D', $path)
+                ? 'api/platform/public/stores/'.$store->slug.'/media/'.substr($path, strlen($prefix)) : '';
+    }
+
     public function row(array $row, Store $store): array
     {
         $public = array_intersect_key($row, array_flip(['id', 'productId', 'listingId', 'listingStatus', 'readinessState',
