@@ -42,8 +42,28 @@ final class PublicStoreProduct
         }
         unset($size);
 
-        return $public + ['storefrontMedia' => $media, 'normalImagesItems' => array_map(fn ($image) => [
+        return $public + ['storePresentation' => $this->presentation($row['storePresentation'] ?? null), 'storefrontMedia' => $media, 'normalImagesItems' => array_map(fn ($image) => [
             'id' => $image['id'], 'imageUrl' => $image['path'], 'itemId' => $public['productId']], $media),
             'viewImagesItems' => [], '_3DImagesItems' => [], 'itemSizes' => $sizes, 'supCategory' => []];
+    }
+
+    private function presentation(mixed $raw): object
+    {
+        $raw = is_array($raw) ? $raw : [];
+        $text = static function (mixed $value, int $limit): object {
+            return (object) array_filter(array_intersect_key(is_array($value) ? $value : [], array_flip(['ar', 'en', 'he'])),
+                fn ($entry) => is_string($entry) && mb_strlen($entry) <= $limit);
+        };
+        $result = [];
+        foreach (['brand_translations' => 120, 'shipping_warranty_translations' => 5000, 'return_policy_translations' => 5000] as $key => $limit) {
+            $result[$key] = $text($raw[$key] ?? null, $limit);
+        }
+        $result['quick_specs'] = collect(is_array($raw['quick_specs'] ?? null) ? $raw['quick_specs'] : [])
+            ->filter(fn ($spec) => is_array($spec))->take(3)->map(fn ($spec) => [
+                'icon' => in_array($spec['icon'] ?? null, ['speed', 'battery', 'motor', 'range', 'weight', 'warranty', 'stock', 'year', 'model', 'custom'], true) ? $spec['icon'] : 'custom',
+                'label_translations' => $text($spec['label_translations'] ?? null, 120),
+                'value_translations' => $text($spec['value_translations'] ?? null, 300),
+            ])->values()->all();
+        return (object) $result;
     }
 }
