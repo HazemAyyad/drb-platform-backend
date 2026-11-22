@@ -1,0 +1,41 @@
+<?php
+
+namespace App\Services\Storefront;
+
+use App\Models\Platform\Store;
+
+/** Retail-only DTO shared by public catalog and private customer lists. */
+final class PublicStoreProduct
+{
+    public function row(array $row, Store $store): array
+    {
+        $public = array_intersect_key($row, array_flip(['id', 'productId', 'listingId', 'listingStatus', 'readinessState',
+            'nameAr', 'nameEng', 'nameAbree', 'isShow', 'descriptionAr', 'descriptionEng', 'descriptionAbree',
+            'normailPrice', 'oldPrice', 'stock', 'available', 'purchasable', 'model', 'isNewItem', 'isMoreSales',
+            'rate', 'reviewCount', 'manufactureYear', 'discount']));
+        $media = [];
+        foreach ($row['storefrontMedia'] ?? [] as $image) {
+            // No external URLs or legacy/unscoped file paths cross this boundary.
+            $path = ltrim((string) ($image['path'] ?? ''), '/');
+            $prefix = 'tenants/'.$store->id.'/public/';
+            if (str_starts_with($path, $prefix) && ! str_contains($path, '..')
+                && preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif)$~D', $path)) {
+                $media[] = ['id' => (int) $image['id'], 'path' => 'api/platform/public/stores/'.$store->slug.'/media/'.substr($path, strlen($prefix)), 'source_type' => $image['source_type'],
+                    'is_main' => (bool) ($image['is_main'] ?? false), 'is_visible' => true,
+                    'sort_order' => count($media), 'media_metadata' => ['media_type' => 'image']];
+            }
+        }
+        // This compatibility shape reuses the app's existing Item/card parsing.
+        $sizes = $row['itemSizes'] ?? [];
+        foreach ($sizes as &$size) {
+            $size = array_intersect_key($size, array_flip(['id', 'itemId', 'size', 'discount', 'description', 'itemSizeColor']));
+            $size['itemSizeColor'] = collect($size['itemSizeColor'])->map(fn ($variant) => array_intersect_key($variant,
+                array_flip(['id', 'sizeId', 'colorAr', 'colorEn', 'colorAbbr', 'normailPrice', 'discount', 'stock'])))->all();
+        }
+        unset($size);
+
+        return $public + ['storefrontMedia' => $media, 'normalImagesItems' => array_map(fn ($image) => [
+            'id' => $image['id'], 'imageUrl' => $image['path'], 'itemId' => $public['productId']], $media),
+            'viewImagesItems' => [], '_3DImagesItems' => [], 'itemSizes' => $sizes, 'supCategory' => []];
+    }
+}

@@ -8,6 +8,7 @@
             <file>tests/Feature/Phase8/StoreAppRequestTest.php</file>
             <file>tests/Feature/Phase8/StorefrontReadTest.php</file>
             <file>tests/Feature/Phase8/CustomerSessionTest.php</file>
+            <file>tests/Feature/Phase8/CustomerCollectionsTest.php</file>
         </testsuite>
     </testsuites>
     <php>

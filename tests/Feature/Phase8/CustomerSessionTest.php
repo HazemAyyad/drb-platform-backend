@@ -2,62 +2,12 @@
 
 namespace Tests\Feature\Phase8;
 
-use App\Tenancy\TenantConnectionManager;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
-use Tests\Support\Phase8CustomerSchema;
-use Tests\Support\Phase8StorefrontTestCase;
+use Tests\Support\Phase8CustomerTestCase;
 
-class CustomerSessionTest extends Phase8StorefrontTestCase
+class CustomerSessionTest extends Phase8CustomerTestCase
 {
-    protected function setUp(): void
-    {
-        parent::setUp();
-        config()->set('platform.storefront_auth_enabled', true);
-        foreach ($this->stores as $key => $store) {
-            Phase8CustomerSchema::create($this->anchors[$key]);
-            // Apply the actual new migration, exclusively to anchored RAM PDOs.
-            $context = app(TenantContext::class);
-            $context->activateOperation($store);
-            app(TenantConnectionManager::class)->connect($context);
-            try {
-                (require base_path('database/migrations/2026_11_22_000001_create_online_store_customer_sessions.php'))->up();
-            } finally {
-                DB::purge($context->connectionName());
-                $context->clear();
-                DB::setDefaultConnection('mysql');
-            }
-        }
-    }
-
-    private function account(array $replace = []): array
-    {
-        return array_replace(['email' => 'customer@example.test', 'phone_number' => '+970599000111',
-            'password' => 'sample-password', 'password_confirmation' => 'sample-password'], $replace);
-    }
-
-    private function callStore(string $key, string $action, array $body = [], ?string $token = null)
-    {
-        $headers = ['X-Store-ID' => $this->stores[$key]->id];
-        if ($token) {
-            $headers['Authorization'] = 'Bearer '.$token;
-        }
-        $this->flushHeaders();
-        $uri = '/api/platform/customer/stores/store-'.$key.'/'.$action;
-
-        return strtok($action, '?') === 'me' ? $this->getJson($uri, $headers) : $this->postJson($uri, $body, $headers);
-    }
-
-    private function login(string $key = 'a'): string
-    {
-        return $this->callStore($key, 'login', ['email' => 'customer@example.test', 'password' => 'sample-password'])->assertOk()->json('token');
-    }
-
-    private function create(string $key = 'a'): void
-    {
-        $this->callStore($key, 'register', $this->account())->assertCreated()->assertJsonPath('registered', true);
-    }
-
     public function test_registration_reuses_onboarding_without_admin_privileges_or_plaintext_tokens(): void
     {
         $response = $this->callStore('a', 'register', $this->account(['email' => '  CUSTOMER@example.test  ']))->assertCreated();

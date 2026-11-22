@@ -8,6 +8,7 @@ return [
     'store_app_requests_enabled' => env('PLATFORM_STORE_APP_REQUESTS_ENABLED', false),
     'storefront_read_enabled' => env('PLATFORM_STOREFRONT_READ_ENABLED', false),
     'storefront_auth_enabled' => env('PLATFORM_STOREFRONT_AUTH_ENABLED', false),
+    'storefront_collections_enabled' => env('PLATFORM_STOREFRONT_COLLECTIONS_ENABLED', false),
     'inventory_audit_token' => env('INVENTORY_AUDIT_TOKEN'),
     // Expand this audited compatibility surface only alongside isolation and
     // side-effect tests. Customer APIs, uploads, jobs and integrations stay shut.
