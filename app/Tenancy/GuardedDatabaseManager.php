@@ -27,6 +27,11 @@ class GuardedDatabaseManager extends DatabaseManager
         if (! isset($this->guarded[$connection])) {
             $connection->beforeExecuting(function ($query, $bindings, Connection $current): void {
                 $this->assertAllowed($current->getName(), $current);
+                $context = $this->app->make(TenantContext::class);
+                if ($current->getName() !== 'platform' && $context->storefrontReadOnly()
+                    && ! preg_match('/^\s*select\b/i', $query)) {
+                    throw new LogicException('Public storefront SQL is read-only.');
+                }
             });
             $this->guarded[$connection] = true;
         }

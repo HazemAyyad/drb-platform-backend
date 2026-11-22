@@ -19,6 +19,8 @@ final class TenantContext
 
     private ?SupportAccessSession $support = null;
 
+    private bool $storefrontReadOnly = false;
+
     public function activate(Store $store, StoreMembership $membership, StoreAccessToken $token): void
     {
         if ($this->active()) {
@@ -32,6 +34,20 @@ final class TenantContext
     public function active(): bool
     {
         return $this->store !== null;
+    }
+
+    public function activateStorefront(Store $store): void
+    {
+        if ($this->active()) {
+            throw new LogicException('An active tenant context cannot be replaced.');
+        }
+        $this->store = $store;
+        $this->storefrontReadOnly = true;
+    }
+
+    public function storefrontReadOnly(): bool
+    {
+        return $this->storefrontReadOnly;
     }
 
     public function activateOperation(Store $store): void
@@ -88,5 +104,6 @@ final class TenantContext
         $this->membership = null;
         $this->token = null;
         $this->support = null;
+        $this->storefrontReadOnly = false;
     }
 }

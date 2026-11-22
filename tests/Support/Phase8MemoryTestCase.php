@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 use LogicException;
 use Tests\TestCase;
 
-/** Central-only RAM fixture. Never creates operational DBs or SQLite files. */
+/** Central RAM fixture; subclasses explicitly opt into synthetic tenant RAM. No DB files. */
 abstract class Phase8MemoryTestCase extends TestCase
 {
     protected array $stores = [];
@@ -77,12 +77,17 @@ abstract class Phase8MemoryTestCase extends TestCase
         try {
             if ($this->app) {
                 foreach ($this->queries as $query) {
-                    $this->assertSame('platform', $query['connection'], 'All SQL must remain on the central RAM connection.');
+                    $this->assertContains($query['connection'], $this->allowedRamConnections(), 'All SQL must remain on the explicitly permitted RAM connections.');
                 }
-                $this->assertSame(['platform'], array_keys(DB::getConnections()));
+                $this->assertSame([], array_values(array_diff(array_keys(DB::getConnections()), $this->allowedRamConnections())));
             }
         } finally {
             parent::tearDown();
         }
+    }
+
+    protected function allowedRamConnections(): array
+    {
+        return ['platform'];
     }
 }

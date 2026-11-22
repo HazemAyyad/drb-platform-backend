@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Platform\PlatformIdentityController as Identity;
+use App\Http\Controllers\Platform\PublicStoreController;
 use App\Http\Controllers\Platform\StoreAppRequestController;
 use App\Http\Controllers\Platform\StoreBrandingController;
 use Illuminate\Support\Facades\Route;
@@ -10,6 +11,10 @@ Route::post('auth/logout', [Identity::class, 'logout']);
 Route::post('auth/logout-all', [Identity::class, 'logoutAll']);
 Route::get('me', [Identity::class, 'me']);
 Route::get('stores', [Identity::class, 'stores']);
+Route::get('public/stores/{slug}/bootstrap', [PublicStoreController::class, 'bootstrap'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::get('public/stores/{slug}/catalog', [PublicStoreController::class, 'publicCatalog'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::get('public/stores/{slug}/categories', [PublicStoreController::class, 'categories'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::get('public/stores/{slug}/media/{path}', [PublicStoreController::class, 'media'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'path' => '[a-zA-Z0-9._/-]+']);
 Route::get('stores/{store}/app-request', [StoreAppRequestController::class, 'show'])->whereUuid('store');
 Route::put('stores/{store}/app-request', [StoreAppRequestController::class, 'save'])->whereUuid('store');
 Route::get('public/stores/{slug}/branding', [StoreBrandingController::class, 'publicShow'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');

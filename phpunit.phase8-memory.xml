@@ -4,8 +4,9 @@
          bootstrap="tests/phase8-memory-bootstrap.php"
          cacheResult="false" colors="false">
     <testsuites>
-        <testsuite name="Phase 8 central RAM only">
+        <testsuite name="Phase 8 synthetic RAM only">
             <file>tests/Feature/Phase8/StoreAppRequestTest.php</file>
+            <file>tests/Feature/Phase8/StorefrontReadTest.php</file>
         </testsuite>
     </testsuites>
     <php>
