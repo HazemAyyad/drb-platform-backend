@@ -727,8 +727,13 @@ class SalesOrderService
         });
     }
 
-    public function cancel(User $user, int $orderId, ?string $note = null): SalesOrder
+    public function cancel(User $user, int $orderId, ?string $note = null, array $options = []): SalesOrder
     {
+        $notifyStatus = $options['notify_status_change'] ?? true;
+        $loadDetails = $options['load_details'] ?? true;
+        if (! is_bool($notifyStatus) || ! is_bool($loadDetails)) {
+            throw new \LogicException('Sales order orchestration options must be booleans.');
+        }
         $order = SalesOrder::query()->findOrFail($orderId);
         app(SalesReturnService::class)->assertSalesOrderHasNoActiveDirectReturns((int) $order->id);
 
@@ -752,7 +757,7 @@ class SalesOrderService
             ]);
         }
 
-        return DB::transaction(function () use ($user, $order, $note) {
+        return DB::transaction(function () use ($user, $order, $note, $notifyStatus, $loadDetails) {
             $this->fulfillmentService->reverseFinancialsForCancellation($order, $user);
 
             if ($order->stock_deducted_at) {
@@ -768,10 +773,12 @@ class SalesOrderService
                 'updated_by' => $user->id,
             ]);
             $this->logStatus($order, $from, SalesOrderStatus::Canceled->value, $note ?? 'إلغاء الطلبية', $user->id);
-            $this->notifications->notifyStatusChange($order->fresh(), $from, SalesOrderStatus::Canceled->value, $user, $note);
+            if ($notifyStatus) {
+                $this->notifications->notifyStatusChange($order->fresh(), $from, SalesOrderStatus::Canceled->value, $user, $note);
+            }
             $this->onlineStoreCoupons->release($order);
 
-            return $order->fresh($this->detailRelations());
+            return $loadDetails ? $order->fresh($this->detailRelations()) : $order->fresh();
         });
     }
 

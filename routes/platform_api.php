@@ -30,6 +30,7 @@ Route::post('customer/stores/{slug}/support', [CustomerSupportController::class,
 Route::post('customer/stores/{slug}/support/{conversation}/{action}', [CustomerSupportController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'conversation' => '[1-9][0-9]{0,18}', 'action' => 'messages|read']);
 Route::get('customer/stores/{slug}/orders', [CustomerOrdersController::class, 'index'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::get('customer/stores/{slug}/orders/{order}', [CustomerOrdersController::class, 'show'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'order' => '[1-9][0-9]{0,18}']);
+Route::post('customer/stores/{slug}/orders/{order}/cancel', [CustomerOrdersController::class, 'cancel'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'order' => '[1-9][0-9]{0,18}']);
 Route::get('customer/stores/{slug}/checkout/options', [CustomerOrdersController::class, 'options'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::post('customer/stores/{slug}/checkout/quote', [CustomerOrdersController::class, 'quote'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::post('customer/stores/{slug}/checkout/confirm', [CustomerOrdersController::class, 'confirm'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');

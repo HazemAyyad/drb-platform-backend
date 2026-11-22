@@ -55,9 +55,9 @@ final class CustomerOrdersController extends Controller
             }
             $data = $this->validateFields($request, ['address_id' => 'sometimes|required|integer|min:1',
                 'city_id' => 'required_without:address_id|integer|min:1',
-                'address' => 'required_without:address_id|string|min:5|max:500']);
+                'address' => 'required_without:address_id|string|min:5|max:500', 'coupon_code' => 'nullable|string|max:100']);
 
-            return ['quote' => $orders->quote($store, $actor, (int) ($data['city_id'] ?? 0), trim($data['address'] ?? ''), isset($data['address_id']) ? (int) $data['address_id'] : null)];
+            return ['quote' => $orders->quote($store, $actor, (int) ($data['city_id'] ?? 0), trim($data['address'] ?? ''), isset($data['address_id']) ? (int) $data['address_id'] : null, $data['coupon_code'] ?? null)];
         }, checkout: true, write: true);
     }
 
@@ -67,16 +67,26 @@ final class CustomerOrdersController extends Controller
             $data = $this->validateFields($request, ['quote_id' => 'required|uuid']);
 
             return $orders->confirm($store, $actor, strtolower($data['quote_id']));
-        }, checkout: true, write: true);
+        }, checkout: true, write: true, created: true);
     }
 
-    private function run(Request $request, string $slug, Closure $callback, bool $checkout = false, bool $write = false)
+    public function cancel(Request $request, string $slug, string $order)
+    {
+        return $this->run($request, $slug, function ($orders, $store, $actor) use ($request, $order) {
+            $data = $this->validateFields($request, ['client_request_id' => 'required|uuid', 'revision' => 'required|string|regex:/^[0-9a-f]{64}$/D']);
+            $data['client_request_id'] = strtolower($data['client_request_id']);
+
+            return $orders->cancel($store, $actor, (int) $order, $data);
+        }, write: true);
+    }
+
+    private function run(Request $request, string $slug, Closure $callback, bool $checkout = false, bool $write = false, bool $created = false)
     {
         if (! CustomerSessions::tokenMatches((string) $request->bearerToken(), (string) $request->header('X-Store-ID'))) {
             throw new TenantAccessDenied('customer_session_invalid', 401);
         }
 
-        return app(StorefrontAccess::class)->run($request, $slug, function ($store, $settings) use ($request, $callback, $checkout) {
+        return app(StorefrontAccess::class)->run($request, $slug, function ($store, $settings) use ($request, $callback, $checkout, $created) {
             if (! config('platform.storefront_orders_enabled')) {
                 throw new TenantAccessDenied('customer_orders_unavailable', 503);
             }
@@ -89,7 +99,7 @@ final class CustomerOrdersController extends Controller
             $payload = $callback(app(CustomerOrders::class), $store, $actor);
 
             return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'user_id' => (int) $actor->id] + $payload,
-                array_key_exists('replayed', $payload) && ! $payload['replayed'] ? 201 : 200);
+                $created && array_key_exists('replayed', $payload) && ! $payload['replayed'] ? 201 : 200);
         }, customer: true, write: $write);
     }
 

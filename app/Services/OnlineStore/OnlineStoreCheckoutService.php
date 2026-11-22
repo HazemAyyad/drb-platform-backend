@@ -68,7 +68,7 @@ final class OnlineStoreCheckoutService
                 throw ValidationException::withMessages(['items' => ['Select an available product option.']]);
             }
         }
-        $priced = $this->pricing->price($actor, $link, $lines, null, now(), true);
+        $priced = $this->pricing->price($actor, $link, $lines, $payload['coupon_code'] ?? null, now(), true);
         $this->settings->assertCheckoutAllowed($priced['payable_before_delivery'], 'cash');
         $this->assertAuthoritativeAvailability($lines);
         $address = $this->addressData($payload, false, $priced['payable_before_delivery']);
@@ -85,7 +85,8 @@ final class OnlineStoreCheckoutService
         }
         unset($item);
 
-        return ['items' => $priced['items'], 'subtotal' => $priced['payable_before_delivery'],
+        return ['items' => $priced['items'], 'subtotal' => $priced['subtotal'], 'discount' => $priced['coupon_discount'],
+            'coupon_id' => $priced['coupon'] ? (int) $priced['coupon']->id : null, 'coupon_code' => $priced['coupon']?->code,
             'delivery_fee' => $address['delivery_fee'], 'total' => round($priced['payable_before_delivery'] + $address['delivery_fee'], 2),
             'city_id' => $address['city_id'], 'address' => $address['customer_address'],
             'customer_id' => (int) $party->id, 'customer_name' => (string) $actor->name, 'customer_phone' => (string) ($selectedAddress?->phone ?: $actor->phone)];

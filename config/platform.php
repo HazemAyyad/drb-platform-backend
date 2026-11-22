@@ -14,6 +14,8 @@ return [
     'storefront_support_enabled' => env('PLATFORM_STOREFRONT_SUPPORT_ENABLED', false),
     'storefront_profile_enabled' => env('PLATFORM_STOREFRONT_PROFILE_ENABLED', false),
     'storefront_recovery_enabled' => env('PLATFORM_STOREFRONT_RECOVERY_ENABLED', false),
+    'storefront_coupons_enabled' => env('PLATFORM_STOREFRONT_COUPONS_ENABLED', false),
+    'storefront_cancellation_enabled' => env('PLATFORM_STOREFRONT_CANCELLATION_ENABLED', false),
     'storefront_links_enabled' => env('PLATFORM_STOREFRONT_LINKS_ENABLED', false),
     // Explicit Doctor Bike migration binding; never inferred from branding.
     'storefront_legacy_link_store_id' => env('PLATFORM_STOREFRONT_LEGACY_LINK_STORE_ID'),

@@ -25,8 +25,12 @@ final class CustomerOrders
             ->filter(fn ($city) => $city['delivery_fee'] !== null && $city['delivery_fee'] >= 0)->values()->all();
     }
 
-    public function quote(Store $store, User $actor, int $cityId, string $address, ?int $addressId = null): array
+    public function quote(Store $store, User $actor, int $cityId, string $address, ?int $addressId = null, ?string $couponCode = null): array
     {
+        $couponCode = mb_strtoupper(trim((string) $couponCode));
+        if ($couponCode !== '' && ! config('platform.storefront_coupons_enabled')) {
+            throw new TenantAccessDenied('customer_coupons_unavailable', 503);
+        }
         if (DB::table('online_store_customer_checkout_quotes')->where('store_uuid', $store->id)->where('user_id', $actor->id)
             ->whereNull('sales_order_id')->where('expires_at', '>', now())->count() >= 10) {
             throw new TenantAccessDenied('checkout_quote_rate_limited', 429);
@@ -43,7 +47,8 @@ final class CustomerOrders
         }
         $payload = ['account_role' => 'customer', 'payment_type' => 'cash', 'payment_currency' => 'ILS',
             'city_id' => $cityId, 'customer_address' => $address, 'items' => $cart['items'],
-            ...($savedAddress ? ['partner_address_id' => (int) $savedAddress->id] : [])];
+            ...($savedAddress ? ['partner_address_id' => (int) $savedAddress->id] : []),
+            ...($couponCode !== '' ? ['coupon_code' => $couponCode] : [])];
         $preview = $this->preview($actor, $payload);
         $quoteId = (string) Str::uuid();
         $expires = now()->addMinutes(5);
@@ -68,6 +73,9 @@ final class CustomerOrders
             throw new TenantAccessDenied('checkout_quote_expired', 409);
         }
         $saved = json_decode($quote->payload, true, flags: JSON_THROW_ON_ERROR);
+        if (! empty($saved['intent']['coupon_code']) && ! config('platform.storefront_coupons_enabled')) {
+            throw new TenantAccessDenied('customer_coupons_unavailable', 503);
+        }
         if (isset($saved['intent']['partner_address_id'])) {
             if (! config('platform.storefront_profile_enabled')) {
                 throw new TenantAccessDenied('saved_addresses_unavailable', 503);
@@ -90,6 +98,7 @@ final class CustomerOrders
         // No silent repricing even if an authority changed between preview/create.
         if (abs((float) $order->total - $preview['total']) > .001 || abs((float) $order->customer_delivery_fee - $preview['delivery_fee']) > .001
             || abs((float) $order->subtotal - $preview['subtotal']) > .001
+            || abs((float) $order->discount - $preview['discount']) > .001
             || $this->lineAmounts($preview['items']) !== $this->lineAmounts($order->items->toArray())) {
             throw new TenantAccessDenied('checkout_quote_changed', 409);
         }
@@ -119,7 +128,16 @@ final class CustomerOrders
             'payment_type' => (string) $order->payment_type,
             'items' => $order->items->where('is_hidden', false)->map(fn ($item) => ['id' => (int) $item->id, 'name' => (string) $item->product_name,
                 'quantity' => (int) $item->quantity, 'unit_price' => (float) $item->unit_price, 'line_total' => (float) $item->line_total])->values()->all(),
-            'history' => $order->statusLogs->sortBy('id')->map(fn ($log) => ['status' => (string) $log->to_status, 'at' => $log->created_at->toIso8601String()])->values()->all()];
+            'history' => $order->statusLogs->sortBy('id')->map(fn ($log) => ['status' => (string) $log->to_status, 'at' => $log->created_at->toIso8601String()])->values()->all(),
+            ...app(CustomerOrderCancellation::class)->state($order)];
+    }
+
+    public function cancel(Store $store, User $actor, int $id, array $data): array
+    {
+        $order = $this->owned($actor)->whereKey($id)->lockForUpdate()->firstOrFail();
+
+        return app(CustomerOrderCancellation::class)->cancel($store, $actor, $order, $data)
+            + ['order' => $this->detail($actor, $id)];
     }
 
     private function summary(SalesOrder $order): array
@@ -175,7 +193,8 @@ final class CustomerOrders
 
     private function publicPreview(array $preview): array
     {
-        return ['subtotal' => $preview['subtotal'], 'delivery_fee' => $preview['delivery_fee'], 'total' => $preview['total'],
+        return ['subtotal' => $preview['subtotal'], 'discount' => $preview['discount'], 'coupon_code' => $preview['coupon_code'],
+            'delivery_fee' => $preview['delivery_fee'], 'total' => $preview['total'],
             'customer_name' => $preview['customer_name'], 'customer_phone' => $preview['customer_phone'], 'address' => $preview['address'],
             'items' => array_map(fn ($item) => ['listing_id' => $item['listing_id'], 'name' => $item['name'], 'quantity' => $item['quantity'],
                 'unit_price' => $item['unit_price'], 'line_total' => $item['line_total']], $preview['items'])];

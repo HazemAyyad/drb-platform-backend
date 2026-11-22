@@ -25,13 +25,15 @@ final class PublicStoreController extends StoreItemsController
                 'capabilities' => ['catalog' => true, 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
                     'cart' => $collections = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_collections_enabled'),
                     'favorites' => $collections, 'orders' => $orders = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_orders_enabled'),
-                    'checkout' => $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
+                    'checkout' => $checkout = $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
                     'support' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_support_enabled'),
                     'product_links' => $links = (bool) config('platform.storefront_links_enabled'),
                     'doctor_bike_legacy_links' => $links && config('platform.storefront_legacy_link_store_id') === $store->id,
                     'customer_profile' => $profile = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_profile_enabled'),
                     'saved_addresses' => $profile,
-                    'password_recovery' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_recovery_enabled')]]);
+                    'password_recovery' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_recovery_enabled'),
+                    'coupons' => $checkout && (bool) config('platform.storefront_coupons_enabled'),
+                    'order_cancellation' => $orders && (bool) config('platform.storefront_cancellation_enabled')]]);
         });
     }
 
