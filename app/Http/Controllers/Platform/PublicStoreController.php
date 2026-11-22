@@ -23,7 +23,8 @@ final class PublicStoreController extends StoreItemsController
                 'capabilities' => ['catalog' => true, 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
                     'cart' => $collections = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_collections_enabled'),
                     'favorites' => $collections, 'orders' => $orders = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_orders_enabled'),
-                    'checkout' => $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS']]);
+                    'checkout' => $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
+                    'support' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_support_enabled')]]);
         });
     }
 

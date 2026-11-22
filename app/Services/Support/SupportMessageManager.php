@@ -24,7 +24,12 @@ final class SupportMessageManager
         ?string $body,
         array $attachments = [],
         ?string $clientMessageId = null,
+        bool $platformCustomerText = false,
     ): SupportMessage {
+        if ($platformCustomerText && ($attachments !== [] || $senderType !== SupportMessage::SENDER_STORE_CUSTOMER)) {
+            throw new \LogicException('The platform customer boundary accepts text only.');
+        }
+        $relations = $platformCustomerText ? [] : ['attachments', 'senderUser:id,name,profile_image_path', 'reactions.user:id,name'];
         if ($clientMessageId) {
             $existing = SupportMessage::query()
                 ->where('support_conversation_id', $conversation->getKey())
@@ -32,17 +37,18 @@ final class SupportMessageManager
                 ->first();
             if ($existing) {
                 if ((int) $existing->sender_user_id !== (int) $actor->getAuthIdentifier()
+                    || ($platformCustomerText && $existing->sender_type !== SupportMessage::SENDER_STORE_CUSTOMER)
                     || trim((string) $existing->body) !== trim((string) $body)) {
                     throw ValidationException::withMessages([
                         'client_message_id' => ['The message identity is already used for different content.'],
                     ]);
                 }
 
-                return $existing->load(['attachments', 'senderUser:id,name,profile_image_path', 'reactions.user:id,name']);
+                return $existing->load($relations);
             }
         }
 
-        $employeeId = $actor instanceof User ? $actor->employee?->id : null;
+        $employeeId = ! $platformCustomerText && $actor instanceof User ? $actor->employee?->id : null;
         $message = SupportMessage::query()->create([
             'support_conversation_id' => $conversation->getKey(),
             'client_message_id' => $clientMessageId,
@@ -59,9 +65,9 @@ final class SupportMessageManager
             }
         }
 
-        $this->touchConversation($conversation, $message, $senderType);
+        $this->touchConversation($conversation, $message, $senderType, preserveRequesterUnread: $platformCustomerText);
 
-        return $message->fresh(['attachments', 'senderUser:id,name,profile_image_path', 'reactions.user:id,name']);
+        return $message->fresh($relations);
     }
 
     private function storeAttachment(
@@ -93,6 +99,7 @@ final class SupportMessageManager
         SupportConversation $conversation,
         SupportMessage $message,
         string $senderType,
+        bool $preserveRequesterUnread = false,
     ): void {
         $supportSender = $senderType === SupportMessage::SENDER_SUPPORT;
         $now = now();
@@ -117,7 +124,9 @@ final class SupportMessageManager
             }
         } else {
             $updates['support_unread_count'] = DB::raw('support_unread_count + 1');
-            $updates['requester_unread_count'] = 0;
+            if (! $preserveRequesterUnread) {
+                $updates['requester_unread_count'] = 0;
+            }
             if ($conversation->source === SupportConversation::SOURCE_EMPLOYEE) {
                 $updates['employee_unread_count'] = 0;
             }

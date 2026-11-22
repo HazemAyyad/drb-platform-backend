@@ -10,6 +10,7 @@
             <file>tests/Feature/Phase8/CustomerSessionTest.php</file>
             <file>tests/Feature/Phase8/CustomerCollectionsTest.php</file>
             <file>tests/Feature/Phase8/CustomerOrdersTest.php</file>
+            <file>tests/Feature/Phase8/CustomerSupportTest.php</file>
         </testsuite>
     </testsuites>
     <php>
