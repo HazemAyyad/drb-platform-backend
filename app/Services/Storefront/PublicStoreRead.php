@@ -3,111 +3,15 @@
 namespace App\Services\Storefront;
 
 use App\Models\Platform\Store;
-use App\Services\OnlineStore\OnlineStoreSettingsService;
-use App\Services\OnlineStore\StorefrontReadBatch;
-use App\Tenancy\Operations\StoreOperationLock;
-use App\Tenancy\StoreResolver;
-use App\Tenancy\TenantAccessDenied;
-use App\Tenancy\TenantConnectionManager;
-use App\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
-/** Audited guest reads only. A build UUID is a selector, never authentication. */
+/** Guest catalog compatibility entry. Always read-only, never accepts a token. */
 final class PublicStoreRead
 {
     public function run(Request $request, string $slug, Closure $callback)
     {
-        if (! config('platform.storefront_read_enabled')) {
-            throw new TenantAccessDenied('storefront_read_unavailable', 503);
-        }
-        if ($request->bearerToken() || $request->allFiles() !== []) {
-            throw new TenantAccessDenied('guest_catalog_only', 401);
-        }
-        $store = Store::where('slug', $slug)->first();
-        if (! $store) {
-            throw new TenantAccessDenied('store_not_found', 404);
-        }
-        if ($request->header('X-Store-ID') !== $store->id) {
-            throw new TenantAccessDenied('store_selector_mismatch');
-        }
-        foreach (['store_id' => $store->id, 'store_uuid' => $store->id, 'tenant_id' => $store->id,
-            'organization_id' => $store->organization_id, 'organization_uuid' => $store->organization_id] as $key => $expected) {
-            if ($request->exists($key) && $request->input($key) !== $expected) {
-                throw new TenantAccessDenied('store_selector_mismatch');
-            }
-        }
-        foreach (['X-Tenant-ID' => $store->id, 'X-Organization-ID' => $store->organization_id] as $key => $expected) {
-            if ($request->hasHeader($key) && $request->header($key) !== $expected) {
-                throw new TenantAccessDenied('store_selector_mismatch');
-            }
-        }
-        if (app(TenantContext::class)->active()) {
-            throw new \LogicException('A storefront read requires a clean context.');
-        }
-        $release = app(StoreOperationLock::class)->acquire($store->id);
-        $context = app(TenantContext::class);
-        $default = DB::getDefaultConnection();
-        $guard = Auth::getDefaultDriver();
-        $locale = app()->getLocale();
-        $log = Log::sharedContext();
-        $connection = null;
-        try {
-            $store->refresh();
-            app(StoreResolver::class)->requireStore($store);
-            $context->activateStorefront($store);
-            Auth::forgetGuards();
-            Log::shareContext(['store_uuid' => $store->id, 'organization_uuid' => $store->organization_id]);
-            app(TenantConnectionManager::class)->connect($context);
-            $connection = DB::connection();
-            // Database-level enforcement supplements the guarded SQL boundary.
-            $pdo = $connection->getPdo();
-            if ($connection->getDriverName() === 'sqlite') {
-                $pdo->exec('PRAGMA query_only = ON');
-            } else {
-                $pdo->exec('SET TRANSACTION READ ONLY');
-            }
-            $connection->beginTransaction();
-            $service = app(OnlineStoreSettingsService::class);
-            $settings = $service->current(create: false);
-            if (! $settings) {
-                throw new TenantAccessDenied('storefront_settings_unavailable', 503);
-            }
-            $state = $service->operatingState($settings);
-            if (! $state['browsing_allowed']) {
-                throw new TenantAccessDenied('storefront_browsing_unavailable');
-            }
-
-            $response = $callback($store, $settings);
-            $response->headers->set('Cache-Control', 'no-store');
-
-            return $response;
-        } finally {
-            app(StorefrontReadBatch::class)->clear();
-            try {
-                if ($connection && $connection->transactionLevel()) {
-                    $connection->rollBack();
-                }
-            } catch (\Throwable $error) {
-                Log::warning('storefront.rollback_failed', ['exception_type' => class_basename($error)]);
-            }
-            if ($context->active()) {
-                $name = $context->connectionName();
-                DB::purge($name);
-                $connections = config('database.connections');
-                unset($connections[$name]);
-                config()->set('database.connections', $connections);
-                $context->clear();
-            }
-            DB::setDefaultConnection($default);
-            Auth::forgetGuards()->shouldUse($guard);
-            app()->setLocale($locale);
-            Log::withoutContext(['store_uuid', 'organization_uuid'])->flushSharedContext()->shareContext($log);
-            $release();
-        }
+        return app(StorefrontAccess::class)->run($request, $slug, $callback);
     }
 
     public static function identity(Store $store): array

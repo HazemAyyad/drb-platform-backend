@@ -19,7 +19,7 @@ final class PublicStoreController extends StoreItemsController
                 'branding' => app(Branding::class)->payload($store),
                 'settings' => ['languages' => $settings->enabled_languages, 'support_phone' => $settings->support_phone],
                 // Catalog availability is distinct from transactional readiness.
-                'capabilities' => ['catalog' => true, 'customer_auth' => false, 'cart' => false, 'checkout' => false]]);
+                'capabilities' => ['catalog' => true, 'customer_auth' => (bool) config('platform.storefront_auth_enabled'), 'cart' => false, 'checkout' => false]]);
         });
     }
 

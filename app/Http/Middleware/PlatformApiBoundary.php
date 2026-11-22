@@ -32,7 +32,9 @@ final class PlatformApiBoundary
             $publicBranding = $request->isMethod('get') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/(?:branding|bootstrap|catalog|categories|media/[a-zA-Z0-9._/-]+)$~D', $request->path());
             $public = $request->isMethod('post') && ($request->is('api/platform/auth/login')
                 || preg_match('~^api/platform/invitations/[a-f0-9-]{36}/accept$~D', $request->path()));
-            if (! $publicBranding && (! $public || $request->bearerToken())) {
+            $customer = ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:login|register|logout)$~D', $request->path()))
+                || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/me$~D', $request->path()));
+            if (! $customer && ! $publicBranding && (! $public || $request->bearerToken())) {
                 [$context->user, $context->session] = app(CentralIdentity::class)->authenticate($request->bearerToken());
             }
             if ($context->user) {
@@ -64,6 +66,9 @@ final class PlatformApiBoundary
             $request->setUserResolver($resolver);
         }
         $response->headers->set('X-Request-ID', $requestId);
+        if ($request->is('api/platform/customer/*')) {
+            $response->headers->set('Cache-Control', 'no-store');
+        }
 
         return $response;
     }

@@ -36,13 +36,13 @@ final class TenantContext
         return $this->store !== null;
     }
 
-    public function activateStorefront(Store $store): void
+    public function activateStorefront(Store $store, bool $readOnly = true): void
     {
         if ($this->active()) {
             throw new LogicException('An active tenant context cannot be replaced.');
         }
         $this->store = $store;
-        $this->storefrontReadOnly = true;
+        $this->storefrontReadOnly = $readOnly;
     }
 
     public function storefrontReadOnly(): bool
