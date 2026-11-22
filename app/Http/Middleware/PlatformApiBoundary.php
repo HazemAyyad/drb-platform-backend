@@ -33,7 +33,8 @@ final class PlatformApiBoundary
             $public = $request->isMethod('post') && ($request->is('api/platform/auth/login')
                 || preg_match('~^api/platform/invitations/[a-f0-9-]{36}/accept$~D', $request->path()));
             $customer = ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:login|register|logout)$~D', $request->path()))
-                || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:me|collections)$~D', $request->path()))
+                || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:me|collections|orders(?:/[1-9][0-9]{0,18})?|checkout/options)$~D', $request->path()))
+                || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/checkout/(?:quote|confirm)$~D', $request->path()))
                 || ($request->isMethod('put') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:cart|favorites)$~D', $request->path()))
                 || ($request->isMethod('delete') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/cart$~D', $request->path()));
             if (! $customer && ! $publicBranding && (! $public || $request->bearerToken())) {

@@ -6,6 +6,7 @@ use App\Enums\SalesOrderStatus;
 use App\Models\City;
 use App\Models\Customer;
 use App\Models\DeliveryCompany;
+use App\Models\PartnerAddress;
 use App\Models\Product;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderDelivery;
@@ -13,6 +14,7 @@ use App\Models\SalesOrderItem;
 use App\Models\SalesOrderPackage;
 use App\Models\SalesOrderSettlement;
 use App\Models\SalesOrderStatusLog;
+use App\Models\Seller;
 use App\Models\ShiplyCity;
 use App\Models\ShiplyVillage;
 use App\Models\Size;
@@ -22,6 +24,7 @@ use App\Services\OnlineStore\CouponService;
 use App\Support\ProductImageResolver;
 use App\Support\SaleAdditionalNotes;
 use App\Support\ShiplySettings;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -202,7 +205,7 @@ class SalesOrderService
         return ['carrier_receivable' => round((float) $row->carrier, 2), 'customer_debt' => round((float) $row->customer, 2)];
     }
 
-    /** @param \Illuminate\Database\Eloquent\Builder<SalesOrder> $query */
+    /** @param Builder<SalesOrder> $query */
     private function applyListFilters($query, array $filters, bool $includeStatus): void
     {
 
@@ -349,7 +352,13 @@ class SalesOrderService
             throw new \LogicException('The trusted pre-reservation SalesOrder callback must be callable.');
         }
 
-        return DB::transaction(function () use ($user, $data, $origin, $originUserId, $clientRequestId, $beforeCreationEffects, $beforeReservationEffects) {
+        $notifyStatus = $trustedContext['notify_status_change'] ?? true;
+        $loadDetails = $trustedContext['load_details'] ?? true;
+        if (! is_bool($notifyStatus) || ! is_bool($loadDetails)) {
+            throw new \LogicException('Sales order orchestration options must be booleans.');
+        }
+
+        return DB::transaction(function () use ($user, $data, $origin, $originUserId, $clientRequestId, $beforeCreationEffects, $beforeReservationEffects, $notifyStatus, $loadDetails) {
             $this->lockOrderStockScope($data['items'] ?? []);
             app(ProductSaleStatusService::class)->assertLinesAllowed($data['items'] ?? []);
             $totals = $this->calculateTotals($data);
@@ -426,15 +435,17 @@ class SalesOrderService
 
             $this->logStatus($order, null, SalesOrderStatus::Unconfirmed->value, 'إنشاء طلبية', $user->id);
 
-            $this->notifications->notifyStatusChange(
-                $order->fresh(),
-                null,
-                SalesOrderStatus::Unconfirmed->value,
-                $user,
-                __('messages.sales_order_created_note')
-            );
+            if ($notifyStatus) {
+                $this->notifications->notifyStatusChange(
+                    $order->fresh(),
+                    null,
+                    SalesOrderStatus::Unconfirmed->value,
+                    $user,
+                    __('messages.sales_order_created_note')
+                );
+            }
 
-            return $order->fresh($this->detailRelations());
+            return $order->fresh($loadDetails ? $this->detailRelations() : ['items']);
         });
     }
 
@@ -1172,7 +1183,7 @@ class SalesOrderService
         if (! empty($data['partner_type']) && ! empty($data['partner_id'])) {
             $customerAddressProvided = array_key_exists('customer_address', $data);
             $customerPhoneProvided = array_key_exists('customer_phone', $data);
-            $partnerClass = $data['partner_type'] === 'customer' ? Customer::class : \App\Models\Seller::class;
+            $partnerClass = $data['partner_type'] === 'customer' ? Customer::class : Seller::class;
             $selectedPartner = $partnerClass::query()->find($data['partner_id']);
             if (! $selectedPartner) {
                 throw ValidationException::withMessages(['partner_id' => [__('validation.exists')]]);
@@ -1184,7 +1195,7 @@ class SalesOrderService
                 $data['customer_id'] = $data['customer_id'] ?? $selectedPartner->id;
             }
             if (! empty($data['partner_address_id'])) {
-                $selectedAddress = \App\Models\PartnerAddress::query()
+                $selectedAddress = PartnerAddress::query()
                     ->whereKey($data['partner_address_id'])
                     ->where('addressable_type', $partnerClass)
                     ->where('addressable_id', $data['partner_id'])
@@ -1287,7 +1298,7 @@ class SalesOrderService
         }
 
         $address = ! empty($data['partner_address_id'])
-            ? \App\Models\PartnerAddress::query()->find($data['partner_address_id'])
+            ? PartnerAddress::query()->find($data['partner_address_id'])
             : null;
 
         return [

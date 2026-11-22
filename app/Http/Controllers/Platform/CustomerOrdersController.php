@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Http\Controllers\Platform;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Services\Storefront\CustomerOrders;
+use App\Services\Storefront\CustomerSessions;
+use App\Services\Storefront\PublicStoreRead;
+use App\Services\Storefront\StorefrontAccess;
+use App\Tenancy\TenantAccessDenied;
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+
+final class CustomerOrdersController extends Controller
+{
+    public function index(Request $request, string $slug)
+    {
+        return $this->run($request, $slug, function ($orders, $store, $actor) use ($request) {
+            $data = $this->validateFields($request, ['page' => 'nullable|integer|min:1|max:10000']);
+
+            return $orders->index($actor, (int) ($data['page'] ?? 1));
+        });
+    }
+
+    public function show(Request $request, string $slug, string $order)
+    {
+        return $this->run($request, $slug, function ($orders, $store, $actor) use ($request, $order) {
+            $this->validateFields($request, []);
+
+            return ['order' => $orders->detail($actor, (int) $order)];
+        });
+    }
+
+    public function options(Request $request, string $slug)
+    {
+        return $this->run($request, $slug, function ($orders) use ($request) {
+            $this->validateFields($request, []);
+
+            return ['cities' => $orders->options(), 'payment_type' => 'cash'];
+        }, checkout: true);
+    }
+
+    public function quote(Request $request, string $slug)
+    {
+        return $this->run($request, $slug, function ($orders, $store, $actor) use ($request) {
+            if (is_string($request->input('address'))) {
+                $request->merge(['address' => trim($request->input('address'))]);
+            }
+            $data = $this->validateFields($request, ['city_id' => 'required|integer|min:1', 'address' => 'required|string|min:5|max:500']);
+
+            return ['quote' => $orders->quote($store, $actor, (int) $data['city_id'], trim($data['address']))];
+        }, checkout: true, write: true);
+    }
+
+    public function confirm(Request $request, string $slug)
+    {
+        return $this->run($request, $slug, function ($orders, $store, $actor) use ($request) {
+            $data = $this->validateFields($request, ['quote_id' => 'required|uuid']);
+
+            return $orders->confirm($store, $actor, strtolower($data['quote_id']));
+        }, checkout: true, write: true);
+    }
+
+    private function run(Request $request, string $slug, Closure $callback, bool $checkout = false, bool $write = false)
+    {
+        if (! CustomerSessions::tokenMatches((string) $request->bearerToken(), (string) $request->header('X-Store-ID'))) {
+            throw new TenantAccessDenied('customer_session_invalid', 401);
+        }
+
+        return app(StorefrontAccess::class)->run($request, $slug, function ($store, $settings) use ($request, $callback, $checkout) {
+            if (! config('platform.storefront_orders_enabled')) {
+                throw new TenantAccessDenied('customer_orders_unavailable', 503);
+            }
+            if ($checkout && (! config('platform.storefront_checkout_enabled') || ! config('platform.storefront_collections_enabled')
+                || ! $settings->checkout_enabled || ! $settings->cod_enabled || $store->currency !== 'ILS')) {
+                throw new TenantAccessDenied('customer_checkout_unavailable', 503);
+            }
+            $current = app(CustomerSessions::class)->current($request, $store);
+            $actor = User::findOrFail($current['user']['id']);
+            $payload = $callback(app(CustomerOrders::class), $store, $actor);
+
+            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'user_id' => (int) $actor->id] + $payload,
+                array_key_exists('replayed', $payload) && ! $payload['replayed'] ? 201 : 200);
+        }, customer: true, write: $write);
+    }
+
+    private function validateFields(Request $request, array $rules): array
+    {
+        if (array_diff(array_keys($request->all()), [...array_keys($rules), 'store_id', 'store_uuid', 'tenant_id', 'organization_id', 'organization_uuid'])) {
+            throw ValidationException::withMessages(['request' => ['Unsupported customer order fields.']]);
+        }
+
+        return $request->validate($rules);
+    }
+}

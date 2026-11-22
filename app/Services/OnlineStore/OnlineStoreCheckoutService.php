@@ -2,8 +2,10 @@
 
 namespace App\Services\OnlineStore;
 
+use App\Exceptions\DeliveryQuoteUnavailableException;
 use App\Models\City;
 use App\Models\Customer;
+use App\Models\OnlineStore\OnlineStoreAccountLink;
 use App\Models\OnlineStore\OnlineStoreListing;
 use App\Models\OnlineStore\OnlineStorePromotionRedemption;
 use App\Models\PartnerAddress;
@@ -48,13 +50,53 @@ final class OnlineStoreCheckoutService
         return $this->idempotency->execute($actor, $requestId, fn () => $this->createOrder($actor, $payload, $requestId, false));
     }
 
+    /** Platform customer boundary: tenant notifications are audited separately. */
+    public function checkoutPlatformCustomer(User $actor, array $payload): array
+    {
+        $requestId = trim((string) ($payload['client_request_id'] ?? ''));
+
+        return $this->idempotency->execute($actor, $requestId, fn () => $this->createOrder($actor, $payload, $requestId, false, true));
+    }
+
+    /** Same authorities as creation, without an order, stock reservation or send. */
+    public function previewCustomerCashOrder(User $actor, array $payload): array
+    {
+        $link = $this->identity->activeLink($actor, 'customer');
+        $lines = $this->resolveLines($payload['items'] ?? [], false);
+        foreach ($lines as $line) {
+            if ($line['size_color_id'] === null && $line['listing']->product->sizes()->whereHas('colorSizes')->exists()) {
+                throw ValidationException::withMessages(['items' => ['Select an available product option.']]);
+            }
+        }
+        $priced = $this->pricing->price($actor, $link, $lines, null, now(), true);
+        $this->settings->assertCheckoutAllowed($priced['payable_before_delivery'], 'cash');
+        $this->assertAuthoritativeAvailability($lines);
+        $address = $this->addressData($payload, false, $priced['payable_before_delivery']);
+        $party = $link->party();
+
+        $names = collect($lines)->mapWithKeys(fn ($line) => [(int) $line['listing']->product_id => (string) ($line['listing']->product->nameAr ?: $line['listing']->product->nameEng)]);
+        foreach ($priced['items'] as &$item) {
+            $item['name'] = $names[$item['product_id']];
+            if ($item['size_color_id'] !== null) {
+                $variant = SizeColor::with('size')->find($item['size_color_id']);
+                $item['name'] .= ' — '.$variant->size->size.' / '.$variant->colorAr;
+            }
+        }
+        unset($item);
+
+        return ['items' => $priced['items'], 'subtotal' => $priced['payable_before_delivery'],
+            'delivery_fee' => $address['delivery_fee'], 'total' => round($priced['payable_before_delivery'] + $address['delivery_fee'], 2),
+            'city_id' => $address['city_id'], 'address' => $address['customer_address'],
+            'customer_id' => (int) $party->id, 'customer_name' => (string) $party->name, 'customer_phone' => (string) $party->phone];
+    }
+
     /** @return array{order: SalesOrder, created: bool} */
     public function legacyCheckout(User $actor, array $payload): array
     {
         return $this->legacyDedupe->execute($actor, $payload, fn (string $requestId) => $this->createOrder($actor, $payload, $requestId, true));
     }
 
-    private function createOrder(User $actor, array $payload, string $requestId, bool $legacy): SalesOrder
+    private function createOrder(User $actor, array $payload, string $requestId, bool $legacy, bool $platformCustomer = false): SalesOrder
     {
         $role = $legacy ? null : ($payload['account_role'] ?? null);
         $link = $this->identity->activeLink($actor, $role);
@@ -140,6 +182,8 @@ final class OnlineStoreCheckoutService
             'origin' => SalesOrder::ORIGIN_STORE, 'origin_user_id' => $actor->getKey(), 'client_request_id' => $requestId,
             'before_creation_effects' => $recordDiscounts,
             'before_reservation_effects' => $postFinancials,
+            'notify_status_change' => ! $platformCustomer,
+            'load_details' => ! $platformCustomer,
         ]);
 
         return $order;
@@ -224,7 +268,7 @@ final class OnlineStoreCheckoutService
         $cityId = $legacy ? null : $this->nullableInt($payload['city_id'] ?? null);
         $shiplyId = $legacy ? $this->nullableInt($payload['cityId'] ?? null) : $this->nullableInt($payload['shiply_city_id'] ?? null);
         $villageId = $this->nullableInt($legacy ? ($payload['shiplyVillageId'] ?? $payload['villageId'] ?? null) : ($payload['shiply_village_id'] ?? null));
-        $mode = ShiplySettings::mode();
+        $mode = ($shiplyId || $villageId) ? ShiplySettings::mode() : ShiplySettings::MODE_TEST;
         $shiplyCity = $shiplyId ? StoreShiplyCity::query()->where('mode', $mode)->where('shiply_id', $shiplyId)->whereNull('deleted_at_remote')->first() : null;
         if (! $legacy && $shiplyId && ! $shiplyCity) {
             throw ValidationException::withMessages(['shiply_city_id' => ['The selected delivery city is unavailable.']]);
@@ -250,7 +294,7 @@ final class OnlineStoreCheckoutService
             $deliveryFee = app(StoreDeliveryQuoteService::class)->quote((int) $village->shiply_id, $parcelPrice, $mode, $city)['delivery_cost'];
         } elseif ($shiplyId || $cityId || $villageId) {
             if ($deliveryFee === null) {
-                throw new \App\Exceptions\DeliveryQuoteUnavailableException;
+                throw new DeliveryQuoteUnavailableException;
             }
         }
         $deliveryFee = round((float) ($deliveryFee ?? 0), 2);
@@ -260,7 +304,7 @@ final class OnlineStoreCheckoutService
             'shiply_village_name' => $village?->name, 'delivery_fee' => $deliveryFee];
     }
 
-    private function selectedAddress(\App\Models\OnlineStore\OnlineStoreAccountLink $link, mixed $addressId): ?PartnerAddress
+    private function selectedAddress(OnlineStoreAccountLink $link, mixed $addressId): ?PartnerAddress
     {
         if (! is_numeric($addressId) || (int) $addressId < 1) {
             return null;

@@ -2,41 +2,12 @@
 
 namespace Tests\Feature\Phase8;
 
-use App\Tenancy\TenantConnectionManager;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
-use Tests\Support\Phase8CustomerTestCase;
+use Tests\Support\Phase8CollectionsTestCase;
 
-class CustomerCollectionsTest extends Phase8CustomerTestCase
+class CustomerCollectionsTest extends Phase8CollectionsTestCase
 {
-    protected function setUp(): void
-    {
-        parent::setUp();
-        config()->set('platform.storefront_collections_enabled', true);
-        foreach ($this->stores as $store) {
-            $context = app(TenantContext::class);
-            $context->activateOperation($store);
-            app(TenantConnectionManager::class)->connect($context);
-            try {
-                foreach (['2026_10_07_000001_create_online_store_favorites_table.php', '2026_11_22_000002_create_online_store_customer_cart_lines.php'] as $file) {
-                    (require base_path('database/migrations/'.$file))->up();
-                }
-            } finally {
-                DB::purge($context->connectionName());
-                $context->clear();
-                DB::setDefaultConnection('mysql');
-            }
-        }
-    }
-
-    private function collection(string $method, string $shop, string $resource, ?string $token, array $body = [])
-    {
-        $this->flushHeaders();
-
-        return $this->json($method, '/api/platform/customer/stores/store-'.$shop.'/'.$resource, $body,
-            ['X-Store-ID' => $this->stores[$shop]->id, ...($token ? ['Authorization' => 'Bearer '.$token] : [])]);
-    }
-
     public function test_cart_and_favorites_are_idempotent_saved_intent_with_current_retail_prices(): void
     {
         $this->create();

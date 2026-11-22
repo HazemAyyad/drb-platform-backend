@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Platform\CustomerCollectionsController;
+use App\Http\Controllers\Platform\CustomerOrdersController;
 use App\Http\Controllers\Platform\CustomerSessionController;
 use App\Http\Controllers\Platform\PlatformIdentityController as Identity;
 use App\Http\Controllers\Platform\PublicStoreController;
@@ -13,6 +14,11 @@ Route::post('auth/logout', [Identity::class, 'logout']);
 Route::post('auth/logout-all', [Identity::class, 'logoutAll']);
 Route::get('me', [Identity::class, 'me']);
 Route::get('stores', [Identity::class, 'stores']);
+Route::get('customer/stores/{slug}/orders', [CustomerOrdersController::class, 'index'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::get('customer/stores/{slug}/orders/{order}', [CustomerOrdersController::class, 'show'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'order' => '[1-9][0-9]{0,18}']);
+Route::get('customer/stores/{slug}/checkout/options', [CustomerOrdersController::class, 'options'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::post('customer/stores/{slug}/checkout/quote', [CustomerOrdersController::class, 'quote'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::post('customer/stores/{slug}/checkout/confirm', [CustomerOrdersController::class, 'confirm'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::get('customer/stores/{slug}/{resource}', [CustomerCollectionsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'resource' => 'collections']);
 Route::put('customer/stores/{slug}/{resource}', [CustomerCollectionsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'resource' => 'cart|favorites']);
 Route::delete('customer/stores/{slug}/{resource}', [CustomerCollectionsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'resource' => 'cart']);
