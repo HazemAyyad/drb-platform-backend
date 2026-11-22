@@ -25,24 +25,36 @@ final class CustomerOrders
             ->filter(fn ($city) => $city['delivery_fee'] !== null && $city['delivery_fee'] >= 0)->values()->all();
     }
 
-    public function quote(Store $store, User $actor, int $cityId, string $address): array
+    public function quote(Store $store, User $actor, int $cityId, string $address, ?int $addressId = null): array
     {
         if (DB::table('online_store_customer_checkout_quotes')->where('store_uuid', $store->id)->where('user_id', $actor->id)
             ->whereNull('sales_order_id')->where('expires_at', '>', now())->count() >= 10) {
             throw new TenantAccessDenied('checkout_quote_rate_limited', 429);
         }
         $cart = $this->cart($store, $actor);
+        $savedAddress = null;
+        if ($addressId !== null) {
+            if (! config('platform.storefront_profile_enabled')) {
+                throw new TenantAccessDenied('saved_addresses_unavailable', 503);
+            }
+            $savedAddress = app(CustomerProfile::class)->checkoutAddress($actor, $addressId);
+            $cityId = (int) $savedAddress->city_id;
+            $address = (string) $savedAddress->street_address;
+        }
         $payload = ['account_role' => 'customer', 'payment_type' => 'cash', 'payment_currency' => 'ILS',
-            'city_id' => $cityId, 'customer_address' => $address, 'items' => $cart['items']];
+            'city_id' => $cityId, 'customer_address' => $address, 'items' => $cart['items'],
+            ...($savedAddress ? ['partner_address_id' => (int) $savedAddress->id] : [])];
         $preview = $this->preview($actor, $payload);
         $quoteId = (string) Str::uuid();
         $expires = now()->addMinutes(5);
         DB::table('online_store_customer_checkout_quotes')->insert(['id' => $quoteId, 'store_uuid' => $store->id, 'user_id' => $actor->id,
-            'payload' => json_encode(['intent' => $payload, 'cart_stamp' => $cart['stamp'], 'preview' => $preview], JSON_THROW_ON_ERROR),
+            'payload' => json_encode(['intent' => $payload, 'cart_stamp' => $cart['stamp'], 'preview' => $preview,
+                'address_revision' => $savedAddress ? app(CustomerProfile::class)->addressRevision($savedAddress) : null], JSON_THROW_ON_ERROR),
             'fingerprint' => $this->fingerprint($preview), 'expires_at' => $expires, 'created_at' => now(), 'updated_at' => now()]);
 
         return ['id' => $quoteId, 'expires_at' => $expires->toIso8601String(), 'payment_type' => 'cash', 'currency' => 'ILS',
-            ...$this->publicPreview($preview), 'city_name' => (string) (City::findOrFail($cityId)->name_ar ?: City::findOrFail($cityId)->name_en)];
+            ...$this->publicPreview($preview), 'city_name' => (string) (City::findOrFail($cityId)->name_ar ?: City::findOrFail($cityId)->name_en),
+            'address_id' => $savedAddress ? (int) $savedAddress->id : null];
     }
 
     public function confirm(Store $store, User $actor, string $quoteId): array
@@ -56,6 +68,15 @@ final class CustomerOrders
             throw new TenantAccessDenied('checkout_quote_expired', 409);
         }
         $saved = json_decode($quote->payload, true, flags: JSON_THROW_ON_ERROR);
+        if (isset($saved['intent']['partner_address_id'])) {
+            if (! config('platform.storefront_profile_enabled')) {
+                throw new TenantAccessDenied('saved_addresses_unavailable', 503);
+            }
+            $row = app(CustomerProfile::class)->checkoutAddress($actor, (int) $saved['intent']['partner_address_id'], confirming: true);
+            if (! hash_equals($saved['address_revision'], app(CustomerProfile::class)->addressRevision($row))) {
+                throw new TenantAccessDenied('checkout_address_changed', 409);
+            }
+        }
         $cart = $this->cart($store, $actor);
         if ($cart['stamp'] !== $saved['cart_stamp']) {
             throw new TenantAccessDenied('checkout_quote_changed', 409);
@@ -140,7 +161,7 @@ final class CustomerOrders
             throw ValidationException::withMessages(['city_id' => ['A configured delivery fee is required.']]);
         }
         $preview = $this->checkout->previewCustomerCashOrder($actor, $payload);
-        if ($preview['customer_phone'] === '') {
+        if (! preg_match('/^\+?[0-9 ()-]{6,32}$/D', $preview['customer_phone'])) {
             throw ValidationException::withMessages(['account' => ['A registered contact phone is required.']]);
         }
 

@@ -73,6 +73,7 @@ final class OnlineStoreCheckoutService
         $this->assertAuthoritativeAvailability($lines);
         $address = $this->addressData($payload, false, $priced['payable_before_delivery']);
         $party = $link->party();
+        $selectedAddress = $this->selectedAddress($link, $payload['partner_address_id'] ?? null);
 
         $names = collect($lines)->mapWithKeys(fn ($line) => [(int) $line['listing']->product_id => (string) ($line['listing']->product->nameAr ?: $line['listing']->product->nameEng)]);
         foreach ($priced['items'] as &$item) {
@@ -87,7 +88,7 @@ final class OnlineStoreCheckoutService
         return ['items' => $priced['items'], 'subtotal' => $priced['payable_before_delivery'],
             'delivery_fee' => $address['delivery_fee'], 'total' => round($priced['payable_before_delivery'] + $address['delivery_fee'], 2),
             'city_id' => $address['city_id'], 'address' => $address['customer_address'],
-            'customer_id' => (int) $party->id, 'customer_name' => (string) $party->name, 'customer_phone' => (string) $party->phone];
+            'customer_id' => (int) $party->id, 'customer_name' => (string) $actor->name, 'customer_phone' => (string) ($selectedAddress?->phone ?: $actor->phone)];
     }
 
     /** @return array{order: SalesOrder, created: bool} */
@@ -167,7 +168,8 @@ final class OnlineStoreCheckoutService
         $trusted = new Request([
             'partner_type' => $link->role, 'partner_id' => $party->getKey(),
             'customer_id' => $link->role === 'customer' ? $party->getKey() : null,
-            'customer_name' => $party->name, 'customer_phone' => $selectedAddress?->phone ?: $party->phone,
+            'customer_name' => $platformCustomer ? $actor->name : $party->name,
+            'customer_phone' => $selectedAddress?->phone ?: ($platformCustomer ? $actor->phone : $party->phone),
             'customer_address' => $address['customer_address'] ?: ($party->address ?? '----'),
             'city_id' => $address['city_id'], 'shiply_city_id' => $address['shiply_city_id'],
             'shiply_village_id' => $address['shiply_village_id'], 'shiply_city_name' => $address['shiply_city_name'],

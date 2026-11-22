@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Platform\CustomerCollectionsController;
 use App\Http\Controllers\Platform\CustomerOrdersController;
+use App\Http\Controllers\Platform\CustomerProfileController;
 use App\Http\Controllers\Platform\CustomerSessionController;
 use App\Http\Controllers\Platform\CustomerSupportController;
 use App\Http\Controllers\Platform\PlatformIdentityController as Identity;
@@ -15,6 +16,12 @@ Route::post('auth/logout', [Identity::class, 'logout']);
 Route::post('auth/logout-all', [Identity::class, 'logoutAll']);
 Route::get('me', [Identity::class, 'me']);
 Route::get('stores', [Identity::class, 'stores']);
+Route::get('customer/stores/{slug}/profile', [CustomerProfileController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::put('customer/stores/{slug}/profile', [CustomerProfileController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::post('customer/stores/{slug}/addresses', [CustomerProfileController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::put('customer/stores/{slug}/addresses/{address}', [CustomerProfileController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'address' => '[1-9][0-9]{0,18}']);
+Route::delete('customer/stores/{slug}/addresses/{address}', [CustomerProfileController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'address' => '[1-9][0-9]{0,18}']);
+Route::put('customer/stores/{slug}/addresses/{address}/{action}', [CustomerProfileController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'address' => '[1-9][0-9]{0,18}', 'action' => 'default']);
 Route::get('customer/stores/{slug}/support', [CustomerSupportController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::get('customer/stores/{slug}/support/{conversation}', [CustomerSupportController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'conversation' => '[1-9][0-9]{0,18}']);
 Route::post('customer/stores/{slug}/support', [CustomerSupportController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');

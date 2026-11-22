@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Platform;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Storefront\CustomerOrders;
+use App\Services\Storefront\CustomerProfile;
 use App\Services\Storefront\CustomerSessions;
 use App\Services\Storefront\PublicStoreRead;
 use App\Services\Storefront\StorefrontAccess;
@@ -35,22 +36,28 @@ final class CustomerOrdersController extends Controller
 
     public function options(Request $request, string $slug)
     {
-        return $this->run($request, $slug, function ($orders) use ($request) {
+        return $this->run($request, $slug, function ($orders, $store, $actor) use ($request) {
             $this->validateFields($request, []);
 
-            return ['cities' => $orders->options(), 'payment_type' => 'cash'];
+            return ['cities' => $orders->options(), 'payment_type' => 'cash',
+                'saved_addresses' => config('platform.storefront_profile_enabled') ? app(CustomerProfile::class)->addresses($actor) : []];
         }, checkout: true);
     }
 
     public function quote(Request $request, string $slug)
     {
         return $this->run($request, $slug, function ($orders, $store, $actor) use ($request) {
+            if ($request->exists('address_id') && ($request->exists('city_id') || $request->exists('address'))) {
+                throw ValidationException::withMessages(['address_id' => ['Choose a saved address or enter an address.']]);
+            }
             if (is_string($request->input('address'))) {
                 $request->merge(['address' => trim($request->input('address'))]);
             }
-            $data = $this->validateFields($request, ['city_id' => 'required|integer|min:1', 'address' => 'required|string|min:5|max:500']);
+            $data = $this->validateFields($request, ['address_id' => 'sometimes|required|integer|min:1',
+                'city_id' => 'required_without:address_id|integer|min:1',
+                'address' => 'required_without:address_id|string|min:5|max:500']);
 
-            return ['quote' => $orders->quote($store, $actor, (int) $data['city_id'], trim($data['address']))];
+            return ['quote' => $orders->quote($store, $actor, (int) ($data['city_id'] ?? 0), trim($data['address'] ?? ''), isset($data['address_id']) ? (int) $data['address_id'] : null)];
         }, checkout: true, write: true);
     }
 

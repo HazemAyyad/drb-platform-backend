@@ -28,7 +28,9 @@ final class PublicStoreController extends StoreItemsController
                     'checkout' => $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
                     'support' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_support_enabled'),
                     'product_links' => $links = (bool) config('platform.storefront_links_enabled'),
-                    'doctor_bike_legacy_links' => $links && config('platform.storefront_legacy_link_store_id') === $store->id]]);
+                    'doctor_bike_legacy_links' => $links && config('platform.storefront_legacy_link_store_id') === $store->id,
+                    'customer_profile' => $profile = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_profile_enabled'),
+                    'saved_addresses' => $profile]]);
         });
     }
 
