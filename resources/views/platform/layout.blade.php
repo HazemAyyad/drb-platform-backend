@@ -25,6 +25,7 @@
                 <a href="{{ route('platform.resources.index', $key) }}" @if(request()->route('resource') === $key) aria-current="page" @endif>{{ $definition[1] }}</a>
             @endforeach
             <a href="{{ route('platform.audit') }}" @if(request()->routeIs('platform.audit')) aria-current="page" @endif>سجل التدقيق</a>
+            @if(config('platform.store_app_requests_enabled'))<a href="{{ route('platform.store-apps') }}" @if(request()->routeIs('platform.store-apps*')) aria-current="page" @endif>طلبات تطبيقات المتجر</a>@endif
         </nav>
         <div class="sidebar-note">بيانات المنصة المركزية<br>إدارة المؤسسات والاشتراكات</div>
     </aside>

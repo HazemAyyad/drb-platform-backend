@@ -4,6 +4,8 @@ return [
     // Platform mode exposes central administration and the audited tenant routes
     // below. Every other operational route remains closed.
     'mode' => env('PLATFORM_MODE', 'legacy'),
+    // Enable only after applying the central migration and validating the flow.
+    'store_app_requests_enabled' => env('PLATFORM_STORE_APP_REQUESTS_ENABLED', false),
     'inventory_audit_token' => env('INVENTORY_AUDIT_TOKEN'),
     // Expand this audited compatibility surface only alongside isolation and
     // side-effect tests. Customer APIs, uploads, jobs and integrations stay shut.
