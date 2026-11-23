@@ -21,14 +21,19 @@ use Illuminate\Support\Facades\Log;
 /** Shared isolation boundary; customer writes are an explicit audited surface. */
 final class StorefrontAccess
 {
-    public function run(Request $request, string $slug, Closure $callback, bool $customer = false, bool $write = false, bool $imageUpload = false, bool $startup = false)
+    public function run(Request $request, string $slug, Closure $callback, bool $customer = false, bool $write = false, bool $imageUpload = false, bool $startup = false, bool $engagement = false)
     {
         app(CustomerAccountContext::class)->clear();
         app(StorefrontSalePolicy::class)->clear();
         if ($startup && ($customer || $write || ! $request->isMethod('get') || $request->path() !== 'api/platform/public/stores/'.$slug.'/startup')) {
             throw new \LogicException('Startup metadata only.');
         }
-        if ($write && ! $customer) {
+        $engagementRoute = $engagement && in_array($request->method(), ['GET', 'POST'], true)
+            && preg_match('~^api/platform/'.($customer ? 'customer' : 'public').'/stores/[a-z0-9][a-z0-9-]{0,79}/engagement$~D', $request->path());
+        if ($engagement && ! $engagementRoute) {
+            throw new \LogicException('Engagement route only.');
+        }
+        if ($write && ! $customer && ! $engagementRoute) {
             throw new \LogicException('Guest catalog writes are forbidden.');
         }
         if (! config('platform.storefront_read_enabled') || ($customer && ! config('platform.storefront_auth_enabled'))) {

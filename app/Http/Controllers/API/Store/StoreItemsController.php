@@ -2,16 +2,20 @@
 
 namespace App\Http\Controllers\API\Store;
 
+use App\Services\OnlineStore\StoreCatalogQuery;
 use App\Services\OnlineStore\StorefrontCatalogService;
+use App\Services\OnlineStore\StorefrontReadBatch;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class StoreItemsController extends StoreBaseController
 {
-    public function catalog(Request $request, \App\Services\OnlineStore\StoreCatalogQuery $catalogQuery, string $priceContext = 'retail')
+    public function catalog(Request $request, StoreCatalogQuery $catalogQuery, string $priceContext = 'retail')
     {
         $filters = $request->validate([
+            'promotion_id' => 'nullable|integer|min:1|max:999999999999999',
             'q' => 'nullable|string|max:200', 'category_id' => 'nullable|integer|min:1',
             'page' => 'nullable|integer|min:1', 'per_page' => 'nullable|integer|min:1|max:48',
             'minPrice' => 'nullable|numeric|min:0', 'maxPrice' => 'nullable|numeric|min:0',
@@ -22,8 +26,8 @@ class StoreItemsController extends StoreBaseController
         $total = $catalogQuery->count($query, $filters);
         $perPage = (int) ($filters['per_page'] ?? 24);
         $pageNumber = (int) ($filters['page'] ?? 1);
-        $page = new \Illuminate\Pagination\LengthAwarePaginator($catalogQuery->page($query, $filters, $pageNumber, $perPage), $total, $perPage, $pageNumber);
-        $batch = app(\App\Services\OnlineStore\StorefrontReadBatch::class);
+        $page = new LengthAwarePaginator($catalogQuery->page($query, $filters, $pageNumber, $perPage), $total, $perPage, $pageNumber);
+        $batch = app(StorefrontReadBatch::class);
         $batch->prepare($page->getCollection());
         try {
             return response()->json([
@@ -123,7 +127,7 @@ class StoreItemsController extends StoreBaseController
 
     private function catalogResponse(Collection $listings, Request $request)
     {
-        $batch = app(\App\Services\OnlineStore\StorefrontReadBatch::class);
+        $batch = app(StorefrontReadBatch::class);
         $batch->prepare($listings);
         try {
             $rows = $listings->map(fn ($listing) => $this->storefrontListingPayload($listing));

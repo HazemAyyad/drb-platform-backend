@@ -12,7 +12,7 @@ class StorefrontHomeTest extends Phase8StorefrontTestCase
         parent::setUp();
         config()->set('platform.storefront_home_enabled', true);
         foreach ($this->anchors as $key => $db) {
-            $db->exec("CREATE TABLE online_store_home_sections (id INTEGER PRIMARY KEY, key TEXT, section_type TEXT, title_translations TEXT, selection_mode TEXT, selection_config TEXT, is_visible INTEGER, sort_order INTEGER, view_count INTEGER DEFAULT 0)");
+            $db->exec('CREATE TABLE online_store_home_sections (id INTEGER PRIMARY KEY, key TEXT, section_type TEXT, title_translations TEXT, selection_mode TEXT, selection_config TEXT, is_visible INTEGER, sort_order INTEGER, view_count INTEGER DEFAULT 0)');
             $db->exec('CREATE TABLE online_store_home_section_items (id INTEGER PRIMARY KEY, home_section_id INTEGER, target_type TEXT, target_id INTEGER, sort_order INTEGER)');
             $db->exec('CREATE TABLE online_store_banners (id INTEGER PRIMARY KEY, image_path TEXT, title_translations TEXT, content_translations TEXT, is_active INTEGER, starts_at TEXT, ends_at TEXT, sort_order INTEGER, action_type TEXT, action_target_id INTEGER, action_url TEXT, click_count INTEGER DEFAULT 0)');
             $db->exec("INSERT INTO online_store_home_sections VALUES (1,'hero','hero','{}','dedicated_banners',NULL,1,0,0), (2,'categories','categories','{}','manual',NULL,1,1,0), (3,'featured','custom','{}','manual',NULL,1,2,0), (4,'hidden','custom','{}','manual',NULL,0,3,0)");
@@ -112,5 +112,66 @@ class StorefrontHomeTest extends Phase8StorefrontTestCase
         $this->anchors['a']->exec('UPDATE online_store_settings SET maintenance_mode=1');
         $this->getStore('a', 'home')->assertForbidden();
         $this->getStore('b', 'home')->assertOk()->assertJsonCount(1, 'sections.0.items');
+    }
+
+    public function test_first_run_feeds_are_read_only_and_do_not_override_an_explicitly_hidden_layout(): void
+    {
+        $db = $this->anchors['a'];
+        $db->exec('DELETE FROM online_store_home_section_items');
+        $db->exec('DELETE FROM online_store_home_sections');
+        $this->getStore('a', 'home')->assertOk()->assertJsonCount(5, 'sections')
+            ->assertJsonPath('sections.3.key', 'recent')->assertJsonCount(1, 'sections.3.items');
+        $this->assertSame(0, (int) $db->query('SELECT COUNT(*) FROM online_store_home_sections')->fetchColumn());
+        $this->exportFeed('fallback', ['home' => json_decode($this->getStore('a', 'home')->assertOk()->getContent())]);
+        $db->exec("INSERT INTO online_store_home_sections VALUES(1,'hidden','custom','{}','manual',NULL,0,0,0)");
+        $this->getStore('a', 'home')->assertOk()->assertJsonCount(0, 'sections');
+        $this->getStore('b', 'home')->assertOk()->assertJsonCount(3, 'sections');
+    }
+
+    public function test_promotion_destination_filters_membership_schedule_and_channel_without_repricing_the_feed(): void
+    {
+        $db = $this->anchors['a'];
+        $db->exec("INSERT INTO online_store_promotions(id,name,is_active,applies_to,scope,discount_type,discount_value,priority) VALUES(1,'Selected',1,'retail','targeted','percentage',10,0),(2,'Current winner',1,'retail','global','percentage',20,10)");
+        $db->exec("INSERT INTO online_store_promotion_targets VALUES(1,1,'listing',1)");
+        $db->exec("UPDATE online_store_banners SET action_type='promotion',action_target_id=1");
+        $this->getStore('a', 'home')->assertOk()->assertJsonPath('sections.0.items.0.action_type', 'promotion')->assertJsonPath('sections.0.items.0.action_target_id', 1);
+        $this->getStore('a', 'catalog?promotion_id=1')->assertOk()->assertJsonCount(1, 'rows')->assertJsonPath('rows.0.normailPrice', 80);
+        $this->exportFeed('promotion', ['home' => json_decode($this->getStore('a', 'home')->assertOk()->getContent()), 'catalog' => json_decode($this->getStore('a', 'catalog?promotion_id=1')->assertOk()->getContent())]);
+        $this->getStore('b', 'catalog?promotion_id=1')->assertOk()->assertJsonCount(0, 'rows');
+        $db->exec("UPDATE online_store_promotion_targets SET target_type='category',target_id=1");
+        $this->getStore('a', 'catalog?promotion_id=1')->assertOk()->assertJsonCount(1, 'rows');
+        foreach (["applies_to='wholesale'", "applies_to='retail',starts_at='2099-01-01'", "starts_at=NULL,ends_at='2000-01-01'", 'ends_at=NULL,is_active=0'] as $state) {
+            $db->exec('UPDATE online_store_promotions SET '.$state.' WHERE id=1');
+            $this->getStore('a', 'catalog?promotion_id=1')->assertOk()->assertJsonCount(0, 'rows');
+        }
+        $this->getStore('a', 'home')->assertOk()->assertJsonCount(0, 'sections.0.items');
+        $this->getStore('a', 'catalog?promotion_id=0')->assertUnprocessable();
+    }
+
+    public function test_service_promo_exposes_only_shop_owned_public_translations(): void
+    {
+        foreach ($this->anchors as $key => $db) {
+            $db->exec('ALTER TABLE online_store_settings ADD COLUMN public_information TEXT');
+            $db->prepare('UPDATE online_store_settings SET public_information=?')->execute([json_encode(['service' => ['ar' => 'خدمات '.$key, 'en' => 'Services '.$key, 'internal' => 'private'], 'maintenance' => ['ar' => 'Closed'], 'admin_secret' => 'never emit'])]);
+            $db->exec("INSERT INTO online_store_home_sections VALUES(5,'maintenance','maintenance','{}','automatic','{\"destination\":\"contact_us\"}',1,4,0)");
+        }
+        $this->getStore('a', 'home')->assertOk()->assertJsonPath('sections.3.selection_config.body_translations.ar', 'خدمات a')
+            ->assertJsonPath('sections.3.selection_config.destination', 'contact')->assertJsonMissingPath('sections.3.selection_config.body_translations.internal');
+        $this->getStore('b', 'home')->assertOk()->assertJsonPath('sections.3.selection_config.body_translations.en', 'Services b');
+        $this->exportFeed('service', ['home' => json_decode($this->getStore('b', 'home')->assertOk()->getContent())]);
+        $this->assertSame(0, (int) $this->anchors['a']->query('SELECT SUM(view_count) FROM online_store_home_sections')->fetchColumn());
+    }
+
+    private function exportFeed(string $name, array $body): void
+    {
+        if (getenv('RETAIL_PHASE8_FEEDS_EXPORT') === '1') {
+            $shop = $name === 'service' ? 'b' : 'a';
+            foreach (['bootstrap', 'catalog', 'categories'] as $endpoint) {
+                if (! isset($body[$endpoint])) {
+                    $body[$endpoint] = json_decode($this->getStore($shop, $endpoint)->assertOk()->getContent());
+                }
+            }
+            file_put_contents(base_path('.phase8/home-feed-'.$name.'.json'), json_encode(['synthetic' => true, 'schema' => 1] + $body, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        }
     }
 }

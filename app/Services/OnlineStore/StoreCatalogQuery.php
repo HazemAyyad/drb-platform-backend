@@ -76,6 +76,20 @@ final class StoreCatalogQuery
                 ->where('selected_category.is_active', true)
                 ->where('selected_member.online_store_category_id', (int) $filters['category_id']));
         }
+        if (! empty($filters['promotion_id'])) {
+            // A destination is a filter over the same prices, eligibility and
+            // per-product sales policy, never an alternate pricing source.
+            $query->whereRaw("EXISTS (SELECT 1 FROM online_store_promotions promotion
+                WHERE promotion.id = ? AND promotion.is_active = 1 AND promotion.applies_to IN (({$contextSql}), 'both')
+            AND (promotion.starts_at IS NULL OR promotion.starts_at <= ?)
+            AND (promotion.ends_at IS NULL OR promotion.ends_at >= ?)
+            AND ((promotion.scope = 'global' AND NOT EXISTS (SELECT 1 FROM online_store_promotion_targets target WHERE target.promotion_id = promotion.id))
+                OR (promotion.scope = 'targeted' AND EXISTS (SELECT 1 FROM online_store_promotion_targets target
+                    WHERE target.promotion_id = promotion.id AND ((target.target_type = 'listing' AND target.target_id = online_store_listings.id)
+                    OR (target.target_type = 'category' AND EXISTS (SELECT 1 FROM online_store_category_listing member
+                        JOIN online_store_categories category ON category.id = member.online_store_category_id AND category.is_active = 1
+                        WHERE member.online_store_listing_id = online_store_listings.id AND member.online_store_category_id = target.target_id)))))))", [(int) $filters['promotion_id'], $now, $now]);
+        }
         foreach (['minPrice' => '>=', 'maxPrice' => '<='] as $field => $operator) {
             if (isset($filters[$field])) {
                 $query->whereRaw("({$price}) {$operator} CAST(? AS DECIMAL(20, 4))", [...($hasPromotions ? [$now, $now] : []), (float) $filters[$field]]);

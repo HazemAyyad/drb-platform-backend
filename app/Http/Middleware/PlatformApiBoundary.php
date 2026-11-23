@@ -29,11 +29,13 @@ final class PlatformApiBoundary
         $requestId = (string) Str::uuid();
         Auth::forgetGuards();
         try {
-            $publicBranding = $request->isMethod('get') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/(?:startup|branding|bootstrap|home|catalog|categories|information|(?:products|catalog-products|legacy-products)/[1-9][0-9]{0,15}|products/[1-9][0-9]{0,15}/(?:related|reviews)|media/[a-zA-Z0-9._/-]+)$~D', $request->path())
+            $publicBranding = $request->isMethod('get') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/(?:startup|engagement|branding|bootstrap|home|catalog|categories|information|(?:products|catalog-products|legacy-products)/[1-9][0-9]{0,15}|products/[1-9][0-9]{0,15}/(?:related|reviews)|media/[a-zA-Z0-9._/-]+)$~D', $request->path())
                 || $request->isMethod('head') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/media/[a-zA-Z0-9._/-]+$~D', $request->path());
+            $publicBranding = $publicBranding || ($request->isMethod('post') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/engagement$~D', $request->path()));
             $public = $request->isMethod('post') && ($request->is('api/platform/auth/login')
                 || preg_match('~^api/platform/invitations/[a-f0-9-]{36}/accept$~D', $request->path()));
-            $customer = ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/notifications$~D', $request->path()))
+            $customer = (in_array($request->method(), ['GET', 'POST'], true) && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/engagement$~D', $request->path()))
+                || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/notifications$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:profile/avatar|support/(?:[1-9][0-9]{0,18}/)?images)$~D', $request->path()))
                 || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/images/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:notifications/[1-9][0-9]{0,15}/read|account/deactivate)$~D', $request->path()))

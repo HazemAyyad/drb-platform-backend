@@ -7,6 +7,7 @@ return [
     // Enable only after applying the central migration and validating the flow.
     'store_app_requests_enabled' => env('PLATFORM_STORE_APP_REQUESTS_ENABLED', false),
     'storefront_read_enabled' => env('PLATFORM_STOREFRONT_READ_ENABLED', false),
+    'storefront_engagement_enabled' => (bool) env('PLATFORM_STOREFRONT_ENGAGEMENT_ENABLED', false),
     'storefront_home_enabled' => env('PLATFORM_STOREFRONT_HOME_ENABLED', false),
     'storefront_notifications_enabled' => env('PLATFORM_STOREFRONT_NOTIFICATIONS_ENABLED', false),
     'storefront_account_enabled' => env('PLATFORM_STOREFRONT_ACCOUNT_ENABLED', false),

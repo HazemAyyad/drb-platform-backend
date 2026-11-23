@@ -78,11 +78,21 @@ final class PopupCampaignService
             ->where('is_active', true)
             ->where(fn (Builder $query) => $query->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
             ->where(fn (Builder $query) => $query->whereNull('ends_at')->orWhere('ends_at', '>=', $now))
-            ->orderByDesc('priority')->orderByDesc('id')->get()
+            ->orderByDesc('priority')->orderByDesc('id')->limit(200)->get()
             ->first(fn (OnlineStorePopupCampaign $campaign) => $this->audienceMatches($campaign, $user)
                 && $this->targetIsEligible($campaign, $now)
                 && ! $this->hasEvent($campaign, $identity, 'dismiss')
                 && $this->frequencyAllows($campaign, $identity));
+    }
+
+    /** Revalidate a shown campaign without rejecting its own prior impression. */
+    public function acceptsEvent(OnlineStorePopupCampaign $campaign, ?StoreUser $user): bool
+    {
+        $now = CarbonImmutable::now('UTC');
+
+        return $campaign->is_active && (! $campaign->starts_at || $campaign->starts_at->lte($now))
+            && (! $campaign->ends_at || $campaign->ends_at->gte($now))
+            && $this->audienceMatches($campaign, $user) && $this->targetIsEligible($campaign, $now);
     }
 
     public function record(OnlineStorePopupCampaign $campaign, Request $request, ?StoreUser $user, string $eventType): void

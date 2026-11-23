@@ -56,7 +56,7 @@ final class CustomerCatalogController extends StoreItemsController
             $priceContext = app(CustomerAccountContext::class)->priceContext();
             $public = app(PublicStoreController::class);
             if ($resource === 'catalog') {
-                abort_if(array_diff(array_keys($request->all()), ['q', 'category_id', 'page', 'per_page', 'minPrice', 'maxPrice', 'availableOnly', 'onSale', 'sort', 'store_id', 'store_uuid', 'tenant_id', 'organization_id', 'organization_uuid']), 422);
+                abort_if(array_diff(array_keys($request->all()), ['promotion_id', 'q', 'category_id', 'page', 'per_page', 'minPrice', 'maxPrice', 'availableOnly', 'onSale', 'sort', 'store_id', 'store_uuid', 'tenant_id', 'organization_id', 'organization_uuid']), 422);
                 abort_if($request->filled('minPrice') && $request->filled('maxPrice') && (float) $request->input('minPrice') > (float) $request->input('maxPrice'), 422);
                 $body = parent::catalog($request, $query, $priceContext)->getData(true);
                 $body['rows'] = array_map(fn ($row) => app(PublicStoreProduct::class)->row($row, $store), $body['rows']);

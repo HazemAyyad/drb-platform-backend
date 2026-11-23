@@ -14,8 +14,12 @@ use App\Http\Controllers\Platform\ProductReviewsController;
 use App\Http\Controllers\Platform\PublicStoreController;
 use App\Http\Controllers\Platform\StoreAppRequestController;
 use App\Http\Controllers\Platform\StoreBrandingController;
+use App\Http\Controllers\Platform\StorefrontEngagementController;
 use App\Http\Controllers\Platform\StoreStartupController;
 use Illuminate\Support\Facades\Route;
+
+Route::match(['get', 'post'], 'public/stores/{slug}/engagement', StorefrontEngagementController::class)->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::match(['get', 'post'], 'customer/stores/{slug}/engagement', StorefrontEngagementController::class)->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 
 Route::get('public/stores/{slug}/startup', StoreStartupController::class)->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 

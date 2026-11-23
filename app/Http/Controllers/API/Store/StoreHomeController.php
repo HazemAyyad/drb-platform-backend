@@ -46,6 +46,35 @@ class StoreHomeController extends StoreBaseController
             ->map(fn ($section) => $this->compose($section, $banners, $priceContext))->values();
     }
 
+    /** First-run feeds only when no layout has ever been configured. */
+    public function fallbackSections(BannerService $banners, string $priceContext = 'retail')
+    {
+        if (OnlineStoreHomeSection::query()->exists()) {
+            return collect();
+        }
+
+        return collect([
+            ['hero', 'hero', 'dedicated_banners', []],
+            ['categories', 'categories', 'automatic', ['limit' => 12]],
+            ['best_sellers', 'best_sellers', 'automatic', ['selector' => 'best_sellers', 'limit' => 12]],
+            ['recent', 'recent', 'automatic', ['selector' => 'recent', 'limit' => 12]],
+            ['offers', 'offers', 'automatic', ['selector' => 'offers', 'limit' => 12]],
+        ])->map(function ($row, $index) use ($banners, $priceContext) {
+            [$key, $type, $mode, $config] = $row;
+            $section = new OnlineStoreHomeSection;
+            $section->forceFill(['id' => $index + 1, 'key' => $key, 'section_type' => $type,
+                'selection_mode' => $mode, 'selection_config' => $config, 'title_translations' => match ($key) {
+                    'categories' => ['ar' => 'الأقسام', 'en' => 'Categories', 'he' => 'קטגוריות'],
+                    'best_sellers' => ['ar' => 'الأكثر مبيعًا', 'en' => 'Best sellers', 'he' => 'הנמכרים ביותר'],
+                    'recent' => ['ar' => 'وصل حديثًا', 'en' => 'New arrivals', 'he' => 'חדש בחנות'],
+                    'offers' => ['ar' => 'العروض', 'en' => 'Offers', 'he' => 'מבצעים'],
+                    default => [],
+                }]);
+
+            return $this->compose($section, $banners, $priceContext);
+        });
+    }
+
     private function compose(OnlineStoreHomeSection $section, BannerService $banners, string $priceContext = 'retail'): array
     {
         $items = match (true) {

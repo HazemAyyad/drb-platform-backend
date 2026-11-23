@@ -45,7 +45,7 @@ class StoreGovernanceController extends Controller
             'return_policy_translations' => 'nullable|array',
             'warranty_policy_translations' => 'nullable|array',
             'terms_translations' => 'nullable|array',
-            'public_information' => 'nullable|array:about,help,contact,maintenance',
+            'public_information' => 'nullable|array:about,help,contact,maintenance,service',
             'public_information.*' => 'nullable|array:ar,en,he',
             'public_information.*.*' => 'nullable|string|max:20000',
             'out_of_stock_behavior' => ['sometimes', Rule::in(['visible_non_purchasable'])],
