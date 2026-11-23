@@ -16,7 +16,7 @@ class OnlineStoreListing extends Model
         'product_id', 'name_translations', 'description_translations', 'badge_translations',
         'detail_presentation',
         'is_featured', 'is_new', 'show_on_home', 'show_as_offer', 'sort_order',
-        'online_stock_limit',
+        'online_stock_limit', 'minimum_sale_quantity',
     ];
 
     protected $casts = [
@@ -31,6 +31,7 @@ class OnlineStoreListing extends Model
         'show_as_offer' => 'boolean',
         'sort_order' => 'integer',
         'online_stock_limit' => 'integer',
+        'minimum_sale_quantity' => 'integer',
         'view_count' => 'integer',
         'published_at' => 'datetime',
         'hidden_at' => 'datetime',

@@ -63,6 +63,7 @@ final class OnlineStoreCheckoutService
     {
         $link = $this->identity->activeLink($actor, 'customer');
         $lines = $this->resolveLines($payload['items'] ?? [], false);
+        $this->assertMinimumQuantities($lines);
         foreach ($lines as $line) {
             if ($line['size_color_id'] === null && $line['listing']->product->sizes()->whereHas('colorSizes')->exists()) {
                 throw ValidationException::withMessages(['items' => ['Select an available product option.']]);
@@ -111,6 +112,7 @@ final class OnlineStoreCheckoutService
             throw ValidationException::withMessages(['payment.currency' => ['Online Store V1 checkout uses the authoritative ILS price currency.']]);
         }
         $lines = $this->resolveLines($legacy ? ($payload['details'] ?? []) : ($payload['items'] ?? []), $legacy);
+        $this->assertMinimumQuantities($lines);
         $couponCode = $legacy ? ($payload['discoundCode'] ?? null) : ($payload['coupon_code'] ?? null);
         $priced = $this->pricing->price($actor, $link, $lines, $couponCode, now(), true);
         $selectedAddress = $this->selectedAddress($link, $payload['partner_address_id'] ?? null);
@@ -196,8 +198,8 @@ final class OnlineStoreCheckoutService
     {
         $grouped = collect($rawLines)->map(function ($item) use ($legacy) {
             $listing = $legacy
-                ? OnlineStoreListing::query()->where('product_id', (int) ($item['itemId'] ?? 0))->first()
-                : OnlineStoreListing::query()->find((int) ($item['listing_id'] ?? 0));
+                ? OnlineStoreListing::query()->where('product_id', (int) ($item['itemId'] ?? 0))->lockForUpdate()->first()
+                : OnlineStoreListing::query()->lockForUpdate()->find((int) ($item['listing_id'] ?? 0));
             if (! $listing) {
                 throw ValidationException::withMessages(['items' => ['A submitted product is not listed in the Online Store.']]);
             }
@@ -320,6 +322,16 @@ final class OnlineStoreCheckoutService
         }
 
         return $address;
+    }
+
+    private function assertMinimumQuantities(array $lines): void
+    {
+        foreach (collect($lines)->groupBy(fn ($line) => (int) $line['listing']->product_id) as $productLines) {
+            $minimum = $productLines->max(fn ($line) => max(1, (int) ($line['listing']->minimum_sale_quantity ?? 1)));
+            if ($productLines->sum('quantity') < $minimum) {
+                throw ValidationException::withMessages(['items' => ['The minimum quantity for this product is '.$minimum.'.']]);
+            }
+        }
     }
 
     private function nullableInt(mixed $value): ?int

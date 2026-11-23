@@ -21,6 +21,7 @@
             <file>tests/Feature/Phase8/ProductReviewsTest.php</file>
             <file>tests/Feature/Phase8/StoreCatalogFiltersTest.php</file>
             <file>tests/Feature/Phase8/CustomerToolsTest.php</file>
+            <file>tests/Feature/Phase8/MinimumSaleQuantityTest.php</file>
         </testsuite>
     </testsuites>
     <php>

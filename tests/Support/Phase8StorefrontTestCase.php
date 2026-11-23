@@ -6,6 +6,9 @@ use App\Models\Platform\StoreBranding;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Support\Facades\Http;
 use PDO;
+use App\Tenancy\TenantContext;
+use App\Tenancy\TenantConnectionManager;
+use Illuminate\Support\Facades\DB;
 
 abstract class Phase8StorefrontTestCase extends Phase8MemoryTestCase
 {
@@ -42,6 +45,18 @@ abstract class Phase8StorefrontTestCase extends Phase8MemoryTestCase
                 $pdo->sqliteCreateFunction('JSON_TYPE', fn ($value) => is_string($value) ? 'STRING' : (is_numeric($value) ? 'INTEGER' : null));
             }
         });
+        foreach ($this->stores as $store) {
+            $context = app(TenantContext::class);
+            $context->activateOperation($store);
+            app(TenantConnectionManager::class)->connect($context);
+            try {
+                (require base_path('database/migrations/2026_11_23_000003_add_minimum_sale_quantity_to_store_listings.php'))->up();
+            } finally {
+                DB::purge($context->connectionName());
+                $context->clear();
+                DB::setDefaultConnection('mysql');
+            }
+        }
     }
 
     protected function allowedRamConnections(): array

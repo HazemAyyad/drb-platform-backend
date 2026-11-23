@@ -29,7 +29,7 @@ final class StoreAvailabilityService
         $available = $limit === null ? $inventoryAvailable : min($inventoryAvailable, max(0, (int) $limit));
         $eligible = $listing === null || ($listing->status === 'published' && $this->readiness->evaluate($listing)['state'] === 'complete');
 
-        return ['visible' => $eligible, 'purchasable' => $eligible && $available > 0,
+        return ['visible' => $eligible, 'purchasable' => $eligible && $available >= max(1, (int) ($listing?->minimum_sale_quantity ?? 1)),
             'available_qty' => $available, 'physical_stock' => (int) ($aggregate['physical_stock'] ?? 0),
             'reserved_qty' => (int) ($aggregate['reserved_qty'] ?? 0),
             'inventory_available_qty' => $inventoryAvailable,

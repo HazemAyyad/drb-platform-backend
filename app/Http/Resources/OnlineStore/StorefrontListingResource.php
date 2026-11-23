@@ -34,6 +34,7 @@ class StorefrontListingResource extends JsonResource
             'name_translations' => $listing->name_translations, 'description_translations' => $listing->description_translations,
             'badge_translations' => $listing->badge_translations,
             'detail_presentation' => $listing->detail_presentation,
+            'minimum_sale_quantity' => max(1, (int) ($listing->minimum_sale_quantity ?? 1)),
             'display' => [
                 'name' => $this->fallback($listing->name_translations, $product ? [$product->nameAr, $product->nameEng, $product->nameAbree] : []),
                 'description' => $this->fallback($listing->description_translations, $product ? [$product->descriptionAr, $product->descriptionEng, $product->descriptionAbree] : []),

@@ -192,6 +192,7 @@ class StoreBaseController extends Controller
             'id' => (int) $listing->product_id,
             'productId' => (int) $listing->product_id,
             'listingId' => (int) $listing->id,
+            'minimum_sale_quantity' => max(1, (int) ($listing->minimum_sale_quantity ?? 1)),
             'listingStatus' => (string) $listing->status,
             'readinessState' => (string) $storefront['readiness_state'],
             'nameAr' => (string) (($listing->name_translations['ar'] ?? null) ?: ($product->nameAr ?? $storefront['display']['name'] ?? '')),

@@ -18,7 +18,7 @@ final class PublicStoreProduct
     public function row(array $row, Store $store): array
     {
         $public = array_intersect_key($row, array_flip(['id', 'productId', 'listingId', 'listingStatus', 'readinessState',
-            'nameAr', 'nameEng', 'nameAbree', 'isShow', 'descriptionAr', 'descriptionEng', 'descriptionAbree',
+            'minimum_sale_quantity', 'nameAr', 'nameEng', 'nameAbree', 'isShow', 'descriptionAr', 'descriptionEng', 'descriptionAbree',
             'normailPrice', 'oldPrice', 'stock', 'available', 'purchasable', 'model', 'isNewItem', 'isMoreSales',
             'rate', 'reviewCount', 'manufactureYear', 'discount']));
         $media = [];

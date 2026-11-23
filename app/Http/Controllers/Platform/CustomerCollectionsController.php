@@ -150,9 +150,18 @@ final class CustomerCollectionsController extends StoreBaseController
         $favorites = $this->favorites($userId)->orderByDesc('id')->limit(100)->get();
         $products = $this->products([...$cart->pluck('listing_id')->all(), ...$favorites->pluck('online_store_listing_id')->all()], $store);
         $totals = $cart->groupBy('listing_id')->map(fn ($rows) => (int) $rows->sum('quantity'));
+        $productTotals = [];
+        $productMinimums = [];
+        foreach ($cart as $line) {
+            if ($item = $products[(int) $line->listing_id] ?? null) {
+                $productId = $item['productId'];
+                $productTotals[$productId] = ($productTotals[$productId] ?? 0) + (int) $line->quantity;
+                $productMinimums[$productId] = max($productMinimums[$productId] ?? 1, $item['minimum_sale_quantity'] ?? 1);
+            }
+        }
         $allAvailable = true;
         $subtotal = 0;
-        $rows = $cart->map(function ($line) use ($products, $totals, &$allAvailable, &$subtotal) {
+        $rows = $cart->map(function ($line) use ($products, $totals, $productTotals, $productMinimums, &$allAvailable, &$subtotal) {
             $id = (int) $line->listing_id;
             $item = $products[$id] ?? null;
             $selected = null;
@@ -162,7 +171,8 @@ final class CustomerCollectionsController extends StoreBaseController
                 } catch (ValidationException) { /* Keep removable intent, never an old price. */
                 }
             }
-            $valid = $selected && $item['purchasable'] && $selected['available'] >= $line->quantity && $totals[$id] <= $item['stock'];
+            $valid = $selected && $item['purchasable'] && $selected['available'] >= $line->quantity && $totals[$id] <= $item['stock']
+                && $productTotals[$item['productId']] >= $productMinimums[$item['productId']];
             $total = $selected ? round($selected['price'] * $line->quantity, 2) : null;
             $allAvailable = $allAvailable && (bool) $valid;
             if ($valid) {

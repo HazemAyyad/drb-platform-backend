@@ -72,7 +72,7 @@ final class StoreCatalogQuery
             }
         }
         if (filter_var($filters['availableOnly'] ?? false, FILTER_VALIDATE_BOOL)) {
-            $query->whereRaw("({$available}) > 0");
+            $query->whereRaw("({$available}) >= COALESCE(online_store_listings.minimum_sale_quantity, 1)");
         }
         if (filter_var($filters['onSale'] ?? false, FILTER_VALIDATE_BOOL)) {
             $query->whereRaw("({$price}) < ({$base})", $hasPromotions ? [$now, $now] : []);
