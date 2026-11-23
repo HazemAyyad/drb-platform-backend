@@ -25,7 +25,7 @@ final class CustomerOrders
             ->filter(fn ($city) => $city['delivery_fee'] !== null && $city['delivery_fee'] >= 0)->values()->all();
     }
 
-    public function quote(Store $store, User $actor, int $cityId, string $address, ?int $addressId = null, ?string $couponCode = null): array
+    public function quote(Store $store, User $actor, int $cityId, string $address, ?int $addressId = null, ?string $couponCode = null, ?array $directItems = null): array
     {
         $couponCode = mb_strtoupper(trim((string) $couponCode));
         if ($couponCode !== '' && ! config('platform.storefront_coupons_enabled')) {
@@ -35,7 +35,8 @@ final class CustomerOrders
             ->whereNull('sales_order_id')->where('expires_at', '>', now())->count() >= 10) {
             throw new TenantAccessDenied('checkout_quote_rate_limited', 429);
         }
-        $cart = $this->cart($store, $actor);
+        $cart = $directItems === null ? $this->cart($store, $actor) : ['items' => $directItems, 'stamp' => null];
+        $source = $directItems === null ? 'cart' : 'direct';
         $savedAddress = null;
         if ($addressId !== null) {
             if (! config('platform.storefront_profile_enabled')) {
@@ -53,11 +54,11 @@ final class CustomerOrders
         $quoteId = (string) Str::uuid();
         $expires = now()->addMinutes(5);
         DB::table('online_store_customer_checkout_quotes')->insert(['id' => $quoteId, 'store_uuid' => $store->id, 'user_id' => $actor->id,
-            'payload' => json_encode(['intent' => $payload, 'cart_stamp' => $cart['stamp'], 'preview' => $preview,
+            'payload' => json_encode(['intent' => $payload, 'source' => $source, 'cart_stamp' => $cart['stamp'], 'preview' => $preview,
                 'address_revision' => $savedAddress ? app(CustomerProfile::class)->addressRevision($savedAddress) : null], JSON_THROW_ON_ERROR),
             'fingerprint' => $this->fingerprint($preview), 'expires_at' => $expires, 'created_at' => now(), 'updated_at' => now()]);
 
-        return ['id' => $quoteId, 'expires_at' => $expires->toIso8601String(), 'payment_type' => 'cash', 'currency' => 'ILS',
+        return ['id' => $quoteId, 'source' => $source, 'expires_at' => $expires->toIso8601String(), 'payment_type' => 'cash', 'currency' => 'ILS',
             ...$this->publicPreview($preview), 'city_name' => (string) (City::findOrFail($cityId)->name_ar ?: City::findOrFail($cityId)->name_en),
             'address_id' => $savedAddress ? (int) $savedAddress->id : null];
     }
@@ -85,9 +86,15 @@ final class CustomerOrders
                 throw new TenantAccessDenied('checkout_address_changed', 409);
             }
         }
-        $cart = $this->cart($store, $actor);
-        if ($cart['stamp'] !== $saved['cart_stamp']) {
+        $source = $saved['source'] ?? 'cart';
+        if (! in_array($source, ['cart', 'direct'], true)) {
             throw new TenantAccessDenied('checkout_quote_changed', 409);
+        }
+        if ($source === 'cart') {
+            $cart = $this->cart($store, $actor);
+            if ($cart['stamp'] !== $saved['cart_stamp']) {
+                throw new TenantAccessDenied('checkout_quote_changed', 409);
+            }
         }
         $preview = $this->preview($actor, $saved['intent']);
         if (! hash_equals($quote->fingerprint, $this->fingerprint($preview))) {
@@ -103,7 +110,9 @@ final class CustomerOrders
             throw new TenantAccessDenied('checkout_quote_changed', 409);
         }
         DB::table('online_store_customer_checkout_quotes')->where('id', $quoteId)->update(['sales_order_id' => $order->id, 'updated_at' => now()]);
-        DB::table('online_store_customer_cart_lines')->where('store_uuid', $store->id)->where('user_id', $actor->id)->delete();
+        if ($source === 'cart') {
+            DB::table('online_store_customer_cart_lines')->where('store_uuid', $store->id)->where('user_id', $actor->id)->delete();
+        }
 
         return ['order' => $this->detail($actor, (int) $order->id), 'replayed' => ! $result['created']];
     }

@@ -29,7 +29,9 @@ final class CustomerCollectionsController extends StoreBaseController
                 throw new TenantAccessDenied('customer_collections_unavailable', 503);
             }
             $userId = $sessions->current($request, $store)['user']['id'];
-            if ($request->isMethod('put')) {
+            if ($request->isMethod('post') && $resource === 'cart/merge') {
+                $this->mergeCart($request, $store, $userId);
+            } elseif ($request->isMethod('put')) {
                 $resource === 'cart' ? $this->putCart($request, $store, $userId) : $this->putFavorite($request, $store, $userId);
             } elseif ($request->isMethod('delete')) {
                 $this->validateFields($request, []);
@@ -97,6 +99,54 @@ final class CustomerCollectionsController extends StoreBaseController
     {
         $data = $this->validateFields($request, ['listing_id' => 'required|integer|min:1', 'size_id' => 'nullable|integer|min:1',
             'size_color_id' => 'nullable|integer|min:1', 'quantity' => 'required|integer|min:0|max:999']);
+        $this->writeCart($store, $userId, $data);
+    }
+
+    private function mergeCart(Request $request, Store $store, int $userId): void
+    {
+        $data = $this->validateFields($request, [
+            'client_request_id' => 'required|uuid', 'items' => 'required|array|min:1|max:100',
+            'items.*' => 'required|array:listing_id,size_id,size_color_id,quantity',
+            'items.*.listing_id' => 'required|integer|min:1',
+            'items.*.quantity' => 'required|integer|min:1|max:999',
+            'items.*.size_id' => 'nullable|integer|min:1',
+            'items.*.size_color_id' => 'nullable|integer|min:1',
+        ]);
+        $items = collect($data['items'])->map(fn ($row) => [
+            'listing_id' => (int) $row['listing_id'], 'quantity' => (int) $row['quantity'],
+            'size_id' => isset($row['size_id']) ? (int) $row['size_id'] : null,
+            'size_color_id' => isset($row['size_color_id']) ? (int) $row['size_color_id'] : null,
+        ])->sortBy(fn ($row) => $row['listing_id'].':'.($row['size_id'] ?? 0).':'.($row['size_color_id'] ?? 0))->values();
+        $keys = $items->map(fn ($row) => $row['listing_id'].':'.($row['size_id'] ?? 0).':'.($row['size_color_id'] ?? 0));
+        if ($keys->unique()->count() !== $items->count()) {
+            throw ValidationException::withMessages(['items' => ['Each selected option must occur once.']]);
+        }
+        $fingerprint = hash('sha256', json_encode($items->all(), JSON_THROW_ON_ERROR));
+        $receipts = DB::table('online_store_customer_cart_merges')->where('store_uuid', $store->id)->where('user_id', $userId);
+        $requestId = strtolower($data['client_request_id']);
+        if ($previous = (clone $receipts)->where('client_request_id', $requestId)->lockForUpdate()->first()) {
+            if (! hash_equals($previous->fingerprint, $fingerprint)) {
+                throw new TenantAccessDenied('cart_merge_request_changed', 409);
+            }
+            return;
+        }
+        // The access boundary wraps every write in one store-locked transaction.
+        // Any stale listing, invalid option or stock failure rolls back ALL lines.
+        foreach ($items as $index => $row) {
+            $quantity = (int) $this->cart($store, $userId)->where('line_key', $keys[$index])->sum('quantity') + $row['quantity'];
+            if ($quantity > 999) {
+                throw ValidationException::withMessages(['items' => ['Merged quantity exceeds the cart limit.']]);
+            }
+            $this->writeCart($store, $userId, [...$row, 'quantity' => $quantity]);
+        }
+        DB::table('online_store_customer_cart_merges')->insert([
+            'store_uuid' => $store->id, 'user_id' => $userId, 'client_request_id' => $requestId,
+            'fingerprint' => $fingerprint, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function writeCart(Store $store, int $userId, array $data): void
+    {
         $id = (int) $data['listing_id'];
         $size = isset($data['size_id']) ? (int) $data['size_id'] : null;
         $color = isset($data['size_color_id']) ? (int) $data['size_color_id'] : null;

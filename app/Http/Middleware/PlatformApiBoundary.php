@@ -46,6 +46,7 @@ final class PlatformApiBoundary
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/support(?:/[1-9][0-9]{0,18}/(?:messages|read))?$~D', $request->path()))
                 || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:me|collections|orders(?:/[1-9][0-9]{0,18})?|checkout/options)$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/checkout/(?:quote|confirm)$~D', $request->path()))
+                || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/cart/merge$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/orders/[1-9][0-9]{0,18}/cancel$~D', $request->path()))
                 || ($request->isMethod('put') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:cart|favorites)$~D', $request->path()))
                 || ($request->isMethod('delete') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/cart$~D', $request->path()));

@@ -55,9 +55,13 @@ final class CustomerOrdersController extends Controller
             }
             $data = $this->validateFields($request, ['address_id' => 'sometimes|required|integer|min:1',
                 'city_id' => 'required_without:address_id|integer|min:1',
-                'address' => 'required_without:address_id|string|min:5|max:500', 'coupon_code' => 'nullable|string|max:100']);
+                'address' => 'required_without:address_id|string|min:5|max:500', 'coupon_code' => 'nullable|string|max:100',
+                'items' => 'sometimes|required|array|min:1|max:100',
+                'items.*' => 'required|array:listing_id,size_id,size_color_id,quantity',
+                'items.*.listing_id' => 'required|integer|min:1', 'items.*.quantity' => 'required|integer|min:1|max:999',
+                'items.*.size_id' => 'nullable|integer|min:1', 'items.*.size_color_id' => 'nullable|integer|min:1']);
 
-            return ['quote' => $orders->quote($store, $actor, (int) ($data['city_id'] ?? 0), trim($data['address'] ?? ''), isset($data['address_id']) ? (int) $data['address_id'] : null, $data['coupon_code'] ?? null)];
+            return ['quote' => $orders->quote($store, $actor, (int) ($data['city_id'] ?? 0), trim($data['address'] ?? ''), isset($data['address_id']) ? (int) $data['address_id'] : null, $data['coupon_code'] ?? null, $data['items'] ?? null)];
         }, checkout: true, write: true);
     }
 

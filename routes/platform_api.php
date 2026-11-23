@@ -37,6 +37,7 @@ Route::post('customer/stores/{slug}/checkout/confirm', [CustomerOrdersController
 Route::get('customer/stores/{slug}/{resource}', [CustomerCollectionsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'resource' => 'collections']);
 Route::put('customer/stores/{slug}/{resource}', [CustomerCollectionsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'resource' => 'cart|favorites']);
 Route::delete('customer/stores/{slug}/{resource}', [CustomerCollectionsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'resource' => 'cart']);
+Route::post('customer/stores/{slug}/{resource}', [CustomerCollectionsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'resource' => 'cart/merge']);
 Route::post('customer/stores/{slug}/{action}', [CustomerSessionController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'action' => 'login|register|logout']);
 Route::get('customer/stores/{slug}/{action}', [CustomerSessionController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'action' => 'me']);
 Route::get('public/stores/{slug}/bootstrap', [PublicStoreController::class, 'bootstrap'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
