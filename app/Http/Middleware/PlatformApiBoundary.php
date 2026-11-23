@@ -29,7 +29,7 @@ final class PlatformApiBoundary
         $requestId = (string) Str::uuid();
         Auth::forgetGuards();
         try {
-            $publicBranding = $request->isMethod('get') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/(?:branding|bootstrap|home|catalog|categories|(?:products|legacy-products)/[1-9][0-9]{0,15}|media/[a-zA-Z0-9._/-]+)$~D', $request->path());
+            $publicBranding = $request->isMethod('get') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/(?:branding|bootstrap|home|catalog|categories|(?:products|legacy-products)/[1-9][0-9]{0,15}|products/[1-9][0-9]{0,15}/related|media/[a-zA-Z0-9._/-]+)$~D', $request->path());
             $public = $request->isMethod('post') && ($request->is('api/platform/auth/login')
                 || preg_match('~^api/platform/invitations/[a-f0-9-]{36}/accept$~D', $request->path()));
             $customer = ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:login|register|logout)$~D', $request->path()))

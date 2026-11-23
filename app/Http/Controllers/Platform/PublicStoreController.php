@@ -22,7 +22,7 @@ final class PublicStoreController extends StoreItemsController
                 'branding' => app(Branding::class)->payload($store),
                 'settings' => ['languages' => $settings->enabled_languages, 'support_phone' => $settings->support_phone],
                 // Catalog availability is distinct from transactional readiness.
-                'capabilities' => ['catalog' => true, 'home' => (bool) config('platform.storefront_home_enabled'), 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
+                'capabilities' => ['catalog' => true, 'home' => (bool) config('platform.storefront_home_enabled'), 'related_products' => (bool) config('platform.storefront_related_enabled'), 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
                     'cart' => $collections = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_collections_enabled'),
                     'favorites' => $collections, 'orders' => $orders = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_orders_enabled'),
                     'checkout' => $checkout = $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
@@ -120,6 +120,40 @@ final class PublicStoreController extends StoreItemsController
 
             return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store),
                 'item' => $this->linkProduct($store, (int) $listing, $query)]);
+        });
+    }
+
+    public function related(Request $request, string $slug, string $listing, PublicStoreRead $read, StoreCatalogQuery $query)
+    {
+        return $read->run($request, $slug, function (Store $store) use ($request, $listing, $query) {
+            abort_unless(config('platform.storefront_related_enabled'), 503);
+            abort_if(array_diff(array_keys($request->all()), ['store_id', 'store_uuid', 'tenant_id', 'organization_id', 'organization_uuid']), 422);
+            $source = $this->linkProduct($store, (int) $listing, $query);
+            abort_unless(collect($source['storefrontMedia'])->where('is_main', true)->count() === 1, 404);
+            // Like the original first-category lookup: direct active storefront
+            // membership, never warehouse/legacy subcategory IDs or descendants.
+            $category = OnlineStoreCategory::query()->where('is_active', true)
+                ->whereIn('id', \Illuminate\Support\Facades\DB::table('online_store_category_listing')
+                    ->where('online_store_listing_id', (int) $listing)->select('online_store_category_id'))
+                ->orderBy('sort_order')->orderBy('id')->value('id');
+            $rows = collect();
+            if ($category !== null) {
+                $candidates = $query->page($query->build(['category_id' => $category])
+                    ->where('online_store_listings.product_id', '<>', $source['productId']), [], 1, 12);
+                $batch = app(StorefrontReadBatch::class);
+                $batch->prepare($candidates);
+                try {
+                    $rows = $candidates->filter(fn ($item) => app(StorefrontCatalogService::class)->isEligible($item))
+                        ->map(fn ($item) => app(PublicStoreProduct::class)->row($this->storefrontListingPayload($item), $store))
+                        ->filter(fn ($item) => collect($item['storefrontMedia'])->where('is_main', true)->count() === 1)
+                        ->unique('productId')->values();
+                } finally {
+                    $batch->clear();
+                }
+            }
+            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store),
+                'source_listing_id' => (int) $listing, 'source_product_id' => $source['productId'],
+                'category_id' => $category === null ? null : (int) $category, 'rows' => $rows]);
         });
     }
 

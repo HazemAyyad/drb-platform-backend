@@ -44,6 +44,7 @@ Route::get('public/stores/{slug}/home', [PublicStoreController::class, 'home'])-
 Route::get('public/stores/{slug}/catalog', [PublicStoreController::class, 'publicCatalog'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::get('public/stores/{slug}/categories', [PublicStoreController::class, 'categories'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::get('public/stores/{slug}/products/{listing}', [PublicStoreController::class, 'product'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'listing' => '[1-9][0-9]{0,15}']);
+Route::get('public/stores/{slug}/products/{listing}/related', [PublicStoreController::class, 'related'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'listing' => '[1-9][0-9]{0,15}']);
 Route::get('public/stores/{slug}/legacy-products/{product}', [PublicStoreController::class, 'legacyProduct'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'product' => '[1-9][0-9]{0,15}']);
 Route::get('public/stores/{slug}/media/{path}', [PublicStoreController::class, 'media'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'path' => '[a-zA-Z0-9._/-]+']);
 Route::get('stores/{store}/app-request', [StoreAppRequestController::class, 'show'])->whereUuid('store');
