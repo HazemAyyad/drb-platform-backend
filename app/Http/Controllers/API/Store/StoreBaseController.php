@@ -12,7 +12,10 @@ use App\Models\Store\StoreShiplyCity;
 use App\Models\Store\StoreSubCategory;
 use App\Models\Store\StoreUser;
 use App\Services\OnlineStore\StoreActivityTracker;
+use App\Services\OnlineStore\StorefrontReadBatch;
+use App\Services\OnlineStore\StorefrontSalePolicy;
 use App\Services\OnlineStore\StoreIdentityService;
+use App\Services\Storefront\CustomerAccountContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -156,7 +159,15 @@ class StoreBaseController extends Controller
 
     protected function storefrontListingPayload(OnlineStoreListing $listing, string $priceContext = 'retail'): array
     {
-        if (! in_array($priceContext, ['retail', 'wholesale'], true)) throw new \LogicException('Invalid trusted price context.');
+        if (! in_array($priceContext, ['retail', 'wholesale'], true)) {
+            throw new \LogicException('Invalid trusted price context.');
+        }
+        $policy = app(StorefrontSalePolicy::class);
+        $accountContext = app(CustomerAccountContext::class);
+        $channels = $policy->channels($listing);
+        $resolvedContext = $policy->catalogContext($listing, $priceContext === 'wholesale' ? 'seller' : 'customer', $accountContext->approvedWholesale());
+        $priceContext = $resolvedContext ?? 'retail';
+        $eligibleWholesale = $channels['wholesale'] && $policy->eligible($listing, $accountContext->approvedWholesale());
         $listing->loadMissing(['product', 'mediaPresentations']);
         $product = $listing->product;
         $storefront = (new StorefrontListingResource($listing))->toArray(request());
@@ -175,6 +186,20 @@ class StoreBaseController extends Controller
         ])->values();
         $prices = $storefront['store_prices'];
         $availability = $storefront['availability'];
+        $availability['visible'] = $availability['visible'] && $resolvedContext !== null;
+        $availability['purchasable'] = $availability['purchasable'] && $resolvedContext !== null;
+        $threshold = $listing->wholesale_min_quantity;
+        $minimumPurchase = max(1, (int) ($listing->minimum_sale_quantity ?? 1), ! $channels['retail'] && $eligibleWholesale ? (int) ($threshold ?? 1) : 1);
+        $availability['purchasable'] = $availability['purchasable'] && (int) $availability['available_qty'] >= $minimumPurchase;
+        $quantityPricing = [
+            'retail_enabled' => (bool) $channels['retail'], 'wholesale_enabled' => (bool) $channels['wholesale'],
+            'wholesale_min_quantity' => $threshold, 'eligibility' => $listing->wholesale_eligibility ?? 'approved_accounts',
+            'eligible' => (bool) $eligibleWholesale,
+            'retail_unit_price' => $channels['retail'] ? ($prices['retail']['final'] ?? null) : null,
+            'retail_old_price' => $channels['retail'] && ($prices['retail']['discount'] ?? 0) > 0 ? ($prices['retail']['base'] ?? null) : null,
+            'wholesale_unit_price' => $eligibleWholesale ? ($prices['wholesale']['final'] ?? null) : null,
+            'wholesale_old_price' => $eligibleWholesale && ($prices['wholesale']['discount'] ?? 0) > 0 ? ($prices['wholesale']['base'] ?? null) : null,
+        ];
         $retail = is_array($prices[$priceContext] ?? null) ? $prices[$priceContext] : null;
         $retailBase = (float) ($retail['base'] ?? 0);
         $retailFinal = (float) ($retail['final'] ?? $retailBase);
@@ -195,6 +220,9 @@ class StoreBaseController extends Controller
             'listingId' => (int) $listing->id,
             'minimum_sale_quantity' => max(1, (int) ($listing->minimum_sale_quantity ?? 1)),
             'price_context' => $priceContext,
+            'account_role' => $accountContext->audienceRole(),
+            'quantity_pricing' => $quantityPricing,
+            'minimum_purchase_quantity' => $minimumPurchase,
             'listingStatus' => (string) $listing->status,
             'readinessState' => (string) $storefront['readiness_state'],
             'nameAr' => (string) (($listing->name_translations['ar'] ?? null) ?: ($product->nameAr ?? $storefront['display']['name'] ?? '')),
@@ -226,7 +254,7 @@ class StoreBaseController extends Controller
             'normalImagesItems' => $legacyMedia(['normal_image', 'store_specific', 'variant']),
             '_3DImagesItems' => $legacyMedia('image3d'),
             'viewImagesItems' => $legacyMedia('view_image'),
-            'itemSizes' => $this->listingVariantPayload($listing, $prices, $availability, $priceContext),
+            'itemSizes' => $this->listingVariantPayload($listing, $prices, $availability, $priceContext, $quantityPricing),
             'storefrontMedia' => $media->values()->all(),
             'storePrices' => $prices,
             'availability' => $availability,
@@ -234,12 +262,12 @@ class StoreBaseController extends Controller
         ];
     }
 
-    private function listingVariantPayload(OnlineStoreListing $listing, array $prices, array $availability, string $priceContext = 'retail'): array
+    private function listingVariantPayload(OnlineStoreListing $listing, array $prices, array $availability, string $priceContext = 'retail', array $quantityPricing = []): array
     {
         $priceByVariant = collect($prices['variants'] ?? [])->keyBy('id');
         $availabilityByVariant = collect($availability['variants'] ?? [])->keyBy('size_color_id');
         $rows = $listing->product->relationLoaded('sizes')
-            ? \App\Services\OnlineStore\StorefrontReadBatch::variantRows($listing->product)
+            ? StorefrontReadBatch::variantRows($listing->product)
             : DB::table('sizes')
                 ->join('size_colors', 'size_colors.sizeId', '=', 'sizes.id')
                 ->where('sizes.itemId', $listing->product_id)
@@ -251,7 +279,7 @@ class StoreBaseController extends Controller
 
         $listingAvailable = max(0, (int) ($availability['available_qty'] ?? 0));
 
-        return $rows->groupBy('size_id')->map(function ($variants, $sizeId) use ($listing, $priceByVariant, $availabilityByVariant, $listingAvailable, $priceContext) {
+        return $rows->groupBy('size_id')->map(function ($variants, $sizeId) use ($listing, $priceByVariant, $availabilityByVariant, $listingAvailable, $priceContext, $quantityPricing) {
             $first = $variants->first();
 
             return [
@@ -260,7 +288,7 @@ class StoreBaseController extends Controller
                 'size' => (string) ($first->size ?? ''),
                 'discount' => null,
                 'description' => (string) ($first->description ?? ''),
-                'itemSizeColor' => $variants->map(function ($variant) use ($priceByVariant, $availabilityByVariant, $listingAvailable, $priceContext) {
+                'itemSizeColor' => $variants->map(function ($variant) use ($priceByVariant, $availabilityByVariant, $listingAvailable, $priceContext, $quantityPricing) {
                     $priceRow = $priceByVariant->get((int) $variant->color_id);
                     $price = is_array($priceRow) ? ($priceRow[$priceContext] ?? null) : null;
                     $stock = $availabilityByVariant->get((int) $variant->color_id);
@@ -275,6 +303,12 @@ class StoreBaseController extends Controller
                         'colorAbbr' => (string) ($variant->colorAbbr ?? ''),
                         'normailPrice' => is_array($price) ? (float) ($price['final'] ?? $base ?? 0) : null,
                         'wholesalePrice' => null,
+                        'quantity_prices' => [
+                            'retail' => ($quantityPricing['retail_enabled'] ?? true) ? ($priceRow['retail']['final'] ?? null) : null,
+                            'retail_old' => ($quantityPricing['retail_enabled'] ?? true) && ($priceRow['retail']['discount'] ?? 0) > 0 ? ($priceRow['retail']['base'] ?? null) : null,
+                            'wholesale' => ($quantityPricing['eligible'] ?? false) ? ($priceRow['wholesale']['final'] ?? null) : null,
+                            'wholesale_old' => ($quantityPricing['eligible'] ?? false) && ($priceRow['wholesale']['discount'] ?? 0) > 0 ? ($priceRow['wholesale']['base'] ?? null) : null,
+                        ],
                         'discount' => $base && $discount > 0 ? round(($discount / $base) * 100, 2) : null,
                         'stock' => min($listingAvailable, (int) ($stock['available_qty'] ?? 0)),
                     ];

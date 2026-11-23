@@ -13,6 +13,7 @@ class OnlineStoreListing extends Model
     protected $table = 'online_store_listings';
 
     protected $fillable = [
+        'retail_enabled', 'wholesale_enabled', 'wholesale_min_quantity', 'wholesale_eligibility',
         'product_id', 'name_translations', 'description_translations', 'badge_translations',
         'detail_presentation',
         'is_featured', 'is_new', 'show_on_home', 'show_as_offer', 'sort_order',
@@ -20,6 +21,7 @@ class OnlineStoreListing extends Model
     ];
 
     protected $casts = [
+        'retail_enabled' => 'boolean', 'wholesale_enabled' => 'boolean', 'wholesale_min_quantity' => 'integer',
         'name_translations' => 'array',
         'description_translations' => 'array',
         'badge_translations' => 'array',

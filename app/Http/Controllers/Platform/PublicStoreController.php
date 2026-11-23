@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Platform;
 
+use App\Http\Controllers\API\Store\StoreHomeController;
 use App\Http\Controllers\API\Store\StoreItemsController;
 use App\Models\OnlineStore\OnlineStoreCategory;
 use App\Models\Platform\Store;
+use App\Services\OnlineStore\BannerService;
 use App\Services\OnlineStore\StoreCatalogQuery;
 use App\Services\OnlineStore\StorefrontCatalogService;
 use App\Services\OnlineStore\StorefrontReadBatch;
@@ -12,6 +14,8 @@ use App\Services\Platform\Branding;
 use App\Services\Storefront\PublicStoreProduct;
 use App\Services\Storefront\PublicStoreRead;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 final class PublicStoreController extends StoreItemsController
 {
@@ -38,17 +42,18 @@ final class PublicStoreController extends StoreItemsController
         });
     }
 
-    public function information(Request $request,string $slug,PublicStoreRead $read)
+    public function information(Request $request, string $slug, PublicStoreRead $read)
     {
-        return $read->run($request,$slug,function($store,$settings){
-            abort_unless(config('platform.storefront_information_enabled'),503);
-            $translations=static fn($raw)=>(object) array_filter(array_intersect_key((array)$raw,array_flip(['ar','en','he'])),fn($value)=>is_string($value)&&mb_strlen($value)<=20000);
-            $info=(array)$settings->public_information;
-            return response()->json(['schema_version'=>1,'store'=>PublicStoreRead::identity($store),'pages'=>[
-                'about'=>$translations($info['about']??[]),'help'=>$translations($info['help']??[]),'contact'=>$translations($info['contact']??[]),'terms'=>$translations($settings->terms_translations??[])],
-                'phone'=>preg_match('/^\+?[0-9 ()-]{6,32}$/D',(string)$settings->support_phone)?$settings->support_phone:null,
-                'whatsapp'=>preg_match('/^\+?[0-9]{6,20}$/D',(string)$settings->whatsapp)?$settings->whatsapp:null,
-                'payment'=>['cod'=>(bool)$settings->cod_enabled&&(bool)$settings->checkout_enabled&&$store->currency==='ILS','cards'=>false]]);
+        return $read->run($request, $slug, function ($store, $settings) {
+            abort_unless(config('platform.storefront_information_enabled'), 503);
+            $translations = static fn ($raw) => (object) array_filter(array_intersect_key((array) $raw, array_flip(['ar', 'en', 'he'])), fn ($value) => is_string($value) && mb_strlen($value) <= 20000);
+            $info = (array) $settings->public_information;
+
+            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'pages' => [
+                'about' => $translations($info['about'] ?? []), 'help' => $translations($info['help'] ?? []), 'contact' => $translations($info['contact'] ?? []), 'terms' => $translations($settings->terms_translations ?? [])],
+                'phone' => preg_match('/^\+?[0-9 ()-]{6,32}$/D', (string) $settings->support_phone) ? $settings->support_phone : null,
+                'whatsapp' => preg_match('/^\+?[0-9]{6,20}$/D', (string) $settings->whatsapp) ? $settings->whatsapp : null,
+                'payment' => ['cod' => (bool) $settings->cod_enabled && (bool) $settings->checkout_enabled && $store->currency === 'ILS', 'cards' => false]]);
         });
     }
 
@@ -57,6 +62,7 @@ final class PublicStoreController extends StoreItemsController
         return $read->run($request, $slug, function (Store $store) use ($request, $query) {
             abort_unless(config('platform.storefront_home_enabled'), 503);
             abort_if(array_diff(array_keys($request->all()), ['store_id', 'store_uuid', 'tenant_id', 'organization_id', 'organization_uuid']), 422);
+
             return response()->json($this->homePayload($store, $query));
         });
     }
@@ -65,8 +71,8 @@ final class PublicStoreController extends StoreItemsController
     public function homePayload(Store $store, StoreCatalogQuery $query, string $priceContext = 'retail'): array
     {
         $dto = app(PublicStoreProduct::class);
-        $sections = app(\App\Http\Controllers\API\Store\StoreHomeController::class)
-            ->readSections(app(\App\Services\OnlineStore\BannerService::class), 30, $priceContext)
+        $sections = app(StoreHomeController::class)
+            ->readSections(app(BannerService::class), 30, $priceContext)
             ->map(function ($section) use ($store, $dto, $query, $priceContext) {
                 // Configuration is administrative; only renderable public fields cross the wire.
                 $section = array_intersect_key($section, array_flip(['id', 'key', 'section_type', 'title_translations', 'items']));
@@ -74,11 +80,16 @@ final class PublicStoreController extends StoreItemsController
                 $section['title_translations'] = (object) (array) $section['title_translations'];
                 $section['items'] = collect($section['items'])->take(50)->map(function ($item) use ($store, $dto, $query, $priceContext) {
                     if (isset($item['listing'])) {
+                        if (! ($item['listing']['available'] ?? false)) {
+                            return null;
+                        }
+
                         return ['target_type' => 'listing', 'target_id' => (int) $item['target_id'], 'listing' => $dto->row($item['listing'], $store)];
                     }
                     if (isset($item['category'])) {
                         $category = array_intersect_key($item['category'], array_flip(['id', 'nameAr', 'nameEng', 'nameAbree', 'imageUrl', 'isShow']));
                         $category['imageUrl'] = $dto->mediaPath($category['imageUrl'] ?? null, $store);
+
                         return ['target_type' => 'category', 'target_id' => (int) $item['target_id'], 'category' => $category];
                     }
                     if (isset($item['image_path'])) {
@@ -89,8 +100,10 @@ final class PublicStoreController extends StoreItemsController
                         if ($item['action_type'] === 'listing') {
                             try {
                                 $item['target_listing'] = $this->linkProduct($store, (int) $item['action_target_id'], $query, $priceContext);
-                            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
-                                if ($error->getStatusCode() !== 404) { throw $error; }
+                            } catch (HttpException $error) {
+                                if ($error->getStatusCode() !== 404) {
+                                    throw $error;
+                                }
                                 $item['action_type'] = 'none';
                             }
                         }
@@ -102,14 +115,22 @@ final class PublicStoreController extends StoreItemsController
                         if (! in_array($item['action_type'], ['listing', 'category', 'url', 'none'], true)) {
                             $item['action_type'] = 'none';
                         }
-                        if ($item['action_type'] !== 'url') { $item['action_url'] = null; }
-                        if (! in_array($item['action_type'], ['listing', 'category'], true)) { $item['action_target_id'] = null; }
+                        if ($item['action_type'] !== 'url') {
+                            $item['action_url'] = null;
+                        }
+                        if (! in_array($item['action_type'], ['listing', 'category'], true)) {
+                            $item['action_target_id'] = null;
+                        }
+
                         return $item;
                     }
+
                     return null;
                 })->filter()->values()->all();
+
                 return $section;
             });
+
         return ['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'sections' => $sections];
     }
 
@@ -135,11 +156,16 @@ final class PublicStoreController extends StoreItemsController
             $rows = $categories->filter(function ($row) use ($categories) {
                 $seen = [];
                 while ($row !== null) {
-                    if (isset($seen[$row->id]) || count($seen) >= 32) return false;
+                    if (isset($seen[$row->id]) || count($seen) >= 32) {
+                        return false;
+                    }
                     $seen[$row->id] = true;
-                    if ($row->parent_id === null) return true;
+                    if ($row->parent_id === null) {
+                        return true;
+                    }
                     $row = $categories->get($row->parent_id);
                 }
+
                 return false;
             })->map(fn ($row) => ['id' => (int) $row->id, 'parent_id' => $row->parent_id === null ? null : (int) $row->parent_id,
                 'names' => (object) $row->name_translations, 'image' => app(PublicStoreProduct::class)->mediaPath($row->image_path, $store)])->values();
@@ -158,6 +184,15 @@ final class PublicStoreController extends StoreItemsController
         });
     }
 
+    public function catalogProduct(Request $request, string $slug, string $listing, PublicStoreRead $read, StoreCatalogQuery $query)
+    {
+        return $read->run($request, $slug, function ($store) use ($request, $listing, $query) {
+            abort_if(array_diff(array_keys($request->all()), ['store_id', 'store_uuid', 'tenant_id', 'organization_id', 'organization_uuid']), 422);
+
+            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'item' => $this->linkProduct($store, (int) $listing, $query)]);
+        });
+    }
+
     public function related(Request $request, string $slug, string $listing, PublicStoreRead $read, StoreCatalogQuery $query)
     {
         return $read->run($request, $slug, function (Store $store) use ($request, $listing, $query) {
@@ -168,7 +203,7 @@ final class PublicStoreController extends StoreItemsController
             // Like the original first-category lookup: direct active storefront
             // membership, never warehouse/legacy subcategory IDs or descendants.
             $category = OnlineStoreCategory::query()->where('is_active', true)
-                ->whereIn('id', \Illuminate\Support\Facades\DB::table('online_store_category_listing')
+                ->whereIn('id', DB::table('online_store_category_listing')
                     ->where('online_store_listing_id', (int) $listing)->select('online_store_category_id'))
                 ->orderBy('sort_order')->orderBy('id')->value('id');
             $rows = collect();
@@ -186,6 +221,7 @@ final class PublicStoreController extends StoreItemsController
                     $batch->clear();
                 }
             }
+
             return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store),
                 'source_listing_id' => (int) $listing, 'source_product_id' => $source['productId'],
                 'category_id' => $category === null ? null : (int) $category, 'rows' => $rows]);

@@ -38,7 +38,10 @@ use App\Observers\MetaCatalogHierarchyObserver;
 use App\Observers\ProductImageMetaCatalogObserver;
 use App\Observers\ProductMetaCatalogObserver;
 use App\Observers\SizeColorMetaCatalogObserver;
+use App\Services\OnlineStore\StorefrontReadBatch;
+use App\Services\OnlineStore\StorefrontSalePolicy;
 use App\Services\PartyAccountingTimelineService;
+use App\Services\Storefront\CustomerAccountContext;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -51,8 +54,9 @@ class AppServiceProvider extends ServiceProvider
         // A request/job-scoped queue prevents recursion and never leaks timeline
         // reprojection state across concurrent requests or Octane workers.
         $this->app->scoped(PartyAccountingTimelineService::class);
-        $this->app->scoped(\App\Services\OnlineStore\StorefrontReadBatch::class);
-        $this->app->scoped(\App\Services\Storefront\CustomerAccountContext::class);
+        $this->app->scoped(StorefrontReadBatch::class);
+        $this->app->scoped(CustomerAccountContext::class);
+        $this->app->scoped(StorefrontSalePolicy::class);
     }
 
     /**

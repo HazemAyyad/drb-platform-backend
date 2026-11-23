@@ -4,9 +4,9 @@ namespace App\Services\Storefront;
 
 use App\Models\City;
 use App\Models\Customer;
-use App\Models\Seller;
 use App\Models\PartnerAddress;
 use App\Models\Platform\Store;
+use App\Models\Seller;
 use App\Models\User;
 use App\Services\OnlineStore\OnlineStoreAuditService;
 use App\Services\OnlineStore\StoreIdentityService;
@@ -32,11 +32,14 @@ final class CustomerProfile
     public function snapshot(User $actor): array
     {
         $fields = $this->fields($actor);
-        $city = is_numeric($actor->city) ? City::find((int) $actor->city) : null;
+        $default = $this->owned($actor)->where('is_default', true)->first();
+        $legacy = app(CustomerAccountContext::class)->roleFor($actor) === 'customer' && ! app(CustomerAccountContext::class)->approvedWholesale();
+        $cityId = $default?->city_id ?? ($legacy && is_numeric($actor->city) ? (int) $actor->city : null);
+        $city = $cityId ? City::find($cityId) : null;
 
         return ['user' => app(CustomerSessions::class)->user($actor),
             'profile' => ['id' => (int) $actor->id, ...$fields, 'revision' => $this->digest($fields),
-                'address' => $actor->address, 'city_name' => $city?->name_ar ?: $city?->name_en,
+                'address' => $default?->street_address ?? ($legacy ? $actor->address : null), 'city_name' => $city?->name_ar ?: $city?->name_en,
                 'city_id' => $city ? (int) $city->id : null],
             'addresses' => $this->addresses($actor),
             'cities' => City::where('is_active', true)->orderBy('sort_order')->orderBy('id')->limit(200)->get()

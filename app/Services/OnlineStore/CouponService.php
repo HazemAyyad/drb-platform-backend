@@ -67,11 +67,12 @@ final class CouponService
         if (! $coupon || ! $coupon->is_active || ($coupon->starts_at && $coupon->starts_at->gt($at)) || ($coupon->ends_at && $coupon->ends_at->lt($at))) {
             throw ValidationException::withMessages(['coupon_code' => ['The coupon is inactive or outside its valid window.']]);
         }
-        if ((float) $coupon->minimum_order > $subtotal || ! in_array($coupon->applies_to, [$priceContext, 'both'], true)
+        $eligibleItems = array_values(array_filter($items, fn ($item) => in_array($coupon->applies_to, [$item['price_context'] ?? $priceContext, 'both'], true)));
+        if ((float) $coupon->minimum_order > $subtotal || $eligibleItems === []
             || ! in_array($coupon->eligible_account_type, [$link->role, 'both'], true)) {
             throw ValidationException::withMessages(['coupon_code' => ['The coupon is not eligible for this order.']]);
         }
-        if ($coupon->scope === 'targeted' && ! collect($items)->contains(fn ($item) => $coupon->targets->contains(fn ($target) => ($target->target_type === 'listing' && (int) $target->target_id === (int) $item['listing_id'])
+        if ($coupon->scope === 'targeted' && ! collect($eligibleItems)->contains(fn ($item) => $coupon->targets->contains(fn ($target) => ($target->target_type === 'listing' && (int) $target->target_id === (int) $item['listing_id'])
             || ($target->target_type === 'category' && in_array((int) $target->target_id, $item['category_ids'] ?? [], true))))) {
             throw ValidationException::withMessages(['coupon_code' => ['The coupon does not target an item in this order.']]);
         }
@@ -92,6 +93,7 @@ final class CouponService
 
     public function eligibleSubtotal(OnlineStoreCoupon $coupon, array $items): float
     {
+        $items = array_values(array_filter($items, fn ($item) => ! isset($item['price_context']) || in_array($coupon->applies_to, [$item['price_context'], 'both'], true)));
         if ($coupon->scope === 'global') {
             return round((float) collect($items)->sum('line_total'), 2);
         }
@@ -100,7 +102,7 @@ final class CouponService
             || ($target->target_type === 'category' && in_array((int) $target->target_id, $item['category_ids'] ?? [], true))))->sum('line_total'), 2);
     }
 
-    public function reserve(OnlineStoreCoupon $coupon, SalesOrder $order, User $user, OnlineStoreAccountLink $link, float $amount): OnlineStoreCouponRedemption
+    public function reserve(OnlineStoreCoupon $coupon, SalesOrder $order, User $user, OnlineStoreAccountLink $link, float $amount, array $items = []): OnlineStoreCouponRedemption
     {
         $existing = OnlineStoreCouponRedemption::query()->where('sales_order_id', $order->getKey())->lockForUpdate()->first();
         if ($existing) {
@@ -114,6 +116,13 @@ final class CouponService
 
         $lockedCoupon = OnlineStoreCoupon::query()->whereKey($coupon->getKey())->lockForUpdate()->firstOrFail();
         $this->assertUsageCapacity($lockedCoupon, $user);
+        $snapshot = [];
+        foreach ($items as $item) {
+            if (! in_array($item['price_context'] ?? null, ['retail', 'wholesale'], true)) {
+                throw new \LogicException('Missing accepted line price context.');
+            }
+            $snapshot[(int) $item['product_id'].':'.(int) ($item['size_id'] ?? 0).':'.(int) ($item['size_color_id'] ?? 0)] = $item['price_context'];
+        }
 
         return OnlineStoreCouponRedemption::query()->create([
             'sales_order_id' => $order->getKey(),
@@ -121,6 +130,7 @@ final class CouponService
             'customer_id' => $link->role === 'customer' ? $link->customer_id : null,
             'seller_id' => $link->role === 'seller' ? $link->seller_id : null,
             'discount_amount' => $amount, 'status' => 'reserved',
+            'pricing_snapshot' => $snapshot ?: null,
         ]);
     }
 
@@ -140,14 +150,17 @@ final class CouponService
         if (! $link) {
             throw ValidationException::withMessages(['coupon_code' => ['The coupon account is no longer eligible.']]);
         }
-        $items = $order->items()->get()->map(function ($item) {
+        $items = $order->items()->get()->map(function ($item) use ($redemption, $role) {
             $listingId = DB::table('online_store_listings')->where('product_id', $item->product_id)->value('id');
             $categoryIds = $listingId ? DB::table('online_store_category_listing as membership')
                 ->join('online_store_categories as category', 'category.id', '=', 'membership.online_store_category_id')
                 ->where('membership.online_store_listing_id', $listingId)->where('category.is_active', true)
                 ->pluck('membership.online_store_category_id')->map(fn ($id) => (int) $id)->all() : [];
 
-            return ['listing_id' => (int) $listingId, 'category_ids' => $categoryIds, 'line_total' => (float) $item->line_total];
+            $key = (int) $item->product_id.':'.(int) ($item->size_id ?? 0).':'.(int) ($item->size_color_id ?? 0);
+
+            return ['listing_id' => (int) $listingId, 'category_ids' => $categoryIds, 'line_total' => (float) $item->line_total,
+                'price_context' => $redemption->pricing_snapshot[$key] ?? ($role === 'seller' ? 'wholesale' : 'retail')];
         })->all();
         $context = $role === 'seller' ? 'wholesale' : 'retail';
         $this->findEligible($redemption->coupon->code, $redemption->user, $link, $items, (float) $order->subtotal, $context, now(), true, $redemption->getKey());

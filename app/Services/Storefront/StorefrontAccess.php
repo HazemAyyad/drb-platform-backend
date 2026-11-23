@@ -5,6 +5,7 @@ namespace App\Services\Storefront;
 use App\Models\Platform\Store;
 use App\Services\OnlineStore\OnlineStoreSettingsService;
 use App\Services\OnlineStore\StorefrontReadBatch;
+use App\Services\OnlineStore\StorefrontSalePolicy;
 use App\Tenancy\Operations\StoreOperationLock;
 use App\Tenancy\StoreResolver;
 use App\Tenancy\TenantAccessDenied;
@@ -22,6 +23,7 @@ final class StorefrontAccess
     public function run(Request $request, string $slug, Closure $callback, bool $customer = false, bool $write = false)
     {
         app(CustomerAccountContext::class)->clear();
+        app(StorefrontSalePolicy::class)->clear();
         if ($write && ! $customer) {
             throw new \LogicException('Guest catalog writes are forbidden.');
         }
@@ -96,6 +98,7 @@ final class StorefrontAccess
             return $response;
         } finally {
             app(CustomerAccountContext::class)->clear();
+            app(StorefrontSalePolicy::class)->clear();
             app(StorefrontReadBatch::class)->clear();
             try {
                 if ($connection && $connection->transactionLevel()) {

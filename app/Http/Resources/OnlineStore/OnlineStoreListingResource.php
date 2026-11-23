@@ -2,9 +2,9 @@
 
 namespace App\Http\Resources\OnlineStore;
 
+use App\Services\OnlineStore\MediaPresentationService;
 use App\Services\OnlineStore\StoreAvailabilityService;
 use App\Services\OnlineStore\StorePriceResolver;
-use App\Services\OnlineStore\MediaPresentationService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -37,6 +37,10 @@ class OnlineStoreListingResource extends JsonResource
             'sort_order' => $this->sort_order,
             'online_stock_limit' => $this->online_stock_limit,
             'minimum_sale_quantity' => max(1, (int) ($this->resource->minimum_sale_quantity ?? 1)),
+            'retail_enabled' => $this->resource->retail_enabled ?? true,
+            'wholesale_enabled' => $this->resource->wholesale_enabled ?? true,
+            'wholesale_min_quantity' => $this->resource->wholesale_min_quantity,
+            'wholesale_eligibility' => $this->resource->wholesale_eligibility ?? 'approved_accounts',
             'view_count' => (int) $this->view_count,
             'product' => $product ? [
                 'id' => (int) $product->getKey(),

@@ -23,7 +23,7 @@ class OnlineStoreSettings extends Model
         'guest_browsing_enabled', 'minimum_order', 'support_phone', 'whatsapp',
         'enabled_languages', 'cancellation_policy_translations', 'return_policy_translations',
         'warranty_policy_translations', 'terms_translations', 'out_of_stock_behavior',
-        'low_stock_threshold', 'updated_by', 'public_information',
+        'low_stock_threshold', 'updated_by', 'public_information', 'sales_mode',
     ];
 
     protected $casts = [

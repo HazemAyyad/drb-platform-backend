@@ -146,7 +146,7 @@ final class OnlineStoreCheckoutService
         ])->all();
         $recordDiscounts = function (SalesOrder $order) use ($priced, $actor, $link): void {
             if ($priced['coupon']) {
-                $this->coupons->reserve($priced['coupon'], $order, $actor, $link, $priced['coupon_discount']);
+                $this->coupons->reserve($priced['coupon'], $order, $actor, $link, $priced['coupon_discount'], $priced['items']);
             }
             collect($priced['items'])
                 ->filter(fn (array $item) => ! empty($item['promotion_id']) && (float) $item['promotion_discount'] > 0)

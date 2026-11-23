@@ -97,6 +97,7 @@ final class OnlineStoreSettingsService
         return [
             'id' => OnlineStoreSettings::SINGLETON_ID,
             'store_enabled' => false,
+            'sales_mode' => 'both',
             'maintenance_mode' => false,
             'checkout_enabled' => false,
             'cod_enabled' => false,
@@ -110,6 +111,9 @@ final class OnlineStoreSettingsService
 
     private function validate(array $data): void
     {
+        if (! in_array($data['sales_mode'] ?? 'both', ['retail', 'wholesale', 'both'], true)) {
+            throw ValidationException::withMessages(['sales_mode' => ['Choose retail, wholesale or both.']]);
+        }
         $languages = array_values(array_unique($data['enabled_languages'] ?? []));
         if ($languages === [] || array_diff($languages, self::LANGUAGES) !== []) {
             throw ValidationException::withMessages(['enabled_languages' => ['At least one supported Store language is required.']]);

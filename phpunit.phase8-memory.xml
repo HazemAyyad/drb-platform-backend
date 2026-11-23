@@ -25,6 +25,7 @@
             <file>tests/Feature/Phase8/GuestCartMergeTest.php</file>
             <file>tests/Feature/Phase8/DirectPurchaseTest.php</file>
             <file>tests/Feature/Phase8/WholesaleAccountsTest.php</file>
+            <file>tests/Feature/Phase8/QuantityPricingPolicyTest.php</file>
         </testsuite>
     </testsuites>
     <php>

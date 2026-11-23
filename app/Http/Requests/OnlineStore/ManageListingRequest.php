@@ -71,6 +71,10 @@ class ManageListingRequest extends FormRequest
             $rules['sort_order'] = ['sometimes', 'integer', 'min:0'];
             $rules['online_stock_limit'] = ['sometimes', 'nullable', 'integer', 'min:0'];
             $rules['minimum_sale_quantity'] = ['sometimes', 'integer', 'min:1', 'max:999'];
+            $rules['retail_enabled'] = ['sometimes', 'boolean'];
+            $rules['wholesale_enabled'] = ['sometimes', 'boolean'];
+            $rules['wholesale_min_quantity'] = ['sometimes', 'nullable', 'integer', 'min:1', 'max:999'];
+            $rules['wholesale_eligibility'] = ['sometimes', 'in:everyone,approved_accounts'];
         }
 
         return $rules;

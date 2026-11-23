@@ -210,6 +210,7 @@ final class CustomerOrders
             'delivery_fee' => $preview['delivery_fee'], 'total' => $preview['total'],
             'customer_name' => $preview['customer_name'], 'customer_phone' => $preview['customer_phone'], 'address' => $preview['address'],
             'items' => array_map(fn ($item) => ['listing_id' => $item['listing_id'], 'name' => $item['name'], 'quantity' => $item['quantity'],
+                'price_context' => $item['price_context'],
                 'unit_price' => $item['unit_price'], 'line_total' => $item['line_total']], $preview['items'])];
     }
 

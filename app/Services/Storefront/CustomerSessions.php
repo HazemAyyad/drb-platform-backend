@@ -84,7 +84,8 @@ final class CustomerSessions
         if (! in_array($role, $roles, true)) {
             throw new TenantAccessDenied('customer_account_role_unavailable', 401);
         }
-        app(CustomerAccountContext::class)->select((int) $user->id, $role);
+        app(CustomerAccountContext::class)->select((int) $user->id, $role, in_array('seller', $roles, true));
+
         return ['session_id' => $session->id, 'account_role' => $role, 'expires_at' => Carbon::parse($session->expires_at)->toIso8601String(), 'user' => $this->user($user)];
     }
 
@@ -97,8 +98,8 @@ final class CustomerSessions
     private function roles(User $user): array
     {
         $links = app(StoreIdentityService::class)->activeLinks($user);
-        return array_values(array_filter(['customer', 'seller'], fn ($role) =>
-            ($role === 'customer' || config('platform.storefront_wholesale_enabled')) && $links->where('role', $role)->count() === 1));
+
+        return array_values(array_filter(['customer', 'seller'], fn ($role) => ($role === 'customer' || config('platform.storefront_wholesale_enabled')) && $links->where('role', $role)->count() === 1));
     }
 
     public function user(User $user): array

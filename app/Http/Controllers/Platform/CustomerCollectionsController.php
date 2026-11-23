@@ -6,6 +6,7 @@ use App\Http\Controllers\API\Store\StoreBaseController;
 use App\Models\Platform\Store;
 use App\Services\OnlineStore\StorefrontCatalogService;
 use App\Services\OnlineStore\StorefrontReadBatch;
+use App\Services\Storefront\CustomerAccountContext;
 use App\Services\Storefront\CustomerSessions;
 use App\Services\Storefront\PublicStoreProduct;
 use App\Services\Storefront\PublicStoreRead;
@@ -73,7 +74,11 @@ final class CustomerCollectionsController extends StoreBaseController
         $listings = $catalog->eligible($catalog->eligibleQuery()->whereIn('id', array_unique($ids))->limit(200));
         app(StorefrontReadBatch::class)->prepare($listings);
 
-        return $listings->mapWithKeys(fn ($listing) => [(int) $listing->id => app(PublicStoreProduct::class)->row($this->storefrontListingPayload($listing, app(\App\Services\Storefront\CustomerAccountContext::class)->priceContext()), $store)])->all();
+        return $listings->mapWithKeys(function ($listing) use ($store) {
+            $raw = $this->storefrontListingPayload($listing, app(CustomerAccountContext::class)->priceContext());
+
+            return $raw['available'] ? [(int) $listing->id => app(PublicStoreProduct::class)->row($raw, $store)] : [];
+        })->all();
     }
 
     private function putFavorite(Request $request, Store $store, int $userId): void
@@ -128,6 +133,7 @@ final class CustomerCollectionsController extends StoreBaseController
             if (! hash_equals($previous->fingerprint, $fingerprint)) {
                 throw new TenantAccessDenied('cart_merge_request_changed', 409);
             }
+
             return;
         }
         // The access boundary wraps every write in one store-locked transaction.
@@ -175,10 +181,13 @@ final class CustomerCollectionsController extends StoreBaseController
         }
     }
 
-    private function selection(array $item, ?int $size, ?int $color): array
+    private function selection(array $item, ?int $size, ?int $color, ?int $productQuantity = null): array
     {
         if ($item['itemSizes'] === [] && $size === null && $color === null) {
-            return ['price' => (float) $item['normailPrice'], 'available' => (int) $item['stock'], 'label' => null];
+            return $this->quantityPrice($item, (float) $item['normailPrice'], [
+                'retail' => $item['quantity_pricing']['retail_unit_price'] ?? null,
+                'wholesale' => $item['quantity_pricing']['wholesale_unit_price'] ?? null,
+            ], $productQuantity) + ['available' => (int) $item['stock'], 'label' => null];
         }
         foreach ($item['itemSizes'] as $option) {
             if ((int) $option['id'] !== $size) {
@@ -186,7 +195,7 @@ final class CustomerCollectionsController extends StoreBaseController
             }
             foreach ($option['itemSizeColor'] as $variant) {
                 if ((int) $variant['id'] === $color && is_numeric($variant['normailPrice'])) {
-                    return ['price' => (float) $variant['normailPrice'], 'available' => (int) $variant['stock'],
+                    return $this->quantityPrice($item, (float) $variant['normailPrice'], $variant['quantity_prices'] ?? [], $productQuantity) + ['available' => (int) $variant['stock'],
                         'label' => trim($option['size'].' / '.$variant['colorAr'])];
                 }
             }
@@ -217,13 +226,13 @@ final class CustomerCollectionsController extends StoreBaseController
             $selected = null;
             if ($item) {
                 try {
-                    $selected = $this->selection($item, $line->size_id === null ? null : (int) $line->size_id, $line->size_color_id === null ? null : (int) $line->size_color_id);
+                    $selected = $this->selection($item, $line->size_id === null ? null : (int) $line->size_id, $line->size_color_id === null ? null : (int) $line->size_color_id, $productTotals[$item['productId']]);
                 } catch (ValidationException) { /* Keep removable intent, never an old price. */
                 }
             }
-            $valid = $selected && $item['purchasable'] && $selected['available'] >= $line->quantity && $totals[$id] <= $item['stock']
+            $valid = $selected && $selected['price'] !== null && $item['purchasable'] && $selected['available'] >= $line->quantity && $totals[$id] <= $item['stock']
                 && $productTotals[$item['productId']] >= $productMinimums[$item['productId']];
-            $total = $selected ? round($selected['price'] * $line->quantity, 2) : null;
+            $total = $selected && $selected['price'] !== null ? round($selected['price'] * $line->quantity, 2) : null;
             $allAvailable = $allAvailable && (bool) $valid;
             if ($valid) {
                 $subtotal += $total;
@@ -232,12 +241,26 @@ final class CustomerCollectionsController extends StoreBaseController
             return ['key' => $line->line_key, 'listing_id' => $id, 'size_id' => $line->size_id === null ? null : (int) $line->size_id,
                 'size_color_id' => $line->size_color_id === null ? null : (int) $line->size_color_id, 'quantity' => (int) $line->quantity,
                 'item' => $item, 'option_label' => $selected['label'] ?? null, 'available_quantity' => $selected['available'] ?? 0,
-                'available' => (bool) $valid, 'unit_price' => $selected['price'] ?? null, 'line_total' => $total];
+                'available' => (bool) $valid, 'unit_price' => $selected['price'] ?? null, 'line_total' => $total,
+                'price_context' => $selected['price_context'] ?? null];
         })->all();
 
         return ['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'user_id' => $userId,
             'cart' => $rows, 'favorites' => $favorites->map(fn ($favorite) => ['listing_id' => (int) $favorite->online_store_listing_id,
                 'item' => $products[(int) $favorite->online_store_listing_id] ?? null])->all(),
             'totals' => ['subtotal' => $allAvailable ? round($subtotal, 2) : null, 'all_lines_available' => $allAvailable, 'checkout_enabled' => false]];
+    }
+
+    private function quantityPrice(array $item, float $base, array $prices, ?int $quantity): array
+    {
+        $context = $item['price_context'] ?? 'retail';
+        $rule = $item['quantity_pricing'] ?? [];
+        if ($quantity === null || ($rule['wholesale_min_quantity'] ?? null) === null) {
+            return ['price' => $base, 'price_context' => $context];
+        }
+        $wholesale = ($rule['wholesale_enabled'] ?? false) && ($rule['eligible'] ?? false) && $quantity >= $rule['wholesale_min_quantity'];
+        $value = $wholesale ? ($prices['wholesale'] ?? null) : (($rule['retail_enabled'] ?? true) ? ($prices['retail'] ?? null) : null);
+
+        return ['price' => is_numeric($value) && $value >= 0 ? (float) $value : null, 'price_context' => $wholesale ? 'wholesale' : 'retail'];
     }
 }

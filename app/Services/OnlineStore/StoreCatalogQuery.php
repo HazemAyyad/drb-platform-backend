@@ -2,9 +2,13 @@
 
 namespace App\Services\OnlineStore;
 
+use App\Models\OnlineStore\OnlineStoreListing;
 use App\Models\OnlineStore\OnlineStorePromotion;
 use App\Services\SalesOrderStockService;
+use App\Services\Storefront\CustomerAccountContext;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Facades\DB;
 
 /** SQL projection over the existing authorities; no persisted parallel prices or stock. */
@@ -14,17 +18,21 @@ final class StoreCatalogQuery
 
     public function build(array $filters, string $priceContext = 'retail'): Builder
     {
-        if (! in_array($priceContext, ['retail', 'wholesale'], true)) throw new \LogicException('Invalid trusted price context.');
+        if (! in_array($priceContext, ['retail', 'wholesale'], true)) {
+            throw new \LogicException('Invalid trusted price context.');
+        }
         $query = $this->catalog->eligibleQuery(false)->join('products as catalog_product', 'catalog_product.id', '=', 'online_store_listings.product_id')
             ->whereNull('catalog_product.deleted_at');
         $this->requireReadyContent($query);
-        $priceColumn = $priceContext === 'wholesale' ? 'wholesalePrice' : 'normailPrice';
-        $base = "GREATEST(0, COALESCE(catalog_product.{$priceColumn}, 0))";
+        $policySql = app(StorefrontSalePolicy::class)->catalogSql($priceContext === 'wholesale' ? 'seller' : 'customer', app(CustomerAccountContext::class)->approvedWholesale());
+        $query->whereRaw('('.$policySql['visible'].')');
+        $contextSql = $policySql['context'];
+        $base = "GREATEST(0, COALESCE(CASE WHEN ({$contextSql})='wholesale' THEN catalog_product.wholesalePrice ELSE catalog_product.normailPrice END, 0))";
         $price = "COALESCE((SELECT GREATEST(0, ROUND({$base} - LEAST({$base}, GREATEST(0,
             ROUND(CASE WHEN promotion.discount_type = 'percentage' THEN {$base} * promotion.discount_value / 100
             ELSE promotion.discount_value END, 2))), 2))
             FROM online_store_promotions promotion
-            WHERE promotion.is_active = 1 AND promotion.applies_to IN ('{$priceContext}', 'both')
+            WHERE promotion.is_active = 1 AND promotion.applies_to IN (({$contextSql}), 'both')
             AND (promotion.starts_at IS NULL OR promotion.starts_at <= ?)
             AND (promotion.ends_at IS NULL OR promotion.ends_at >= ?)
             AND ((promotion.scope = 'global' AND NOT EXISTS (SELECT 1 FROM online_store_promotion_targets target WHERE target.promotion_id = promotion.id))
@@ -46,7 +54,7 @@ final class StoreCatalogQuery
         $physical = '(CASE WHEN catalog_variants.product_id IS NULL THEN catalog_product.stock ELSE COALESCE(catalog_variants.physical_stock, 0) END)';
         $available = "LEAST(GREATEST(0, {$physical} - COALESCE(catalog_reserved.reserved_qty, 0)), COALESCE(online_store_listings.online_stock_limit, 2147483647))";
         $now = now();
-        $hasPromotions = OnlineStorePromotion::query()->where('is_active', true)->whereIn('applies_to', [$priceContext, 'both'])
+        $hasPromotions = OnlineStorePromotion::query()->where('is_active', true)->whereIn('applies_to', ['retail', 'wholesale', 'both'])
             ->where(fn ($active) => $active->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
             ->where(fn ($active) => $active->whereNull('ends_at')->orWhere('ends_at', '>=', $now))->exists();
         if (! $hasPromotions) {
@@ -74,7 +82,7 @@ final class StoreCatalogQuery
             }
         }
         if (filter_var($filters['availableOnly'] ?? false, FILTER_VALIDATE_BOOL)) {
-            $query->whereRaw("({$available}) >= COALESCE(online_store_listings.minimum_sale_quantity, 1)");
+            $query->whereRaw("({$available}) >= ({$policySql['minimum']})");
         }
         if (filter_var($filters['onSale'] ?? false, FILTER_VALIDATE_BOOL)) {
             $query->whereRaw("({$price}) < ({$base})", $hasPromotions ? [$now, $now] : []);
@@ -95,18 +103,18 @@ final class StoreCatalogQuery
         return (int) $this->projection($query, $filters)->reorder()->toBase()->getCountForPagination();
     }
 
-    public function page(Builder $query, array $filters, int $page, int $perPage): \Illuminate\Database\Eloquent\Collection
+    public function page(Builder $query, array $filters, int $page, int $perPage): Collection
     {
         // Sort/filter narrow identities first. Large translations and correlated
         // review summaries only need loading for the selected page.
         $ids = $this->projection($query, $filters, true)->forPage($page, $perPage)
             ->get()->pluck('id')->all();
         if ($ids === []) {
-            return new \Illuminate\Database\Eloquent\Collection;
+            return new Collection;
         }
         $position = array_flip($ids);
 
-        return \App\Models\OnlineStore\OnlineStoreListing::query()->withPublishedReviewSummary()
+        return OnlineStoreListing::query()->withPublishedReviewSummary()
             ->whereKey($ids)->get()->sortBy(fn ($listing) => $position[$listing->id])->values();
     }
 
@@ -128,7 +136,7 @@ final class StoreCatalogQuery
         $priceBindings = array_slice($query->getQuery()->getRawBindings()['select'], -2);
         $projection = (clone $query)->select('online_store_listings.id');
         foreach ($columns as $column) {
-            if (! $column instanceof \Illuminate\Database\Query\Expression) {
+            if (! $column instanceof Expression) {
                 continue;
             }
             $sql = $column->getValue($grammar);

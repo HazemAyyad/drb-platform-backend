@@ -10,9 +10,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class OnlineStoreCouponRedemption extends Model
 {
-    protected $fillable = ['coupon_id', 'sales_order_id', 'user_id', 'customer_id', 'seller_id', 'discount_amount', 'status', 'applied_at', 'released_at'];
+    protected $fillable = ['coupon_id', 'sales_order_id', 'user_id', 'customer_id', 'seller_id', 'discount_amount', 'status', 'applied_at', 'released_at', 'pricing_snapshot'];
 
-    protected $casts = ['discount_amount' => 'decimal:2', 'applied_at' => 'datetime', 'released_at' => 'datetime'];
+    protected $casts = ['discount_amount' => 'decimal:2', 'applied_at' => 'datetime', 'released_at' => 'datetime', 'pricing_snapshot' => 'array'];
 
     protected static function booted(): void
     {

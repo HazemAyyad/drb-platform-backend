@@ -29,12 +29,12 @@ final class PlatformApiBoundary
         $requestId = (string) Str::uuid();
         Auth::forgetGuards();
         try {
-            $publicBranding = $request->isMethod('get') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/(?:branding|bootstrap|home|catalog|categories|information|(?:products|legacy-products)/[1-9][0-9]{0,15}|products/[1-9][0-9]{0,15}/(?:related|reviews)|media/[a-zA-Z0-9._/-]+)$~D', $request->path());
+            $publicBranding = $request->isMethod('get') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/(?:branding|bootstrap|home|catalog|categories|information|(?:products|catalog-products|legacy-products)/[1-9][0-9]{0,15}|products/[1-9][0-9]{0,15}/(?:related|reviews)|media/[a-zA-Z0-9._/-]+)$~D', $request->path());
             $public = $request->isMethod('post') && ($request->is('api/platform/auth/login')
                 || preg_match('~^api/platform/invitations/[a-f0-9-]{36}/accept$~D', $request->path()));
-            $customer = ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/notifications$~D',$request->path()))
-                || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:notifications/[1-9][0-9]{0,15}/read|account/deactivate)$~D',$request->path()))
-                || ($request->isMethod('put') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/account/password$~D',$request->path()))
+            $customer = ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/notifications$~D', $request->path()))
+                || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:notifications/[1-9][0-9]{0,15}/read|account/deactivate)$~D', $request->path()))
+                || ($request->isMethod('put') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/account/password$~D', $request->path()))
                 || (in_array($request->method(), ['GET', 'POST', 'PUT'], true) && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/products/[1-9][0-9]{0,15}/reviews(?:/[1-9][0-9]{0,15})?$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:login|register|logout)$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/recovery/(?:request|verify|reset)$~D', $request->path()))
@@ -47,7 +47,7 @@ final class PlatformApiBoundary
                 || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:me|collections|orders(?:/[1-9][0-9]{0,18})?|checkout/options)$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/checkout/(?:quote|confirm)$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/cart/merge$~D', $request->path()))
-                || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:catalog|home|products/[1-9][0-9]{0,15}(?:/related)?)$~D',$request->path()))
+                || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:catalog|home|products/[1-9][0-9]{0,15}(?:/related)?)$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/orders/[1-9][0-9]{0,18}/cancel$~D', $request->path()))
                 || ($request->isMethod('put') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:cart|favorites)$~D', $request->path()))
                 || ($request->isMethod('delete') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/cart$~D', $request->path()));

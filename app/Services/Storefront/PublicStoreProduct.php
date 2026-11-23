@@ -10,6 +10,7 @@ final class PublicStoreProduct
     public function mediaPath(?string $path, Store $store): string
     {
         $prefix = 'tenants/'.$store->id.'/public/';
+
         return is_string($path) && str_starts_with($path, $prefix) && ! str_contains($path, '..')
             && preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif)$~D', $path)
                 ? 'api/platform/public/stores/'.$store->slug.'/media/'.substr($path, strlen($prefix)) : '';
@@ -18,7 +19,7 @@ final class PublicStoreProduct
     public function row(array $row, Store $store): array
     {
         $public = array_intersect_key($row, array_flip(['id', 'productId', 'listingId', 'listingStatus', 'readinessState',
-            'minimum_sale_quantity', 'price_context', 'nameAr', 'nameEng', 'nameAbree', 'isShow', 'descriptionAr', 'descriptionEng', 'descriptionAbree',
+            'minimum_sale_quantity', 'minimum_purchase_quantity', 'quantity_pricing', 'price_context', 'account_role', 'nameAr', 'nameEng', 'nameAbree', 'isShow', 'descriptionAr', 'descriptionEng', 'descriptionAbree',
             'normailPrice', 'oldPrice', 'stock', 'available', 'purchasable', 'model', 'isNewItem', 'isMoreSales',
             'rate', 'reviewCount', 'manufactureYear', 'discount']));
         $media = [];
@@ -38,7 +39,7 @@ final class PublicStoreProduct
         foreach ($sizes as &$size) {
             $size = array_intersect_key($size, array_flip(['id', 'itemId', 'size', 'discount', 'description', 'itemSizeColor']));
             $size['itemSizeColor'] = collect($size['itemSizeColor'])->map(fn ($variant) => array_intersect_key($variant,
-                array_flip(['id', 'sizeId', 'colorAr', 'colorEn', 'colorAbbr', 'normailPrice', 'discount', 'stock'])))->all();
+                array_flip(['id', 'sizeId', 'colorAr', 'colorEn', 'colorAbbr', 'normailPrice', 'discount', 'stock', 'quantity_prices'])))->all();
         }
         unset($size);
 
@@ -64,6 +65,7 @@ final class PublicStoreProduct
                 'label_translations' => $text($spec['label_translations'] ?? null, 120),
                 'value_translations' => $text($spec['value_translations'] ?? null, 300),
             ])->values()->all();
+
         return (object) $result;
     }
 }

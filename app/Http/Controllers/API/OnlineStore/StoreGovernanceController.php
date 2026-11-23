@@ -34,6 +34,7 @@ class StoreGovernanceController extends Controller
             'maintenance_mode' => 'sometimes|boolean',
             'checkout_enabled' => 'sometimes|boolean',
             'cod_enabled' => 'sometimes|boolean',
+            'sales_mode' => 'sometimes|in:retail,wholesale,both',
             'guest_browsing_enabled' => 'sometimes|boolean',
             'minimum_order' => 'sometimes|numeric|min:0',
             'support_phone' => 'nullable|string|max:100',
