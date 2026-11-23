@@ -122,6 +122,16 @@ final class OnlineStoreReviewService
         return $review->fresh($this->relations());
     }
 
+    /** Pure evidence lookup for the platform's database-enforced read-only GETs. */
+    public function hasCurrentPurchaseEvidence(OnlineStoreReview $review): bool
+    {
+        $link = OnlineStoreAccountLink::query()->where('user_id', $review->user_id)
+            ->where('customer_id', $review->customer_id)->where('role', 'customer')
+            ->where('status', 'active')->whereNotNull('verified_at')->first();
+
+        return $link !== null && $this->eligiblePurchase($link, (int) $review->product_id) !== null;
+    }
+
     /** @param iterable<OnlineStoreReview> $reviews @return Collection<int, OnlineStoreReview> */
     public function refreshVerifiedPurchases(iterable $reviews): Collection
     {

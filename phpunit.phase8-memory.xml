@@ -18,6 +18,7 @@
             <file>tests/Feature/Phase8/StoreProductLinkTest.php</file>
             <file>tests/Feature/Phase8/StoreProductPresentationTest.php</file>
             <file>tests/Feature/Phase8/StoreRelatedProductsTest.php</file>
+            <file>tests/Feature/Phase8/ProductReviewsTest.php</file>
         </testsuite>
     </testsuites>
     <php>

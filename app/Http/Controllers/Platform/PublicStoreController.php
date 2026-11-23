@@ -22,7 +22,7 @@ final class PublicStoreController extends StoreItemsController
                 'branding' => app(Branding::class)->payload($store),
                 'settings' => ['languages' => $settings->enabled_languages, 'support_phone' => $settings->support_phone],
                 // Catalog availability is distinct from transactional readiness.
-                'capabilities' => ['catalog' => true, 'home' => (bool) config('platform.storefront_home_enabled'), 'related_products' => (bool) config('platform.storefront_related_enabled'), 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
+                'capabilities' => ['catalog' => true, 'home' => (bool) config('platform.storefront_home_enabled'), 'product_reviews' => (bool) config('platform.storefront_reviews_enabled'), 'related_products' => (bool) config('platform.storefront_related_enabled'), 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
                     'cart' => $collections = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_collections_enabled'),
                     'favorites' => $collections, 'orders' => $orders = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_orders_enabled'),
                     'checkout' => $checkout = $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',

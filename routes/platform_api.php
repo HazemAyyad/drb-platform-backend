@@ -63,3 +63,7 @@ Route::post('invitations/{invitation}/accept', [Identity::class, 'accept'])->whe
 Route::post('support-access', [Identity::class, 'support']);
 Route::patch('support-access/{support}', [Identity::class, 'elevateSupport'])->whereUuid('support');
 Route::delete('support-access/{support}', [Identity::class, 'endSupport'])->whereUuid('support');
+
+Route::get('public/stores/{slug}/products/{listing}/reviews', [\App\Http\Controllers\Platform\ProductReviewsController::class, 'published'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'listing' => '[1-9][0-9]{0,15}']);
+Route::match(['get', 'post'], 'customer/stores/{slug}/products/{listing}/reviews', [\App\Http\Controllers\Platform\ProductReviewsController::class, 'customer'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'listing' => '[1-9][0-9]{0,15}']);
+Route::put('customer/stores/{slug}/products/{listing}/reviews/{review}', [\App\Http\Controllers\Platform\ProductReviewsController::class, 'customer'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'listing' => '[1-9][0-9]{0,15}', 'review' => '[1-9][0-9]{0,15}']);

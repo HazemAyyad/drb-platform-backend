@@ -8,6 +8,7 @@ return [
     'store_app_requests_enabled' => env('PLATFORM_STORE_APP_REQUESTS_ENABLED', false),
     'storefront_read_enabled' => env('PLATFORM_STOREFRONT_READ_ENABLED', false),
     'storefront_home_enabled' => env('PLATFORM_STOREFRONT_HOME_ENABLED', false),
+    'storefront_reviews_enabled' => env('PLATFORM_STOREFRONT_REVIEWS_ENABLED', false),
     'storefront_related_enabled' => env('PLATFORM_STOREFRONT_RELATED_ENABLED', false),
     'storefront_auth_enabled' => env('PLATFORM_STOREFRONT_AUTH_ENABLED', false),
     'storefront_collections_enabled' => env('PLATFORM_STOREFRONT_COLLECTIONS_ENABLED', false),
