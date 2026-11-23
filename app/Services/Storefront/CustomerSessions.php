@@ -105,6 +105,7 @@ final class CustomerSessions
     public function user(User $user): array
     {
         return ['id' => (int) $user->id, 'name' => (string) $user->name, 'email' => (string) $user->email, 'phone' => $user->phone,
+            'avatar' => app(CustomerImages::class)->avatar($user),
             'account_roles' => $this->roles($user)];
     }
 

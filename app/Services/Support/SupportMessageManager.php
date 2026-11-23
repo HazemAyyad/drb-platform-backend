@@ -25,11 +25,13 @@ final class SupportMessageManager
         array $attachments = [],
         ?string $clientMessageId = null,
         bool $platformCustomerText = false,
+        bool $platformCustomerImage = false,
     ): SupportMessage {
-        if ($platformCustomerText && ($attachments !== [] || $senderType !== SupportMessage::SENDER_STORE_CUSTOMER)) {
-            throw new \LogicException('The platform customer boundary accepts text only.');
+        $platformCustomer = $platformCustomerText || $platformCustomerImage;
+        if (($platformCustomerText && $platformCustomerImage) || $platformCustomer && ($attachments !== [] || $senderType !== SupportMessage::SENDER_STORE_CUSTOMER)) {
+            throw new \LogicException('Unsupported platform customer message mode.');
         }
-        $relations = $platformCustomerText ? [] : ['attachments', 'senderUser:id,name,profile_image_path', 'reactions.user:id,name'];
+        $relations = $platformCustomer ? [] : ['attachments', 'senderUser:id,name,profile_image_path', 'reactions.user:id,name'];
         if ($clientMessageId) {
             $existing = SupportMessage::query()
                 ->where('support_conversation_id', $conversation->getKey())
@@ -37,7 +39,9 @@ final class SupportMessageManager
                 ->first();
             if ($existing) {
                 if ((int) $existing->sender_user_id !== (int) $actor->getAuthIdentifier()
-                    || ($platformCustomerText && $existing->sender_type !== SupportMessage::SENDER_STORE_CUSTOMER)
+                    || ($platformCustomer && $existing->sender_type !== SupportMessage::SENDER_STORE_CUSTOMER)
+                    || ($platformCustomerText && $existing->message_type !== SupportMessage::TYPE_TEXT)
+                    || ($platformCustomerImage && $existing->message_type !== SupportMessage::TYPE_IMAGE)
                     || trim((string) $existing->body) !== trim((string) $body)) {
                     throw ValidationException::withMessages([
                         'client_message_id' => ['The message identity is already used for different content.'],
@@ -48,14 +52,14 @@ final class SupportMessageManager
             }
         }
 
-        $employeeId = ! $platformCustomerText && $actor instanceof User ? $actor->employee?->id : null;
+        $employeeId = ! $platformCustomer && $actor instanceof User ? $actor->employee?->id : null;
         $message = SupportMessage::query()->create([
             'support_conversation_id' => $conversation->getKey(),
             'client_message_id' => $clientMessageId,
             'sender_user_id' => $actor->getAuthIdentifier(),
             'sender_employee_id' => $employeeId,
             'sender_type' => $senderType,
-            'message_type' => $this->messageType($attachments),
+            'message_type' => $platformCustomerImage ? SupportMessage::TYPE_IMAGE : $this->messageType($attachments),
             'body' => filled($body) ? trim((string) $body) : null,
         ]);
 
@@ -65,7 +69,7 @@ final class SupportMessageManager
             }
         }
 
-        $this->touchConversation($conversation, $message, $senderType, preserveRequesterUnread: $platformCustomerText);
+        $this->touchConversation($conversation, $message, $senderType, preserveRequesterUnread: $platformCustomer);
 
         return $message->fresh($relations);
     }

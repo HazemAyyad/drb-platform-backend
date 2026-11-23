@@ -32,6 +32,7 @@ final class PublicStoreController extends StoreItemsController
                     'favorites' => $collections, 'orders' => $orders = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_orders_enabled'),
                     'checkout' => $checkout = $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
                     'support' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_support_enabled'),
+                    'private_images' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_images_enabled'),
                     'product_links' => $links = (bool) config('platform.storefront_links_enabled'),
                     'doctor_bike_legacy_links' => $links && config('platform.storefront_legacy_link_store_id') === $store->id,
                     'customer_profile' => $profile = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_profile_enabled'),

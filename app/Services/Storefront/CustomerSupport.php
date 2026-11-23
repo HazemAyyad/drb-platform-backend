@@ -12,7 +12,7 @@ use App\Services\Support\SupportMessageManager;
 use App\Tenancy\TenantAccessDenied;
 use Illuminate\Support\Facades\DB;
 
-/** Customer-only text transport. No broadcasts, notifications or file URLs. */
+/** Customer transport. No broadcasts, external notifications or public file URLs. */
 final class CustomerSupport
 {
     public function __construct(private readonly SupportMessageManager $messages) {}
@@ -50,11 +50,25 @@ final class CustomerSupport
             return $this->receipt($conversation, $message, $actor, true) + ['resumed' => (bool) $existing->resumed];
         }
 
+        [$conversation, $resumed] = $this->imageConversation($actor, $data['context_type'], $data['listing_id'] ?? null);
+        $message = $this->messages->create($conversation, $actor, SupportMessage::SENDER_STORE_CUSTOMER,
+            $data['message'], [], $data['client_message_id'], platformCustomerText: true);
+        DB::table('online_store_customer_support_requests')->insert(['store_uuid' => $store->id, 'user_id' => $actor->id,
+            'client_request_id' => $data['client_message_id'], 'fingerprint' => $fingerprint,
+            'support_conversation_id' => $conversation->id, 'support_message_id' => $message->id, 'resumed' => $resumed,
+            'created_at' => now(), 'updated_at' => now()]);
+
+        return $this->receipt($conversation->fresh(), $message, $actor, false) + ['resumed' => $resumed];
+    }
+
+    /** Shared original conversation authority for a first text or image. */
+    public function imageConversation(User $actor, string $contextType, ?int $listingId): array
+    {
         $listing = null;
         $snapshot = null;
         $conversation = null;
-        if ($data['context_type'] === SupportConversation::CONTEXT_PRODUCT) {
-            $listing = OnlineStoreListing::with('product')->findOrFail($data['listing_id']);
+        if ($contextType === SupportConversation::CONTEXT_PRODUCT) {
+            $listing = OnlineStoreListing::with('product')->findOrFail($listingId);
             abort_unless(app(StorefrontCatalogService::class)->isEligible($listing), 404);
             $snapshot = ['listing_id' => (int) $listing->id, 'name_ar' => mb_substr((string) ($listing->product->nameAr ?: $listing->product->nameEng), 0, 255)];
             $conversation = $this->owned($actor)->where('context_type', SupportConversation::CONTEXT_PRODUCT)
@@ -68,19 +82,13 @@ final class CustomerSupport
             }
             $conversation = SupportConversation::create([
                 'source' => SupportConversation::SOURCE_ONLINE_STORE, 'requester_user_id' => $actor->id,
-                'created_by_user_id' => $actor->id, 'employee_id' => null, 'context_type' => $data['context_type'],
+                'created_by_user_id' => $actor->id, 'employee_id' => null, 'context_type' => $contextType,
                 'online_store_listing_id' => $listing?->id, 'context_snapshot' => $snapshot,
                 'subject' => $snapshot['name_ar'] ?? 'محادثة دعم عامة', 'status' => 'open', 'priority' => 'normal',
             ]);
         }
-        $message = $this->messages->create($conversation, $actor, SupportMessage::SENDER_STORE_CUSTOMER,
-            $data['message'], [], $data['client_message_id'], platformCustomerText: true);
-        DB::table('online_store_customer_support_requests')->insert(['store_uuid' => $store->id, 'user_id' => $actor->id,
-            'client_request_id' => $data['client_message_id'], 'fingerprint' => $fingerprint,
-            'support_conversation_id' => $conversation->id, 'support_message_id' => $message->id, 'resumed' => $resumed,
-            'created_at' => now(), 'updated_at' => now()]);
 
-        return $this->receipt($conversation->fresh(), $message, $actor, false) + ['resumed' => $resumed];
+        return [$conversation, $resumed];
     }
 
     public function send(User $actor, int $id, array $data): array
@@ -117,6 +125,13 @@ final class CustomerSupport
         return ['conversation' => $this->conversation($conversation), 'message' => $this->message($message, $actor), 'replayed' => $replayed];
     }
 
+    public function imageReceipt(User $actor, int $conversationId, int $messageId, bool $replayed): array
+    {
+        $conversation = $this->owned($actor)->findOrFail($conversationId);
+
+        return $this->receipt($conversation, $conversation->messages()->findOrFail($messageId), $actor, $replayed);
+    }
+
     private function owned(User $actor)
     {
         return SupportConversation::where('source', SupportConversation::SOURCE_ONLINE_STORE)->where('requester_user_id', $actor->id);
@@ -144,6 +159,7 @@ final class CustomerSupport
     private function message(SupportMessage $row, User $actor): array
     {
         return ['id' => (int) $row->id, 'conversation_id' => (int) $row->support_conversation_id,
+            'images' => app(CustomerImages::class)->messageImages($actor, $row),
             'client_message_id' => $row->sender_type === SupportMessage::SENDER_STORE_CUSTOMER && (int) $row->sender_user_id === (int) $actor->id ? $row->client_message_id : null,
             'mine' => $row->sender_type === SupportMessage::SENDER_STORE_CUSTOMER && (int) $row->sender_user_id === (int) $actor->id,
             'message_type' => (string) $row->message_type, 'body' => $row->body, 'created_at' => $row->created_at->toIso8601String()];

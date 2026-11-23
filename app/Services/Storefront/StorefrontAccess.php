@@ -13,6 +13,7 @@ use App\Tenancy\TenantConnectionManager;
 use App\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -20,7 +21,7 @@ use Illuminate\Support\Facades\Log;
 /** Shared isolation boundary; customer writes are an explicit audited surface. */
 final class StorefrontAccess
 {
-    public function run(Request $request, string $slug, Closure $callback, bool $customer = false, bool $write = false)
+    public function run(Request $request, string $slug, Closure $callback, bool $customer = false, bool $write = false, bool $imageUpload = false)
     {
         app(CustomerAccountContext::class)->clear();
         app(StorefrontSalePolicy::class)->clear();
@@ -30,7 +31,13 @@ final class StorefrontAccess
         if (! config('platform.storefront_read_enabled') || ($customer && ! config('platform.storefront_auth_enabled'))) {
             throw new TenantAccessDenied('storefront_read_unavailable', 503);
         }
-        if ((! $customer && $request->bearerToken()) || $request->allFiles() !== []) {
+        $imageRoute = $imageUpload && $customer && $write && $request->isMethod('post') &&
+            preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:profile/avatar|support/(?:[1-9][0-9]{0,18}/)?images)$~D', $request->path());
+        $allowedImage = $imageRoute && ($request->allFiles() === [] || array_keys($request->allFiles()) === ['image'] && $request->file('image') instanceof UploadedFile);
+        if ($imageUpload && ! $allowedImage) {
+            throw new TenantAccessDenied('customer_image_shape_invalid', 422);
+        }
+        if ((! $customer && $request->bearerToken()) || $request->allFiles() !== [] && ! $allowedImage) {
             throw new TenantAccessDenied('guest_catalog_only', 401);
         }
         $store = Store::where('slug', $slug)->first();

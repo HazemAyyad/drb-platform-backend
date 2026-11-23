@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Platform\CustomerCatalogController;
 use App\Http\Controllers\Platform\CustomerCollectionsController;
+use App\Http\Controllers\Platform\CustomerImagesController;
 use App\Http\Controllers\Platform\CustomerOrdersController;
 use App\Http\Controllers\Platform\CustomerProfileController;
 use App\Http\Controllers\Platform\CustomerRecoveryController;
@@ -22,6 +23,10 @@ Route::get('me', [Identity::class, 'me']);
 Route::get('stores', [Identity::class, 'stores']);
 Route::post('customer/stores/{slug}/recovery/{action}', [CustomerRecoveryController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'action' => 'request|verify|reset']);
 Route::get('customer/stores/{slug}/profile', [CustomerProfileController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::post('customer/stores/{slug}/profile/avatar', [CustomerImagesController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::post('customer/stores/{slug}/support/images', [CustomerImagesController::class, 'start'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::post('customer/stores/{slug}/support/{conversation}/images', [CustomerImagesController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'conversation' => '[1-9][0-9]{0,18}']);
+Route::get('customer/stores/{slug}/images/{image}', [CustomerImagesController::class, 'show'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'image' => '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}']);
 Route::put('customer/stores/{slug}/profile', [CustomerProfileController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::post('customer/stores/{slug}/addresses', [CustomerProfileController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::put('customer/stores/{slug}/addresses/{address}', [CustomerProfileController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'address' => '[1-9][0-9]{0,18}']);

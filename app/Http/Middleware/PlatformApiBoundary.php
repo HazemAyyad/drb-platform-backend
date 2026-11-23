@@ -33,6 +33,8 @@ final class PlatformApiBoundary
             $public = $request->isMethod('post') && ($request->is('api/platform/auth/login')
                 || preg_match('~^api/platform/invitations/[a-f0-9-]{36}/accept$~D', $request->path()));
             $customer = ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/notifications$~D', $request->path()))
+                || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:profile/avatar|support/(?:[1-9][0-9]{0,18}/)?images)$~D', $request->path()))
+                || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/images/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:notifications/[1-9][0-9]{0,15}/read|account/deactivate)$~D', $request->path()))
                 || ($request->isMethod('put') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/account/password$~D', $request->path()))
                 || (in_array($request->method(), ['GET', 'POST', 'PUT'], true) && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/products/[1-9][0-9]{0,15}/reviews(?:/[1-9][0-9]{0,15})?$~D', $request->path()))
