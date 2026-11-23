@@ -27,12 +27,32 @@ final class PublicStoreProduct
             // No external URLs or legacy/unscoped file paths cross this boundary.
             $path = ltrim((string) ($image['path'] ?? ''), '/');
             $prefix = 'tenants/'.$store->id.'/public/';
+            $metadata = is_array($image['media_metadata'] ?? null) ? $image['media_metadata'] : [];
+            $video = ($metadata['media_type'] ?? null) === 'video' || str_starts_with((string) ($metadata['mime_type'] ?? ''), 'video/');
+            if ($video) {
+                $poster = $this->mediaPath($metadata['poster_path'] ?? null, $store);
+                if ($poster === '' || isset($metadata['mime_type']) && $metadata['mime_type'] !== 'video/mp4' || ! str_starts_with($path, $prefix) || str_contains($path, '..') || ! preg_match('~^[a-zA-Z0-9/_.-]+\.mp4$~D', $path)) {
+                    continue;
+                }
+                $enabled = (bool) config('platform.storefront_video_enabled');
+                $media[] = ['id' => (int) $image['id'], 'path' => $enabled ? 'api/platform/public/stores/'.$store->slug.'/media/'.substr($path, strlen($prefix)) : $poster,
+                    'source_type' => $image['source_type'], 'is_main' => (bool) ($image['is_main'] ?? false), 'is_visible' => true, 'sort_order' => count($media),
+                    'media_metadata' => $enabled ? ['media_type' => 'video', 'mime_type' => 'video/mp4', 'poster_path' => $poster] : ['media_type' => 'image']];
+
+                continue;
+            }
             if (str_starts_with($path, $prefix) && ! str_contains($path, '..')
                 && preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif)$~D', $path)) {
                 $media[] = ['id' => (int) $image['id'], 'path' => 'api/platform/public/stores/'.$store->slug.'/media/'.substr($path, strlen($prefix)), 'source_type' => $image['source_type'],
                     'is_main' => (bool) ($image['is_main'] ?? false), 'is_visible' => true,
                     'sort_order' => count($media), 'media_metadata' => ['media_type' => 'image']];
             }
+        }
+        if ($media !== [] && count(array_filter($media, fn ($image) => $image['is_main'])) !== 1) {
+            foreach ($media as $index => &$image) {
+                $image['is_main'] = $index === 0;
+            }
+            unset($image);
         }
         // This compatibility shape reuses the app's existing Item/card parsing.
         $sizes = $row['itemSizes'] ?? [];
@@ -44,7 +64,7 @@ final class PublicStoreProduct
         unset($size);
 
         return $public + ['storePresentation' => $this->presentation($row['storePresentation'] ?? null), 'storefrontMedia' => $media, 'normalImagesItems' => array_map(fn ($image) => [
-            'id' => $image['id'], 'imageUrl' => $image['path'], 'itemId' => $public['productId']], $media),
+            'id' => $image['id'], 'imageUrl' => $image['media_metadata']['poster_path'] ?? $image['path'], 'itemId' => $public['productId']], $media),
             'viewImagesItems' => [], '_3DImagesItems' => [], 'itemSizes' => $sizes, 'supCategory' => []];
     }
 

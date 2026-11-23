@@ -21,6 +21,7 @@ return [
     'storefront_shipping_enabled' => env('PLATFORM_STOREFRONT_SHIPPING_ENABLED', false),
     'storefront_support_enabled' => env('PLATFORM_STOREFRONT_SUPPORT_ENABLED', false),
     'storefront_images_enabled' => env('PLATFORM_STOREFRONT_IMAGES_ENABLED', false),
+    'storefront_video_enabled' => env('PLATFORM_STOREFRONT_VIDEO_ENABLED', false),
     'storefront_profile_enabled' => env('PLATFORM_STOREFRONT_PROFILE_ENABLED', false),
     'storefront_recovery_enabled' => env('PLATFORM_STOREFRONT_RECOVERY_ENABLED', false),
     'storefront_coupons_enabled' => env('PLATFORM_STOREFRONT_COUPONS_ENABLED', false),

@@ -33,6 +33,7 @@ final class PublicStoreController extends StoreItemsController
                     'checkout' => $checkout = $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
                     'support' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_support_enabled'),
                     'private_images' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_images_enabled'),
+                    'product_video' => (bool) config('platform.storefront_video_enabled'),
                     'product_links' => $links = (bool) config('platform.storefront_links_enabled'),
                     'doctor_bike_legacy_links' => $links && config('platform.storefront_legacy_link_store_id') === $store->id,
                     'customer_profile' => $profile = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_profile_enabled'),
@@ -296,11 +297,18 @@ final class PublicStoreController extends StoreItemsController
     public function media(Request $request, string $slug, string $path, PublicStoreRead $read)
     {
         return $read->run($request, $slug, function (Store $store) use ($path) {
-            abort_if(str_contains($path, '..') || ! preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif)$~D', $path), 404);
+            $video = str_ends_with($path, '.mp4');
+            abort_if(str_contains($path, '..') || ! preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif|mp4)$~D', $path), 404);
+            abort_if($video && ! config('platform.storefront_video_enabled'), 404);
             $configured = config('tenant_operations.files_root');
             abort_unless(is_string($configured) && $configured !== '', 404);
             $base = realpath($configured);
             abort_unless($base, 404);
+            $component = $configured;
+            while ($component !== dirname($component)) {
+                abort_if(is_link($component), 404);
+                $component = dirname($component);
+            }
             $root = $base;
             // Do not create directories or follow a redirected tenant namespace.
             foreach (['tenants', $store->id, 'public'] as $segment) {
@@ -310,11 +318,18 @@ final class PublicStoreController extends StoreItemsController
                 abort_unless($resolved && self::pathKey($resolved) === self::pathKey($candidate), 404);
                 $root = $resolved;
             }
+            $component = $root;
+            foreach (explode('/', $path) as $segment) {
+                abort_if($segment === '' || $segment === '.', 404);
+                $component .= '/'.$segment;
+                abort_if(is_link($component), 404);
+            }
             $file = $root ? realpath($root.'/'.$path) : false;
             abort_unless($root && $file && is_file($file)
                 && str_starts_with(self::pathKey($file), self::pathKey($root).'/'), 404);
             $mime = mime_content_type($file);
-            abort_unless(filesize($file) <= 5242880 && in_array($mime, ['image/png', 'image/jpeg', 'image/webp', 'image/gif'], true), 404);
+            abort_unless(filesize($file) > 0 && filesize($file) <= ($video ? 52428800 : 5242880)
+                && in_array($mime, $video ? ['video/mp4'] : ['image/png', 'image/jpeg', 'image/webp', 'image/gif'], true), 404);
 
             return response()->file($file, ['Content-Type' => $mime, 'X-Content-Type-Options' => 'nosniff']);
         });

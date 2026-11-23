@@ -28,6 +28,7 @@
             <file>tests/Feature/Phase8/QuantityPricingPolicyTest.php</file>
             <file>tests/Feature/Phase8/CustomerDeliveryTest.php</file>
             <file>tests/Feature/Phase8/CustomerImagesTest.php</file>
+            <file>tests/Feature/Phase8/StoreVideoTest.php</file>
         </testsuite>
     </testsuites>
     <php>
