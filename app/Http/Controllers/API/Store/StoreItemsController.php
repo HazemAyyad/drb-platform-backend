@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 
 class StoreItemsController extends StoreBaseController
 {
-    public function catalog(Request $request, \App\Services\OnlineStore\StoreCatalogQuery $catalogQuery)
+    public function catalog(Request $request, \App\Services\OnlineStore\StoreCatalogQuery $catalogQuery, string $priceContext = 'retail')
     {
         $filters = $request->validate([
             'q' => 'nullable|string|max:200', 'category_id' => 'nullable|integer|min:1',
@@ -18,7 +18,7 @@ class StoreItemsController extends StoreBaseController
             'availableOnly' => 'nullable|in:true,false,1,0', 'onSale' => 'nullable|in:true,false,1,0',
             'sort' => 'nullable|in:recommended,newest,price_asc,price_desc,name',
         ]);
-        $query = $catalogQuery->build($filters);
+        $query = $catalogQuery->build($filters, $priceContext);
         $total = $catalogQuery->count($query, $filters);
         $perPage = (int) ($filters['per_page'] ?? 24);
         $pageNumber = (int) ($filters['page'] ?? 1);
@@ -28,7 +28,7 @@ class StoreItemsController extends StoreBaseController
         try {
             return response()->json([
                 'rows' => $page->getCollection()->filter(fn ($listing) => $this->catalog->isEligible($listing))
-                    ->map(fn ($listing) => $this->storefrontListingPayload($listing))->values(),
+                    ->map(fn ($listing) => $this->storefrontListingPayload($listing, $priceContext))->values(),
                 'paginationInfo' => ['page' => $page->currentPage(), 'pageSize' => $page->perPage(),
                     'totalRowsCount' => $page->total(), 'totalPagesCount' => $page->lastPage(), 'hasMore' => $page->hasMorePages()],
             ]);

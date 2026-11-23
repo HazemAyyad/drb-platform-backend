@@ -4,6 +4,7 @@ namespace App\Services\Storefront;
 
 use App\Models\City;
 use App\Models\Customer;
+use App\Models\Seller;
 use App\Models\PartnerAddress;
 use App\Models\Platform\Store;
 use App\Models\User;
@@ -33,7 +34,7 @@ final class CustomerProfile
         $fields = $this->fields($actor);
         $city = is_numeric($actor->city) ? City::find((int) $actor->city) : null;
 
-        return ['user' => ['id' => (int) $actor->id, ...array_intersect_key($fields, array_flip(['name', 'email', 'phone']))],
+        return ['user' => app(CustomerSessions::class)->user($actor),
             'profile' => ['id' => (int) $actor->id, ...$fields, 'revision' => $this->digest($fields),
                 'address' => $actor->address, 'city_name' => $city?->name_ar ?: $city?->name_en,
                 'city_id' => $city ? (int) $city->id : null],
@@ -83,7 +84,7 @@ final class CustomerProfile
     {
         $requestId = $data['client_request_id'];
         $data = $this->addressInput($data);
-        $fingerprint = $this->digest($data);
+        $fingerprint = $this->digest([...$data, 'account_role' => app(CustomerAccountContext::class)->roleFor($actor)]);
         $ledger = DB::table('online_store_customer_address_requests')->where('store_uuid', $store->id)->where('user_id', $actor->id)
             ->where('client_request_id', $requestId)->lockForUpdate()->first();
         if ($ledger) {
@@ -102,8 +103,8 @@ final class CustomerProfile
         if ($data['is_default']) {
             $this->owned($actor)->update(['is_default' => false]);
         }
-        $customerId = app(StoreIdentityService::class)->activeLink($actor, 'customer')->customer_id;
-        $row = PartnerAddress::create(['addressable_type' => Customer::class, 'addressable_id' => $customerId,
+        $link = app(StoreIdentityService::class)->activeLink($actor, app(CustomerAccountContext::class)->roleFor($actor));
+        $row = PartnerAddress::create(['addressable_type' => $link->role === 'customer' ? Customer::class : Seller::class, 'addressable_id' => $link->party()->id,
             ...$data, 'created_by' => $actor->id, 'updated_by' => $actor->id]);
         if ($row->is_default) {
             $this->syncDefault($actor, $row);
@@ -193,9 +194,9 @@ final class CustomerProfile
 
     private function owned(User $actor)
     {
-        $link = app(StoreIdentityService::class)->activeLink($actor, 'customer');
+        $link = app(StoreIdentityService::class)->activeLink($actor, app(CustomerAccountContext::class)->roleFor($actor));
 
-        return PartnerAddress::where('addressable_type', Customer::class)->where('addressable_id', $link->customer_id);
+        return PartnerAddress::where('addressable_type', $link->role === 'customer' ? Customer::class : Seller::class)->where('addressable_id', $link->party()->id);
     }
 
     private function addressFields(PartnerAddress $row): array

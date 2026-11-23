@@ -52,6 +52,7 @@ class AppServiceProvider extends ServiceProvider
         // reprojection state across concurrent requests or Octane workers.
         $this->app->scoped(PartyAccountingTimelineService::class);
         $this->app->scoped(\App\Services\OnlineStore\StorefrontReadBatch::class);
+        $this->app->scoped(\App\Services\Storefront\CustomerAccountContext::class);
     }
 
     /**

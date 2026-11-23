@@ -154,8 +154,9 @@ class StoreBaseController extends Controller
         ];
     }
 
-    protected function storefrontListingPayload(OnlineStoreListing $listing): array
+    protected function storefrontListingPayload(OnlineStoreListing $listing, string $priceContext = 'retail'): array
     {
+        if (! in_array($priceContext, ['retail', 'wholesale'], true)) throw new \LogicException('Invalid trusted price context.');
         $listing->loadMissing(['product', 'mediaPresentations']);
         $product = $listing->product;
         $storefront = (new StorefrontListingResource($listing))->toArray(request());
@@ -174,7 +175,7 @@ class StoreBaseController extends Controller
         ])->values();
         $prices = $storefront['store_prices'];
         $availability = $storefront['availability'];
-        $retail = is_array($prices['retail'] ?? null) ? $prices['retail'] : null;
+        $retail = is_array($prices[$priceContext] ?? null) ? $prices[$priceContext] : null;
         $retailBase = (float) ($retail['base'] ?? 0);
         $retailFinal = (float) ($retail['final'] ?? $retailBase);
         $retailDiscount = (float) ($retail['discount'] ?? 0);
@@ -193,6 +194,7 @@ class StoreBaseController extends Controller
             'productId' => (int) $listing->product_id,
             'listingId' => (int) $listing->id,
             'minimum_sale_quantity' => max(1, (int) ($listing->minimum_sale_quantity ?? 1)),
+            'price_context' => $priceContext,
             'listingStatus' => (string) $listing->status,
             'readinessState' => (string) $storefront['readiness_state'],
             'nameAr' => (string) (($listing->name_translations['ar'] ?? null) ?: ($product->nameAr ?? $storefront['display']['name'] ?? '')),
@@ -208,7 +210,7 @@ class StoreBaseController extends Controller
             'wholesalePrice' => (float) (($prices['wholesale']['final'] ?? null) ?? 0),
             'stock' => (int) ($availability['available_qty'] ?? 0),
             'available' => (bool) ($availability['visible'] ?? false),
-            'purchasable' => (bool) ($availability['purchasable'] ?? false),
+            'purchasable' => (bool) ($availability['purchasable'] ?? false) && ($retailBase > 0 || collect($prices['variants'] ?? [])->contains(fn ($row) => ($row[$priceContext]['base'] ?? 0) > 0)),
             'model' => (string) ($product->model ?? ''),
             'isNewItem' => (bool) $listing->is_new,
             'isMoreSales' => (bool) ($product->isMoreSales ?? false),
@@ -224,7 +226,7 @@ class StoreBaseController extends Controller
             'normalImagesItems' => $legacyMedia(['normal_image', 'store_specific', 'variant']),
             '_3DImagesItems' => $legacyMedia('image3d'),
             'viewImagesItems' => $legacyMedia('view_image'),
-            'itemSizes' => $this->listingVariantPayload($listing, $prices, $availability),
+            'itemSizes' => $this->listingVariantPayload($listing, $prices, $availability, $priceContext),
             'storefrontMedia' => $media->values()->all(),
             'storePrices' => $prices,
             'availability' => $availability,
@@ -232,7 +234,7 @@ class StoreBaseController extends Controller
         ];
     }
 
-    private function listingVariantPayload(OnlineStoreListing $listing, array $prices, array $availability): array
+    private function listingVariantPayload(OnlineStoreListing $listing, array $prices, array $availability, string $priceContext = 'retail'): array
     {
         $priceByVariant = collect($prices['variants'] ?? [])->keyBy('id');
         $availabilityByVariant = collect($availability['variants'] ?? [])->keyBy('size_color_id');
@@ -249,7 +251,7 @@ class StoreBaseController extends Controller
 
         $listingAvailable = max(0, (int) ($availability['available_qty'] ?? 0));
 
-        return $rows->groupBy('size_id')->map(function ($variants, $sizeId) use ($listing, $priceByVariant, $availabilityByVariant, $listingAvailable) {
+        return $rows->groupBy('size_id')->map(function ($variants, $sizeId) use ($listing, $priceByVariant, $availabilityByVariant, $listingAvailable, $priceContext) {
             $first = $variants->first();
 
             return [
@@ -258,9 +260,9 @@ class StoreBaseController extends Controller
                 'size' => (string) ($first->size ?? ''),
                 'discount' => null,
                 'description' => (string) ($first->description ?? ''),
-                'itemSizeColor' => $variants->map(function ($variant) use ($priceByVariant, $availabilityByVariant, $listingAvailable) {
+                'itemSizeColor' => $variants->map(function ($variant) use ($priceByVariant, $availabilityByVariant, $listingAvailable, $priceContext) {
                     $priceRow = $priceByVariant->get((int) $variant->color_id);
-                    $price = is_array($priceRow) ? ($priceRow['retail'] ?? null) : null;
+                    $price = is_array($priceRow) ? ($priceRow[$priceContext] ?? null) : null;
                     $stock = $availabilityByVariant->get((int) $variant->color_id);
                     $base = is_array($price) ? (float) ($price['base'] ?? 0) : null;
                     $discount = is_array($price) ? (float) ($price['discount'] ?? 0) : 0.0;

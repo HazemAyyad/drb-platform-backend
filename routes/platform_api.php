@@ -38,6 +38,9 @@ Route::get('customer/stores/{slug}/{resource}', [CustomerCollectionsController::
 Route::put('customer/stores/{slug}/{resource}', [CustomerCollectionsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'resource' => 'cart|favorites']);
 Route::delete('customer/stores/{slug}/{resource}', [CustomerCollectionsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'resource' => 'cart']);
 Route::post('customer/stores/{slug}/{resource}', [CustomerCollectionsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'resource' => 'cart/merge']);
+Route::get('customer/stores/{slug}/catalog', [\App\Http\Controllers\Platform\CustomerCatalogController::class, 'catalogRead'])->where('slug','[a-z0-9][a-z0-9-]{0,79}');
+Route::get('customer/stores/{slug}/home', [\App\Http\Controllers\Platform\CustomerCatalogController::class, 'homeRead'])->where('slug','[a-z0-9][a-z0-9-]{0,79}');
+Route::get('customer/stores/{slug}/products/{resource}', [\App\Http\Controllers\Platform\CustomerCatalogController::class, 'productRead'])->where(['slug'=>'[a-z0-9][a-z0-9-]{0,79}','resource'=>'[1-9][0-9]{0,15}(?:/related)?']);
 Route::post('customer/stores/{slug}/{action}', [CustomerSessionController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'action' => 'login|register|logout']);
 Route::get('customer/stores/{slug}/{action}', [CustomerSessionController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'action' => 'me']);
 Route::get('public/stores/{slug}/bootstrap', [PublicStoreController::class, 'bootstrap'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');

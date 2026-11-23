@@ -12,17 +12,19 @@ final class StoreCatalogQuery
 {
     public function __construct(private readonly StorefrontCatalogService $catalog, private readonly SalesOrderStockService $stock) {}
 
-    public function build(array $filters): Builder
+    public function build(array $filters, string $priceContext = 'retail'): Builder
     {
+        if (! in_array($priceContext, ['retail', 'wholesale'], true)) throw new \LogicException('Invalid trusted price context.');
         $query = $this->catalog->eligibleQuery(false)->join('products as catalog_product', 'catalog_product.id', '=', 'online_store_listings.product_id')
             ->whereNull('catalog_product.deleted_at');
         $this->requireReadyContent($query);
-        $base = 'GREATEST(0, COALESCE(catalog_product.normailPrice, 0))';
+        $priceColumn = $priceContext === 'wholesale' ? 'wholesalePrice' : 'normailPrice';
+        $base = "GREATEST(0, COALESCE(catalog_product.{$priceColumn}, 0))";
         $price = "COALESCE((SELECT GREATEST(0, ROUND({$base} - LEAST({$base}, GREATEST(0,
             ROUND(CASE WHEN promotion.discount_type = 'percentage' THEN {$base} * promotion.discount_value / 100
             ELSE promotion.discount_value END, 2))), 2))
             FROM online_store_promotions promotion
-            WHERE promotion.is_active = 1 AND promotion.applies_to IN ('retail', 'both')
+            WHERE promotion.is_active = 1 AND promotion.applies_to IN ('{$priceContext}', 'both')
             AND (promotion.starts_at IS NULL OR promotion.starts_at <= ?)
             AND (promotion.ends_at IS NULL OR promotion.ends_at >= ?)
             AND ((promotion.scope = 'global' AND NOT EXISTS (SELECT 1 FROM online_store_promotion_targets target WHERE target.promotion_id = promotion.id))
@@ -44,7 +46,7 @@ final class StoreCatalogQuery
         $physical = '(CASE WHEN catalog_variants.product_id IS NULL THEN catalog_product.stock ELSE COALESCE(catalog_variants.physical_stock, 0) END)';
         $available = "LEAST(GREATEST(0, {$physical} - COALESCE(catalog_reserved.reserved_qty, 0)), COALESCE(online_store_listings.online_stock_limit, 2147483647))";
         $now = now();
-        $hasPromotions = OnlineStorePromotion::query()->where('is_active', true)->whereIn('applies_to', ['retail', 'both'])
+        $hasPromotions = OnlineStorePromotion::query()->where('is_active', true)->whereIn('applies_to', [$priceContext, 'both'])
             ->where(fn ($active) => $active->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
             ->where(fn ($active) => $active->whereNull('ends_at')->orWhere('ends_at', '>=', $now))->exists();
         if (! $hasPromotions) {

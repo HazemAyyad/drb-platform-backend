@@ -79,18 +79,32 @@ final class CustomerSessions
             }
         }
 
-        return ['session_id' => $session->id, 'expires_at' => Carbon::parse($session->expires_at)->toIso8601String(), 'user' => $this->user($user)];
+        $roles = $this->roles($user);
+        $role = $request->header('X-Store-Account-Role') ?? (in_array('customer', $roles, true) ? 'customer' : 'seller');
+        if (! in_array($role, $roles, true)) {
+            throw new TenantAccessDenied('customer_account_role_unavailable', 401);
+        }
+        app(CustomerAccountContext::class)->select((int) $user->id, $role);
+        return ['session_id' => $session->id, 'account_role' => $role, 'expires_at' => Carbon::parse($session->expires_at)->toIso8601String(), 'user' => $this->user($user)];
     }
 
     public function eligible(?User $user): bool
     {
         return $user && $user->type === 'User' && ! $user->is_blocked
-            && app(StoreIdentityService::class)->activeLinks($user, 'customer')->count() === 1;
+            && $this->roles($user) !== [];
     }
 
-    private function user(User $user): array
+    private function roles(User $user): array
     {
-        return ['id' => (int) $user->id, 'name' => (string) $user->name, 'email' => (string) $user->email, 'phone' => $user->phone];
+        $links = app(StoreIdentityService::class)->activeLinks($user);
+        return array_values(array_filter(['customer', 'seller'], fn ($role) =>
+            ($role === 'customer' || config('platform.storefront_wholesale_enabled')) && $links->where('role', $role)->count() === 1));
+    }
+
+    public function user(User $user): array
+    {
+        return ['id' => (int) $user->id, 'name' => (string) $user->name, 'email' => (string) $user->email, 'phone' => $user->phone,
+            'account_roles' => $this->roles($user)];
     }
 
     private function credentials(Request $request, bool $registration): array

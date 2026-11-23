@@ -46,7 +46,7 @@ final class CustomerOrders
             $cityId = (int) $savedAddress->city_id;
             $address = (string) $savedAddress->street_address;
         }
-        $payload = ['account_role' => 'customer', 'payment_type' => 'cash', 'payment_currency' => 'ILS',
+        $payload = ['account_role' => app(CustomerAccountContext::class)->roleFor($actor), 'payment_type' => 'cash', 'payment_currency' => 'ILS',
             'city_id' => $cityId, 'customer_address' => $address, 'items' => $cart['items'],
             ...($savedAddress ? ['partner_address_id' => (int) $savedAddress->id] : []),
             ...($couponCode !== '' ? ['coupon_code' => $couponCode] : [])];
@@ -74,6 +74,9 @@ final class CustomerOrders
             throw new TenantAccessDenied('checkout_quote_expired', 409);
         }
         $saved = json_decode($quote->payload, true, flags: JSON_THROW_ON_ERROR);
+        if ($saved['intent']['account_role'] !== app(CustomerAccountContext::class)->roleFor($actor)) {
+            throw new TenantAccessDenied('checkout_account_role_changed', 409);
+        }
         if (! empty($saved['intent']['coupon_code']) && ! config('platform.storefront_coupons_enabled')) {
             throw new TenantAccessDenied('customer_coupons_unavailable', 503);
         }
@@ -157,9 +160,10 @@ final class CustomerOrders
 
     private function owned(User $actor)
     {
-        $link = app(StoreIdentityService::class)->activeLink($actor, 'customer');
+        $link = app(StoreIdentityService::class)->activeLink($actor, app(CustomerAccountContext::class)->roleFor($actor));
 
-        return SalesOrder::where('origin', SalesOrder::ORIGIN_STORE)->where('origin_user_id', $actor->id)->where('customer_id', $link->customer_id);
+        return SalesOrder::where('origin', SalesOrder::ORIGIN_STORE)->where('origin_user_id', $actor->id)
+            ->where('partner_type', $link->role)->where('partner_id', $link->party()->id);
     }
 
     private function cart(Store $store, User $actor): array

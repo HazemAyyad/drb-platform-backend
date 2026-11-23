@@ -61,7 +61,7 @@ final class OnlineStoreCheckoutService
     /** Same authorities as creation, without an order, stock reservation or send. */
     public function previewCustomerCashOrder(User $actor, array $payload): array
     {
-        $link = $this->identity->activeLink($actor, 'customer');
+        $link = $this->identity->activeLink($actor, $payload['account_role'] ?? 'customer');
         $lines = $this->resolveLines($payload['items'] ?? [], false);
         $this->assertMinimumQuantities($lines);
         foreach ($lines as $line) {

@@ -38,21 +38,21 @@ class StoreHomeController extends StoreBaseController
     }
 
     /** Composition only. Public platform reads must never increment analytics. */
-    public function readSections(BannerService $banners, ?int $limit = null)
+    public function readSections(BannerService $banners, ?int $limit = null, string $priceContext = 'retail')
     {
         return OnlineStoreHomeSection::query()->where('is_visible', true)
             ->with('items')->orderBy('sort_order')->orderBy('id')
             ->when($limit !== null, fn ($query) => $query->limit($limit))->get()
-            ->map(fn ($section) => $this->compose($section, $banners))->values();
+            ->map(fn ($section) => $this->compose($section, $banners, $priceContext))->values();
     }
 
-    private function compose(OnlineStoreHomeSection $section, BannerService $banners): array
+    private function compose(OnlineStoreHomeSection $section, BannerService $banners, string $priceContext = 'retail'): array
     {
         $items = match (true) {
             $section->section_type === 'hero' => $banners->active()->map(fn ($banner) => $this->bannerPayload($banner, $banners))->all(),
             $section->section_type === 'maintenance' => [$section->selection_config],
-            $section->selection_mode === 'manual' => $this->manualItems($section),
-            $section->selection_mode === 'automatic' => $this->automaticItems($section),
+            $section->selection_mode === 'manual' => $this->manualItems($section, $priceContext),
+            $section->selection_mode === 'automatic' => $this->automaticItems($section, $priceContext),
             default => [],
         };
 
@@ -61,9 +61,9 @@ class StoreHomeController extends StoreBaseController
             'selection_config' => $section->selection_config, 'items' => $items];
     }
 
-    private function manualItems(OnlineStoreHomeSection $section): array
+    private function manualItems(OnlineStoreHomeSection $section, string $priceContext = 'retail'): array
     {
-        return $section->items->map(function ($item) {
+        return $section->items->map(function ($item) use ($priceContext) {
             if ($item->target_type === 'category') {
                 $category = OnlineStoreCategory::query()
                     ->whereKey($item->target_id)
@@ -89,7 +89,7 @@ class StoreHomeController extends StoreBaseController
 
                 return [
                     'target_type' => 'listing', 'target_id' => $item->target_id, 'sort_order' => $item->sort_order,
-                    'listing' => $this->storefrontListingPayload($listing),
+                    'listing' => $this->storefrontListingPayload($listing, $priceContext),
                 ];
             }
 
@@ -97,7 +97,7 @@ class StoreHomeController extends StoreBaseController
         })->filter()->values()->all();
     }
 
-    private function automaticItems(OnlineStoreHomeSection $section): array
+    private function automaticItems(OnlineStoreHomeSection $section, string $priceContext = 'retail'): array
     {
         $config = $section->selection_config ?? [];
         $limit = min(50, max(1, (int) ($config['limit'] ?? 12)));
@@ -130,7 +130,7 @@ class StoreHomeController extends StoreBaseController
 
         return $this->catalog->eligible($query)->take($limit)->map(fn ($listing) => [
             'target_type' => 'listing', 'target_id' => $listing->id,
-            'listing' => $this->storefrontListingPayload($listing),
+            'listing' => $this->storefrontListingPayload($listing, $priceContext),
         ])->all();
     }
 

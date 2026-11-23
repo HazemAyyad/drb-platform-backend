@@ -73,7 +73,7 @@ final class CustomerCollectionsController extends StoreBaseController
         $listings = $catalog->eligible($catalog->eligibleQuery()->whereIn('id', array_unique($ids))->limit(200));
         app(StorefrontReadBatch::class)->prepare($listings);
 
-        return $listings->mapWithKeys(fn ($listing) => [(int) $listing->id => app(PublicStoreProduct::class)->row($this->storefrontListingPayload($listing), $store)])->all();
+        return $listings->mapWithKeys(fn ($listing) => [(int) $listing->id => app(PublicStoreProduct::class)->row($this->storefrontListingPayload($listing, app(\App\Services\Storefront\CustomerAccountContext::class)->priceContext()), $store)])->all();
     }
 
     private function putFavorite(Request $request, Store $store, int $userId): void

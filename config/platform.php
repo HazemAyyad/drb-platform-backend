@@ -14,6 +14,7 @@ return [
     'storefront_reviews_enabled' => env('PLATFORM_STOREFRONT_REVIEWS_ENABLED', false),
     'storefront_related_enabled' => env('PLATFORM_STOREFRONT_RELATED_ENABLED', false),
     'storefront_auth_enabled' => env('PLATFORM_STOREFRONT_AUTH_ENABLED', false),
+    'storefront_wholesale_enabled' => env('PLATFORM_STOREFRONT_WHOLESALE_ENABLED', false),
     'storefront_collections_enabled' => env('PLATFORM_STOREFRONT_COLLECTIONS_ENABLED', false),
     'storefront_orders_enabled' => env('PLATFORM_STOREFRONT_ORDERS_ENABLED', false),
     'storefront_checkout_enabled' => env('PLATFORM_STOREFRONT_CHECKOUT_ENABLED', false),
