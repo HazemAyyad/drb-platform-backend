@@ -21,10 +21,13 @@ use Illuminate\Support\Facades\Log;
 /** Shared isolation boundary; customer writes are an explicit audited surface. */
 final class StorefrontAccess
 {
-    public function run(Request $request, string $slug, Closure $callback, bool $customer = false, bool $write = false, bool $imageUpload = false)
+    public function run(Request $request, string $slug, Closure $callback, bool $customer = false, bool $write = false, bool $imageUpload = false, bool $startup = false)
     {
         app(CustomerAccountContext::class)->clear();
         app(StorefrontSalePolicy::class)->clear();
+        if ($startup && ($customer || $write || ! $request->isMethod('get') || $request->path() !== 'api/platform/public/stores/'.$slug.'/startup')) {
+            throw new \LogicException('Startup metadata only.');
+        }
         if ($write && ! $customer) {
             throw new \LogicException('Guest catalog writes are forbidden.');
         }
@@ -92,7 +95,10 @@ final class StorefrontAccess
                 throw new TenantAccessDenied('storefront_settings_unavailable', 503);
             }
             $state = $service->operatingState($settings, authenticated: $customer);
-            if (! $state['browsing_allowed']) {
+            $loginMetadata = ! $customer && ! $write && config('platform.storefront_auth_enabled') &&
+                $request->isMethod('get') && $request->path() === 'api/platform/public/stores/'.$slug.'/bootstrap' &&
+                in_array($state['state'], ['open', 'browse_only'], true);
+            if (! $state['browsing_allowed'] && ! $startup && ! $loginMetadata) {
                 throw new TenantAccessDenied('storefront_browsing_unavailable');
             }
 

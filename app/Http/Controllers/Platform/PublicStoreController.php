@@ -28,7 +28,8 @@ final class PublicStoreController extends StoreItemsController
                 // Catalog availability is distinct from transactional readiness.
                 'capabilities' => ['catalog' => true, 'information' => (bool) config('platform.storefront_information_enabled'), 'notifications' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_notifications_enabled'), 'account_actions' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_account_enabled'), 'home' => (bool) config('platform.storefront_home_enabled'), 'product_reviews' => (bool) config('platform.storefront_reviews_enabled'), 'related_products' => (bool) config('platform.storefront_related_enabled'), 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
                     'cart' => $collections = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_collections_enabled'),
-                    'account_catalog' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_wholesale_enabled'),
+                    'account_catalog' => (bool) config('platform.storefront_auth_enabled') && ((bool) config('platform.storefront_wholesale_enabled') || ! $settings->guest_browsing_enabled),
+                    'guest_browsing' => (bool) $settings->guest_browsing_enabled,
                     'favorites' => $collections, 'orders' => $orders = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_orders_enabled'),
                     'checkout' => $checkout = $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
                     'support' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_support_enabled'),
@@ -48,15 +49,22 @@ final class PublicStoreController extends StoreItemsController
     {
         return $read->run($request, $slug, function ($store, $settings) {
             abort_unless(config('platform.storefront_information_enabled'), 503);
-            $translations = static fn ($raw) => (object) array_filter(array_intersect_key((array) $raw, array_flip(['ar', 'en', 'he'])), fn ($value) => is_string($value) && mb_strlen($value) <= 20000);
-            $info = (array) $settings->public_information;
 
-            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'pages' => [
-                'about' => $translations($info['about'] ?? []), 'help' => $translations($info['help'] ?? []), 'contact' => $translations($info['contact'] ?? []), 'terms' => $translations($settings->terms_translations ?? [])],
-                'phone' => preg_match('/^\+?[0-9 ()-]{6,32}$/D', (string) $settings->support_phone) ? $settings->support_phone : null,
-                'whatsapp' => preg_match('/^\+?[0-9]{6,20}$/D', (string) $settings->whatsapp) ? $settings->whatsapp : null,
-                'payment' => ['cod' => (bool) $settings->cod_enabled && (bool) $settings->checkout_enabled && $store->currency === 'ILS', 'cards' => false]]);
+            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store)] + $this->informationPayload($store, $settings));
         });
+    }
+
+    public function informationPayload(Store $store, $settings): array
+    {
+        abort_unless(config('platform.storefront_information_enabled'), 503);
+        $translations = static fn ($raw) => (object) array_filter(array_intersect_key((array) $raw, array_flip(['ar', 'en', 'he'])), fn ($value) => is_string($value) && mb_strlen($value) <= 20000);
+        $info = (array) $settings->public_information;
+
+        return ['pages' => [
+            'about' => $translations($info['about'] ?? []), 'help' => $translations($info['help'] ?? []), 'contact' => $translations($info['contact'] ?? []), 'terms' => $translations($settings->terms_translations ?? [])],
+            'phone' => preg_match('/^\+?[0-9 ()-]{6,32}$/D', (string) $settings->support_phone) ? $settings->support_phone : null,
+            'whatsapp' => preg_match('/^\+?[0-9]{6,20}$/D', (string) $settings->whatsapp) ? $settings->whatsapp : null,
+            'payment' => ['cod' => (bool) $settings->cod_enabled && (bool) $settings->checkout_enabled && $store->currency === 'ILS', 'cards' => false]];
     }
 
     public function home(Request $request, string $slug, PublicStoreRead $read, StoreCatalogQuery $query)
@@ -151,29 +159,34 @@ final class PublicStoreController extends StoreItemsController
     public function categories(Request $request, string $slug, PublicStoreRead $read)
     {
         return $read->run($request, $slug, function (Store $store) {
-            $categories = OnlineStoreCategory::where('is_active', true)->orderBy('sort_order')->orderBy('id')->limit(501)->get()->keyBy('id');
-            abort_if($categories->count() > 500, 503);
-            // An active child of a hidden/missing parent must not expose that
-            // parent's identity. Reject cyclic/over-deep branches as a whole.
-            $rows = $categories->filter(function ($row) use ($categories) {
-                $seen = [];
-                while ($row !== null) {
-                    if (isset($seen[$row->id]) || count($seen) >= 32) {
-                        return false;
-                    }
-                    $seen[$row->id] = true;
-                    if ($row->parent_id === null) {
-                        return true;
-                    }
-                    $row = $categories->get($row->parent_id);
-                }
-
-                return false;
-            })->map(fn ($row) => ['id' => (int) $row->id, 'parent_id' => $row->parent_id === null ? null : (int) $row->parent_id,
-                'names' => (object) $row->name_translations, 'image' => app(PublicStoreProduct::class)->mediaPath($row->image_path, $store)])->values();
-
-            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'categories' => $rows]);
+            return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store)] + $this->categoriesPayload($store));
         });
+    }
+
+    public function categoriesPayload(Store $store): array
+    {
+        $categories = OnlineStoreCategory::where('is_active', true)->orderBy('sort_order')->orderBy('id')->limit(501)->get()->keyBy('id');
+        abort_if($categories->count() > 500, 503);
+        // An active child of a hidden/missing parent must not expose that
+        // parent's identity. Reject cyclic/over-deep branches as a whole.
+        $rows = $categories->filter(function ($row) use ($categories) {
+            $seen = [];
+            while ($row !== null) {
+                if (isset($seen[$row->id]) || count($seen) >= 32) {
+                    return false;
+                }
+                $seen[$row->id] = true;
+                if ($row->parent_id === null) {
+                    return true;
+                }
+                $row = $categories->get($row->parent_id);
+            }
+
+            return false;
+        })->map(fn ($row) => ['id' => (int) $row->id, 'parent_id' => $row->parent_id === null ? null : (int) $row->parent_id,
+            'names' => (object) $row->name_translations, 'image' => app(PublicStoreProduct::class)->mediaPath($row->image_path, $store)])->values();
+
+        return ['categories' => $rows];
     }
 
     public function product(Request $request, string $slug, string $listing, PublicStoreRead $read, StoreCatalogQuery $query)
