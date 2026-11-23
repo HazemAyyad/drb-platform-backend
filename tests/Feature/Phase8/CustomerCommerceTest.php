@@ -155,6 +155,12 @@ class CustomerCommerceTest extends Phase8OrdersTestCase
             $this->orderCall('POST', 'a', 'orders/1/cancel', $token, $body)->assertStatus(409);
         }
         $db->exec("UPDATE sales_orders SET status='unconfirmed'");
+        foreach (['dispatched_qty', 'delivered_qty', 'returned_qty'] as $field) {
+            $db->exec('UPDATE sales_order_items SET '.$field.'=1');
+            $this->orderCall('GET', 'a', 'orders/1', $token)->assertOk()->assertJsonPath('order.can_cancel', false);
+            $this->orderCall('POST', 'a', 'orders/1/cancel', $token, $body)->assertStatus(409);
+            $db->exec('UPDATE sales_order_items SET '.$field.'=0');
+        }
         foreach (['payment_amount=1', 'financial_posted_at=\'2026-01-01\'', 'stock_deducted_at=\'2026-01-01\''] as $change) {
             $db->exec('UPDATE sales_orders SET '.$change);
             $this->orderCall('POST', 'a', 'orders/1/cancel', $token, $body)->assertStatus(409);
