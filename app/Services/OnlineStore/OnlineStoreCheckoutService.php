@@ -20,6 +20,7 @@ use App\Services\SalesOrderFulfillmentService;
 use App\Services\SalesOrderService;
 use App\Services\SalesOrderStockService;
 use App\Services\ShiplyService;
+use App\Services\Storefront\CustomerDelivery;
 use App\Support\ShiplySettings;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -273,7 +274,8 @@ final class OnlineStoreCheckoutService
         $cityId = $legacy ? null : $this->nullableInt($payload['city_id'] ?? null);
         $shiplyId = $legacy ? $this->nullableInt($payload['cityId'] ?? null) : $this->nullableInt($payload['shiply_city_id'] ?? null);
         $villageId = $this->nullableInt($legacy ? ($payload['shiplyVillageId'] ?? $payload['villageId'] ?? null) : ($payload['shiply_village_id'] ?? null));
-        $mode = ($shiplyId || $villageId) ? ShiplySettings::mode() : ShiplySettings::MODE_TEST;
+        $mode = ($shiplyId || $villageId) ? (config('platform.mode') === 'platform'
+            ? app(CustomerDelivery::class)->mode() : ShiplySettings::mode()) : ShiplySettings::MODE_TEST;
         $shiplyCity = $shiplyId ? StoreShiplyCity::query()->where('mode', $mode)->where('shiply_id', $shiplyId)->whereNull('deleted_at_remote')->first() : null;
         if (! $legacy && $shiplyId && ! $shiplyCity) {
             throw ValidationException::withMessages(['shiply_city_id' => ['The selected delivery city is unavailable.']]);

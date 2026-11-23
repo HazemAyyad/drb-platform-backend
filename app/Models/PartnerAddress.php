@@ -12,7 +12,7 @@ class PartnerAddress extends Model
 
     protected $fillable = [
         'addressable_type', 'addressable_id', 'label', 'city_id', 'shiply_city_id',
-        'shiply_village_id', 'shiply_city_name', 'shiply_village_name', 'street_address',
+        'shiply_village_id', 'shiply_city_name', 'shiply_village_name', 'shiply_mode', 'street_address',
         'phone', 'latitude', 'longitude', 'delivery_notes', 'is_default', 'created_by', 'updated_by',
     ];
 

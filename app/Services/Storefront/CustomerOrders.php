@@ -20,12 +20,10 @@ final class CustomerOrders
 
     public function options(): array
     {
-        return City::where('is_active', true)->orderBy('sort_order')->orderBy('id')->limit(200)->get()
-            ->map(fn ($city) => ['id' => (int) $city->id, 'name' => (string) ($city->name_ar ?: $city->name_en), 'delivery_fee' => $city->currentDeliveryFee()])
-            ->filter(fn ($city) => $city['delivery_fee'] !== null && $city['delivery_fee'] >= 0)->values()->all();
+        return app(CustomerDelivery::class)->cities();
     }
 
-    public function quote(Store $store, User $actor, int $cityId, string $address, ?int $addressId = null, ?string $couponCode = null, ?array $directItems = null): array
+    public function quote(Store $store, User $actor, int $cityId, string $address, ?int $addressId = null, ?string $couponCode = null, ?array $directItems = null, ?int $shiplyCityId = null, ?int $villageId = null): array
     {
         $couponCode = mb_strtoupper(trim((string) $couponCode));
         if ($couponCode !== '' && ! config('platform.storefront_coupons_enabled')) {
@@ -45,9 +43,12 @@ final class CustomerOrders
             $savedAddress = app(CustomerProfile::class)->checkoutAddress($actor, $addressId);
             $cityId = (int) $savedAddress->city_id;
             $address = (string) $savedAddress->street_address;
+            $shiplyCityId = $savedAddress->shiply_city_id === null ? null : (int) $savedAddress->shiply_city_id;
+            $villageId = $savedAddress->shiply_village_id === null ? null : (int) $savedAddress->shiply_village_id;
         }
         $payload = ['account_role' => app(CustomerAccountContext::class)->roleFor($actor), 'payment_type' => 'cash', 'payment_currency' => 'ILS',
             'city_id' => $cityId, 'customer_address' => $address, 'items' => $cart['items'],
+            'shiply_city_id' => $shiplyCityId, 'shiply_village_id' => $villageId,
             ...($savedAddress ? ['partner_address_id' => (int) $savedAddress->id] : []),
             ...($couponCode !== '' ? ['coupon_code' => $couponCode] : [])];
         $preview = $this->preview($actor, $payload);
@@ -120,13 +121,19 @@ final class CustomerOrders
         return ['order' => $this->detail($actor, (int) $order->id), 'replayed' => ! $result['created']];
     }
 
-    public function index(User $actor, int $page): array
+    public function index(User $actor, int $page, ?string $filter = null): array
     {
         $query = $this->owned($actor)->orderByDesc('id');
+        match ($filter) {
+            'current' => $query->whereNotIn('status', ['delivered', 'archived', 'canceled']),
+            'completed' => $query->whereIn('status', ['delivered', 'archived']),
+            'canceled' => $query->where('status', 'canceled'),
+            default => null,
+        };
         $count = (clone $query)->count();
         $rows = $query->forPage($page, 20)->get()->map(fn ($order) => $this->summary($order))->all();
 
-        return ['orders' => $rows, 'pagination' => ['page' => $page, 'has_more' => $count > $page * 20, 'total' => $count]];
+        return ['orders' => $rows, 'filter' => $filter, 'pagination' => ['page' => $page, 'has_more' => $count > $page * 20, 'total' => $count]];
     }
 
     public function detail(User $actor, int $id): array
@@ -134,6 +141,8 @@ final class CustomerOrders
         $order = $this->owned($actor)->whereKey($id)->with(['items', 'statusLogs', 'city'])->firstOrFail();
 
         return $this->summary($order) + ['subtotal' => (float) $order->subtotal, 'delivery_fee' => (float) $order->customer_delivery_fee,
+            'tracking' => app(CustomerShipmentTracking::class)->forOrder($order),
+            'shiply_village_name' => $order->shiply_village_name,
             'discount' => (float) $order->discount, 'address' => (string) $order->customer_address,
             'city_name' => $order->city ? (string) ($order->city->name_ar ?: $order->city->name_en) : null,
             'customer_name' => (string) $order->customer_name, 'customer_phone' => (string) $order->customer_phone,
@@ -186,6 +195,7 @@ final class CustomerOrders
 
     private function preview(User $actor, array $payload): array
     {
+        $destination = app(CustomerDelivery::class)->destination((int) $payload['city_id'], $payload['shiply_city_id'] ?? null, $payload['shiply_village_id'] ?? null);
         $city = City::where('is_active', true)->find($payload['city_id']);
         $fee = $city?->currentDeliveryFee();
         if ($fee === null || $fee < 0) {
@@ -196,7 +206,7 @@ final class CustomerOrders
             throw ValidationException::withMessages(['account' => ['A registered contact phone is required.']]);
         }
 
-        return $preview;
+        return $preview + ['shipping' => $destination];
     }
 
     private function fingerprint(array $preview): string
@@ -207,6 +217,7 @@ final class CustomerOrders
     private function publicPreview(array $preview): array
     {
         return ['subtotal' => $preview['subtotal'], 'discount' => $preview['discount'], 'coupon_code' => $preview['coupon_code'],
+            'shipping' => $preview['shipping'],
             'delivery_fee' => $preview['delivery_fee'], 'total' => $preview['total'],
             'customer_name' => $preview['customer_name'], 'customer_phone' => $preview['customer_phone'], 'address' => $preview['address'],
             'items' => array_map(fn ($item) => ['listing_id' => $item['listing_id'], 'name' => $item['name'], 'quantity' => $item['quantity'],

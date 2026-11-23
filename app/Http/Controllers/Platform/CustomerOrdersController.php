@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Platform;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Storefront\CustomerDelivery;
 use App\Services\Storefront\CustomerOrders;
 use App\Services\Storefront\CustomerProfile;
 use App\Services\Storefront\CustomerSessions;
@@ -19,9 +20,9 @@ final class CustomerOrdersController extends Controller
     public function index(Request $request, string $slug)
     {
         return $this->run($request, $slug, function ($orders, $store, $actor) use ($request) {
-            $data = $this->validateFields($request, ['page' => 'nullable|integer|min:1|max:10000']);
+            $data = $this->validateFields($request, ['page' => 'nullable|integer|min:1|max:10000', 'filter' => 'sometimes|required|in:current,completed,canceled']);
 
-            return $orders->index($actor, (int) ($data['page'] ?? 1));
+            return $orders->index($actor, (int) ($data['page'] ?? 1), $data['filter'] ?? null);
         });
     }
 
@@ -44,10 +45,19 @@ final class CustomerOrdersController extends Controller
         }, checkout: true);
     }
 
+    public function villages(Request $request, string $slug, string $city)
+    {
+        return $this->run($request, $slug, function () use ($request, $city) {
+            $this->validateFields($request, []);
+
+            return app(CustomerDelivery::class)->villages((int) $city);
+        }, location: true);
+    }
+
     public function quote(Request $request, string $slug)
     {
         return $this->run($request, $slug, function ($orders, $store, $actor) use ($request) {
-            if ($request->exists('address_id') && ($request->exists('city_id') || $request->exists('address'))) {
+            if ($request->exists('address_id') && ($request->exists('city_id') || $request->exists('address') || $request->exists('shiply_city_id') || $request->exists('shiply_village_id'))) {
                 throw ValidationException::withMessages(['address_id' => ['Choose a saved address or enter an address.']]);
             }
             if (is_string($request->input('address'))) {
@@ -56,12 +66,13 @@ final class CustomerOrdersController extends Controller
             $data = $this->validateFields($request, ['address_id' => 'sometimes|required|integer|min:1',
                 'city_id' => 'required_without:address_id|integer|min:1',
                 'address' => 'required_without:address_id|string|min:5|max:500', 'coupon_code' => 'nullable|string|max:100',
+                'shiply_city_id' => 'sometimes|nullable|integer|min:1', 'shiply_village_id' => 'sometimes|nullable|integer|min:1',
                 'items' => 'sometimes|required|array|min:1|max:100',
                 'items.*' => 'required|array:listing_id,size_id,size_color_id,quantity',
                 'items.*.listing_id' => 'required|integer|min:1', 'items.*.quantity' => 'required|integer|min:1|max:999',
                 'items.*.size_id' => 'nullable|integer|min:1', 'items.*.size_color_id' => 'nullable|integer|min:1']);
 
-            return ['quote' => $orders->quote($store, $actor, (int) ($data['city_id'] ?? 0), trim($data['address'] ?? ''), isset($data['address_id']) ? (int) $data['address_id'] : null, $data['coupon_code'] ?? null, $data['items'] ?? null)];
+            return ['quote' => $orders->quote($store, $actor, (int) ($data['city_id'] ?? 0), trim($data['address'] ?? ''), isset($data['address_id']) ? (int) $data['address_id'] : null, $data['coupon_code'] ?? null, $data['items'] ?? null, isset($data['shiply_city_id']) ? (int) $data['shiply_city_id'] : null, isset($data['shiply_village_id']) ? (int) $data['shiply_village_id'] : null)];
         }, checkout: true, write: true);
     }
 
@@ -84,14 +95,14 @@ final class CustomerOrdersController extends Controller
         }, write: true);
     }
 
-    private function run(Request $request, string $slug, Closure $callback, bool $checkout = false, bool $write = false, bool $created = false)
+    private function run(Request $request, string $slug, Closure $callback, bool $checkout = false, bool $write = false, bool $created = false, bool $location = false)
     {
         if (! CustomerSessions::tokenMatches((string) $request->bearerToken(), (string) $request->header('X-Store-ID'))) {
             throw new TenantAccessDenied('customer_session_invalid', 401);
         }
 
-        return app(StorefrontAccess::class)->run($request, $slug, function ($store, $settings) use ($request, $callback, $checkout, $created) {
-            if (! config('platform.storefront_orders_enabled')) {
+        return app(StorefrontAccess::class)->run($request, $slug, function ($store, $settings) use ($request, $callback, $checkout, $created, $location) {
+            if (! config('platform.storefront_orders_enabled') && ! ($location && config('platform.storefront_profile_enabled'))) {
                 throw new TenantAccessDenied('customer_orders_unavailable', 503);
             }
             if ($checkout && (! config('platform.storefront_checkout_enabled') || ! config('platform.storefront_collections_enabled')

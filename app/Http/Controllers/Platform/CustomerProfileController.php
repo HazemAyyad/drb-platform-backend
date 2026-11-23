@@ -37,6 +37,7 @@ final class CustomerProfileController extends Controller
                     'revision' => $version, 'current_password' => 'nullable|string|max:128'],
                 $request->isMethod('delete') || $action === 'default' => ['revision' => $version],
                 default => ['label' => 'required|string|min:1|max:100', 'city_id' => 'required|integer|min:1',
+                    'shiply_city_id' => 'sometimes|nullable|integer|min:1', 'shiply_village_id' => 'sometimes|nullable|integer|min:1',
                     'street_address' => 'required|string|min:5|max:500', 'phone' => 'present|nullable|'.$phone,
                     'is_default' => 'required|boolean', ...($address === null ? ['client_request_id' => 'required|uuid'] : ['revision' => $version])],
             };

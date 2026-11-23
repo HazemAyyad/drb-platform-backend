@@ -42,8 +42,7 @@ final class CustomerProfile
                 'address' => $default?->street_address ?? ($legacy ? $actor->address : null), 'city_name' => $city?->name_ar ?: $city?->name_en,
                 'city_id' => $city ? (int) $city->id : null],
             'addresses' => $this->addresses($actor),
-            'cities' => City::where('is_active', true)->orderBy('sort_order')->orderBy('id')->limit(200)->get()
-                ->map(fn ($city) => ['id' => (int) $city->id, 'name' => (string) ($city->name_ar ?: $city->name_en)])->all()];
+            'cities' => app(CustomerDelivery::class)->cities()];
     }
 
     public function updateProfile(Store $store, User $actor, int $sessionId, array $data): array
@@ -207,27 +206,42 @@ final class CustomerProfile
         return ['label' => (string) $row->label, 'city_id' => $row->city_id === null ? null : (int) $row->city_id,
             'street_address' => (string) $row->street_address, 'phone' => $row->phone, 'is_default' => (bool) $row->is_default,
             'shiply_city_id' => $row->shiply_city_id, 'shiply_village_id' => $row->shiply_village_id,
-            'shiply_city_name' => $row->shiply_city_name, 'shiply_village_name' => $row->shiply_village_name];
+            'shiply_city_name' => $row->shiply_city_name, 'shiply_village_name' => $row->shiply_village_name, 'shiply_mode' => $row->shiply_mode];
     }
 
     private function address(PartnerAddress $row): array
     {
         $city = $row->city_id ? City::find($row->city_id) : null;
         $fee = $city?->currentDeliveryFee();
+        $destinationValid = false;
+        try {
+            if ($city) {
+                $destination = app(CustomerDelivery::class)->destination((int) $city->id, $row->shiply_city_id === null ? null : (int) $row->shiply_city_id, $row->shiply_village_id === null ? null : (int) $row->shiply_village_id);
+                $destinationValid = $destination['shiply_mode'] === $row->shiply_mode;
+            }
+        } catch (ValidationException) {/* A retired destination remains editable, never silently reassigned. */
+        }
 
         return ['id' => (int) $row->id, 'label' => (string) $row->label, 'street_address' => (string) $row->street_address,
             'phone' => $row->phone, 'city_id' => $city ? (int) $city->id : null,
             'city_name' => $city ? (string) ($city->name_ar ?: $city->name_en) : $row->shiply_city_name,
+            'shiply_city_id' => $row->shiply_city_id === null ? null : (int) $row->shiply_city_id, 'shiply_village_id' => $row->shiply_village_id === null ? null : (int) $row->shiply_village_id,
+            'shiply_village_name' => $row->shiply_village_name,
+            'shiply_mode' => $row->shiply_mode,
             'is_default' => (bool) $row->is_default, 'revision' => $this->addressRevision($row),
-            'usable_for_checkout' => $city && $city->is_active && $fee !== null && $fee >= 0 && ! $row->shiply_city_id && ! $row->shiply_village_id
+            'usable_for_checkout' => $city && $city->is_active && $fee !== null && $fee >= 0 && $destinationValid
                 && ($row->phone === null || $row->phone === '' || preg_match('/^\+?[0-9 ()-]{6,32}$/D', $row->phone))
                 && mb_strlen(trim((string) $row->street_address)) >= 5];
     }
 
     private function addressInput(array $data): array
     {
-        return ['label' => $data['label'], 'city_id' => (int) $data['city_id'], 'street_address' => $data['street_address'],
-            'phone' => $data['phone'] ?? null, 'is_default' => (bool) $data['is_default']];
+        $destination = app(CustomerDelivery::class)->destination((int) $data['city_id'], isset($data['shiply_city_id']) ? (int) $data['shiply_city_id'] : null, isset($data['shiply_village_id']) ? (int) $data['shiply_village_id'] : null);
+
+        return ['label' => $data['label'], 'city_id' => $destination['city_id'], 'street_address' => $data['street_address'],
+            'phone' => $data['phone'] ?? null, 'is_default' => (bool) $data['is_default'],
+            'shiply_city_id' => $destination['shiply_city_id'], 'shiply_village_id' => $destination['shiply_village_id'],
+            'shiply_city_name' => $destination['shiply_city_name'], 'shiply_village_name' => $destination['shiply_village_name'], 'shiply_mode' => $destination['shiply_mode']];
     }
 
     private function validateCity(int $id): void
