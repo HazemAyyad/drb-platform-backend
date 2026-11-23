@@ -335,7 +335,7 @@ final class OnlineStoreNotificationService
     }
 
     /** @return list<string> */
-    private function storeTypes(): array
+    public function storeTypes(): array
     {
         return [
             self::TYPE_ORDER_STATUS,

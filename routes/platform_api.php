@@ -67,3 +67,9 @@ Route::delete('support-access/{support}', [Identity::class, 'endSupport'])->wher
 Route::get('public/stores/{slug}/products/{listing}/reviews', [\App\Http\Controllers\Platform\ProductReviewsController::class, 'published'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'listing' => '[1-9][0-9]{0,15}']);
 Route::match(['get', 'post'], 'customer/stores/{slug}/products/{listing}/reviews', [\App\Http\Controllers\Platform\ProductReviewsController::class, 'customer'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'listing' => '[1-9][0-9]{0,15}']);
 Route::put('customer/stores/{slug}/products/{listing}/reviews/{review}', [\App\Http\Controllers\Platform\ProductReviewsController::class, 'customer'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'listing' => '[1-9][0-9]{0,15}', 'review' => '[1-9][0-9]{0,15}']);
+
+Route::get('public/stores/{slug}/information', [PublicStoreController::class,'information'])->where('slug','[a-z0-9][a-z0-9-]{0,79}');
+Route::get('customer/stores/{slug}/notifications', [\App\Http\Controllers\Platform\CustomerToolsController::class,'handle'])->where('slug','[a-z0-9][a-z0-9-]{0,79}');
+Route::post('customer/stores/{slug}/notifications/{notification}/read', [\App\Http\Controllers\Platform\CustomerToolsController::class,'handle'])->where(['slug'=>'[a-z0-9][a-z0-9-]{0,79}','notification'=>'[1-9][0-9]{0,15}']);
+Route::post('customer/stores/{slug}/account/deactivate', [\App\Http\Controllers\Platform\CustomerToolsController::class,'handle'])->where('slug','[a-z0-9][a-z0-9-]{0,79}');
+Route::put('customer/stores/{slug}/account/password', [\App\Http\Controllers\Platform\CustomerToolsController::class,'handle'])->where('slug','[a-z0-9][a-z0-9-]{0,79}');

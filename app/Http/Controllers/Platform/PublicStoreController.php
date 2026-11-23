@@ -22,7 +22,7 @@ final class PublicStoreController extends StoreItemsController
                 'branding' => app(Branding::class)->payload($store),
                 'settings' => ['languages' => $settings->enabled_languages, 'support_phone' => $settings->support_phone],
                 // Catalog availability is distinct from transactional readiness.
-                'capabilities' => ['catalog' => true, 'home' => (bool) config('platform.storefront_home_enabled'), 'product_reviews' => (bool) config('platform.storefront_reviews_enabled'), 'related_products' => (bool) config('platform.storefront_related_enabled'), 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
+                'capabilities' => ['catalog' => true, 'information' => (bool) config('platform.storefront_information_enabled'), 'notifications' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_notifications_enabled'), 'account_actions' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_account_enabled'), 'home' => (bool) config('platform.storefront_home_enabled'), 'product_reviews' => (bool) config('platform.storefront_reviews_enabled'), 'related_products' => (bool) config('platform.storefront_related_enabled'), 'customer_auth' => (bool) config('platform.storefront_auth_enabled'),
                     'cart' => $collections = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_collections_enabled'),
                     'favorites' => $collections, 'orders' => $orders = (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_orders_enabled'),
                     'checkout' => $checkout = $orders && $collections && (bool) config('platform.storefront_checkout_enabled') && $settings->checkout_enabled && $settings->cod_enabled && $store->currency === 'ILS',
@@ -34,6 +34,20 @@ final class PublicStoreController extends StoreItemsController
                     'password_recovery' => (bool) config('platform.storefront_auth_enabled') && (bool) config('platform.storefront_recovery_enabled'),
                     'coupons' => $checkout && (bool) config('platform.storefront_coupons_enabled'),
                     'order_cancellation' => $orders && (bool) config('platform.storefront_cancellation_enabled')]]);
+        });
+    }
+
+    public function information(Request $request,string $slug,PublicStoreRead $read)
+    {
+        return $read->run($request,$slug,function($store,$settings){
+            abort_unless(config('platform.storefront_information_enabled'),503);
+            $translations=static fn($raw)=>(object) array_filter(array_intersect_key((array)$raw,array_flip(['ar','en','he'])),fn($value)=>is_string($value)&&mb_strlen($value)<=20000);
+            $info=(array)$settings->public_information;
+            return response()->json(['schema_version'=>1,'store'=>PublicStoreRead::identity($store),'pages'=>[
+                'about'=>$translations($info['about']??[]),'help'=>$translations($info['help']??[]),'contact'=>$translations($info['contact']??[]),'terms'=>$translations($settings->terms_translations??[])],
+                'phone'=>preg_match('/^\+?[0-9 ()-]{6,32}$/D',(string)$settings->support_phone)?$settings->support_phone:null,
+                'whatsapp'=>preg_match('/^\+?[0-9]{6,20}$/D',(string)$settings->whatsapp)?$settings->whatsapp:null,
+                'payment'=>['cod'=>(bool)$settings->cod_enabled&&(bool)$settings->checkout_enabled&&$store->currency==='ILS','cards'=>false]]);
         });
     }
 
@@ -95,6 +109,8 @@ final class PublicStoreController extends StoreItemsController
     public function publicCatalog(Request $request, string $slug, PublicStoreRead $read, StoreCatalogQuery $query)
     {
         return $read->run($request, $slug, function (Store $store) use ($request, $query) {
+            abort_if(array_diff(array_keys($request->all()), ['q', 'category_id', 'page', 'per_page', 'minPrice', 'maxPrice', 'availableOnly', 'onSale', 'sort', 'store_id', 'store_uuid', 'tenant_id', 'organization_id', 'organization_uuid']), 422);
+            abort_if($request->filled('minPrice') && $request->filled('maxPrice') && (float) $request->input('minPrice') > (float) $request->input('maxPrice'), 422);
             $body = parent::catalog($request, $query)->getData(true);
             $body['rows'] = array_map(fn ($row) => app(PublicStoreProduct::class)->row($row, $store), $body['rows']);
 
@@ -105,9 +121,21 @@ final class PublicStoreController extends StoreItemsController
     public function categories(Request $request, string $slug, PublicStoreRead $read)
     {
         return $read->run($request, $slug, function (Store $store) {
-            $rows = OnlineStoreCategory::where('is_active', true)->orderBy('sort_order')->orderBy('id')
-                ->limit(500)->get()->map(fn ($row) => ['id' => $row->id, 'parent_id' => $row->parent_id,
-                    'names' => $row->name_translations]);
+            $categories = OnlineStoreCategory::where('is_active', true)->orderBy('sort_order')->orderBy('id')->limit(501)->get()->keyBy('id');
+            abort_if($categories->count() > 500, 503);
+            // An active child of a hidden/missing parent must not expose that
+            // parent's identity. Reject cyclic/over-deep branches as a whole.
+            $rows = $categories->filter(function ($row) use ($categories) {
+                $seen = [];
+                while ($row !== null) {
+                    if (isset($seen[$row->id]) || count($seen) >= 32) return false;
+                    $seen[$row->id] = true;
+                    if ($row->parent_id === null) return true;
+                    $row = $categories->get($row->parent_id);
+                }
+                return false;
+            })->map(fn ($row) => ['id' => (int) $row->id, 'parent_id' => $row->parent_id === null ? null : (int) $row->parent_id,
+                'names' => (object) $row->name_translations, 'image' => app(PublicStoreProduct::class)->mediaPath($row->image_path, $store)])->values();
 
             return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store), 'categories' => $rows]);
         });

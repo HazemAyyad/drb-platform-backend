@@ -68,14 +68,14 @@ final class StoreCatalogQuery
         }
         foreach (['minPrice' => '>=', 'maxPrice' => '<='] as $field => $operator) {
             if (isset($filters[$field])) {
-                $query->having('catalog_price', $operator, (float) $filters[$field]);
+                $query->whereRaw("({$price}) {$operator} CAST(? AS DECIMAL(20, 4))", [...($hasPromotions ? [$now, $now] : []), (float) $filters[$field]]);
             }
         }
         if (filter_var($filters['availableOnly'] ?? false, FILTER_VALIDATE_BOOL)) {
-            $query->having('catalog_available_qty', '>', 0);
+            $query->whereRaw("({$available}) > 0");
         }
         if (filter_var($filters['onSale'] ?? false, FILTER_VALIDATE_BOOL)) {
-            $query->havingRaw('catalog_price < catalog_base_price');
+            $query->whereRaw("({$price}) < ({$base})", $hasPromotions ? [$now, $now] : []);
         }
         match ($filters['sort'] ?? 'recommended') {
             'price_asc' => $query->orderBy('catalog_price'),
