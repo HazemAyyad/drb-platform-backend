@@ -28,6 +28,10 @@ function previewRequest(string $label, string $method, string $path, array $stor
     $response = $kernel->handle($request);
     $data = json_decode((string) $response->getContent(), true);
     $kernel->terminate($request, $response);
+    // This CLI harness runs many HTTP requests in one process. Release request
+    // scope/cycles between calls, as a normal PHP-FPM request lifecycle does.
+    app()->forgetScopedInstances();
+    gc_collect_cycles();
     stagingReport(['step' => 'activate', 'check' => $label, 'status' => $response->getStatusCode(),
         'passed' => $response->getStatusCode() === $expected,
         'code' => is_string($data['code'] ?? null) && preg_match('/^[a-z_]{1,80}$/D', $data['code']) ? $data['code'] : null]);
