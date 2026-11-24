@@ -80,6 +80,21 @@ class StagingBoundaries(unittest.TestCase):
             api_command = '$_SERVER["REQUEST_URI"]="/api/platform/public/stores/store-a/bootstrap"; require '+json.dumps(entry.as_posix())+';'
             delegated = subprocess.run([php, '-r', api_command], capture_output=True, text=True, check=True)
             self.assertTrue(json.loads(delegated.stdout)['delegated'])
+            links_command = '$_SERVER["REQUEST_URI"]="/.well-known/assetlinks.json"; require '+json.dumps(entry.as_posix())+';'
+            missing = subprocess.run([php, '-r', links_command], capture_output=True, text=True, check=True)
+            self.assertEqual('app_links_not_configured', json.loads(missing.stdout)['code'])
+            associations = {'schema': 1, 'domain': 'retail-platform.dr-bike.shop', 'applications': [
+                {'store_id': '11111111-1111-4111-8111-111111111111', 'android_id': 'com.retailplatform.preview.storea', 'sha256_cert_fingerprints': [':'.join(['AA']*32)]},
+                {'store_id': '33333333-3333-4333-8333-333333333333', 'android_id': 'com.retailplatform.preview.altamayoz', 'sha256_cert_fingerprints': [':'.join(['BB']*32)]}]}
+            association_path = private/'shared/android-app-links.json'
+            association_path.write_text(json.dumps(associations))
+            valid = subprocess.run([php, '-r', links_command], capture_output=True, text=True, check=True)
+            self.assertEqual(2, len(json.loads(valid.stdout)))
+            self.assertEqual('com.retailplatform.preview.storea', json.loads(valid.stdout)[0]['target']['package_name'])
+            associations['applications'][0]['android_id'] = 'com.mahm.doctor_bike'
+            association_path.write_text(json.dumps(associations))
+            invalid = subprocess.run([php, '-r', links_command], capture_output=True, text=True, check=True)
+            self.assertEqual('app_links_not_configured', json.loads(invalid.stdout)['code'])
             activation['domain'] = 'dr-bike.shop'
             (private/'shared/active-release.json').write_text(json.dumps(activation))
             response = subprocess.run([php, '-r', command], capture_output=True, text=True, check=True)
