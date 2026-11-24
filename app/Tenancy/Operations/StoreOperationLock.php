@@ -18,15 +18,15 @@ final class StoreOperationLock
         }
     }
 
-    public function acquire(string $storeId): Closure
+    public function acquire(string $storeId, int $waitSeconds = 0): Closure
     {
-        if (! Str::isUuid($storeId)) {
+        if (! Str::isUuid($storeId) || $waitSeconds < 0 || $waitSeconds > 5) {
             throw new OperationFailed('invalid_store_identifier');
         }
         $connection = DB::connection('platform');
         $key = 'retail-store:'.strtolower($storeId);
         if ($connection->getDriverName() === 'mysql') {
-            if ((int) $connection->selectOne('SELECT GET_LOCK(?, 0) AS acquired', [$key])->acquired !== 1) {
+            if ((int) $connection->selectOne('SELECT GET_LOCK(?, ?) AS acquired', [$key, $waitSeconds])->acquired !== 1) {
                 throw new OperationFailed('store_operation_busy');
             }
 

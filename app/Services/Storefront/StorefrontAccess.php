@@ -7,6 +7,7 @@ use App\Services\OnlineStore\OnlineStoreSettingsService;
 use App\Services\OnlineStore\StorefrontReadBatch;
 use App\Services\OnlineStore\StorefrontSalePolicy;
 use App\Tenancy\Operations\StoreOperationLock;
+use App\Tenancy\Operations\OperationFailed;
 use App\Tenancy\StoreResolver;
 use App\Tenancy\TenantAccessDenied;
 use App\Tenancy\TenantConnectionManager;
@@ -69,7 +70,14 @@ final class StorefrontAccess
         if (app(TenantContext::class)->active()) {
             throw new \LogicException('A storefront read requires a clean context.');
         }
-        $release = app(StoreOperationLock::class)->acquire($store->id);
+        try {
+            // Opening the storefront loads catalog, categories and home together.
+            // Serialize these short requests instead of failing sibling reads;
+            // infrastructure operations keep the lock's fail-fast default.
+            $release = app(StoreOperationLock::class)->acquire($store->id, waitSeconds: 5);
+        } catch (OperationFailed) {
+            throw new TenantAccessDenied('storefront_operation_busy', 409);
+        }
         $context = app(TenantContext::class);
         $default = DB::getDefaultConnection();
         $guard = Auth::getDefaultDriver();
