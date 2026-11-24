@@ -65,6 +65,21 @@ identity inside `TenantExecution`, and runs `TenantMigrator` plus only
 validate existing principals, profiles and membership identities before resuming.
 The web gate stays closed; synthetic catalogs and HTTP activation follow later.
 
+The `catalog` step requires the same private account file, with three newly
+generated customer accounts per shop (retail, dual role and wholesale). It refuses
+an already used tenant, inserts five clearly labelled synthetic products plus
+code-generated DEMO image placeholders in tenant-private storage, and enables
+only these preview settings. A committed seed-version marker prevents reseeding
+or replacing data. Real Doctor Bike data, photos and credentials are never read.
+
+The `activate` step verifies all migrations and preview markers, then exercises
+the actual HTTP kernel before writing the activation marker. Checks include
+startup, home/catalog, customer sessions, role selection, minimum quantities,
+5/6/10/11 quantity pricing, quote/confirm/replay, pre-delivery cancellation/replay,
+stock release and rejection of the other shop's token. All order effects are
+confined to the synthetic tenants. It logs status/check names, never passwords or
+tokens. Real HTTPS checks and phone installation are still separate evidence.
+
 An inactive owned staging gate can be replaced using `deploy_files.py --previous`
 with its exact prior release manifest. The public file checksum and htaccess must
 match, no activation marker may exist, and only this platform's front controller

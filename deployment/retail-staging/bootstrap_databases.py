@@ -12,7 +12,7 @@ from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new, exists
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('step', choices=['claim', 'central', 'tenants'])
+    parser.add_argument('step', choices=['claim', 'central', 'tenants', 'catalog', 'activate'])
     parser.add_argument('--profiles', type=Path, required=True)
     parser.add_argument('--release', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
@@ -24,7 +24,7 @@ def main():
     if release['domain'] != DOMAIN or release['public_root'] != PUBLIC:
         raise ValueError('Unexpected staging scope')
     access = None
-    if args.step == 'tenants':
+    if args.step in ['tenants', 'catalog', 'activate']:
         if not args.access:
             raise ValueError('Private access file required for synthetic accounts')
         access = json.loads(args.access.read_text(encoding='utf-8-sig'))
@@ -36,7 +36,7 @@ def main():
     if identity.get('username') != 'u227071417':
         raise ValueError('Unexpected hosting account')
     sources = {name: (Path(__file__).parent/name).read_bytes()
-               for name in ['bootstrap_databases.php', 'initialize_tenants.php']}
+               for name in ['bootstrap_databases.php', 'initialize_tenants.php', 'seed_preview.php', 'activate_preview.php']}
     version = hashlib.sha256(b''.join(sources.values())).hexdigest()
     operator_dir = PRIVATE+'/shared/bootstrap-'+version
     target = operator_dir+'/bootstrap_databases.php'

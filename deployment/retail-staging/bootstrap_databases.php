@@ -73,7 +73,7 @@ $step = $argv[1] ?? '';
 $migrationName = null;
 ob_start();
 try {
-    stagingAssert(in_array($step, ['claim', 'central', 'tenants'], true), 'invalid_step');
+    stagingAssert(in_array($step, ['claim', 'central', 'tenants', 'catalog', 'activate'], true), 'invalid_step');
     $input = json_decode(stream_get_contents(STDIN), true, 24, JSON_THROW_ON_ERROR);
     stagingAssert(($input['profiles']['domain'] ?? null) === STAGING_DOMAIN, 'domain_mismatch');
     $release = $input['release']['private_release'] ?? '';
@@ -209,8 +209,12 @@ try {
             stagingReport(['step' => 'central', 'complete' => true,
                 'migration_count' => Illuminate\Support\Facades\DB::connection('platform')->table('migrations')->count(),
                 'application_active' => false]);
-        } else {
+        } elseif ($step === 'tenants') {
             require __DIR__.'/initialize_tenants.php';
+        } elseif ($step === 'catalog') {
+            require __DIR__.'/seed_preview.php';
+        } else {
+            require __DIR__.'/activate_preview.php';
         }
     }
     ob_end_clean();
@@ -221,6 +225,7 @@ try {
     $state = (string) $error->getCode();
     stagingReport(['step' => $step, 'error' => 'staging_bootstrap_failed', 'type' => get_class($error),
         'file' => basename($error->getFile()), 'line' => $error->getLine(),
+        'vendor_code' => $error instanceof PDOException ? ($error->errorInfo[1] ?? null) : null,
         'migration' => $migrationName, 'sqlstate' => preg_match('/^[A-Z0-9]{5}$/', $state) ? $state : null,
         'guard' => $error instanceof RuntimeException && preg_match('/^[a-z_]{1,70}$/D', $error->getMessage()) ? $error->getMessage() : null]);
     exit(2);
