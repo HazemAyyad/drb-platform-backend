@@ -10,6 +10,22 @@ use Illuminate\Support\Facades\DB;
 
 stagingAssert(isset($claim, $input, $release, $savedRelease) && app()->runningInConsole()
     && config('platform.mode') === 'platform', 'operator_context_required');
+// Private diagnostics keep only exception type and numeric driver code. The
+// normal public API still exposes no connection details or exception messages.
+app()->bind('db.connector.mysql', static fn () => new class extends Illuminate\Database\Connectors\MySqlConnector
+{
+    public function connect(array $config)
+    {
+        try {
+            return parent::connect($config);
+        } catch (Throwable $error) {
+            stagingReport(['step' => 'activate', 'check' => 'mysql_connection_diagnostic',
+                'type' => get_class($error), 'vendor_code' => $error instanceof PDOException ? ($error->errorInfo[1] ?? null) : null,
+                'sqlstate' => (string) $error->getCode()]);
+            throw $error;
+        }
+    }
+});
 
 function previewRequest(string $label, string $method, string $path, array $store, array $body = [], ?string $token = null,
     int $expected = 200, ?string $accountRole = null): array
