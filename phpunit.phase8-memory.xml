@@ -11,6 +11,7 @@
             <file>tests/Feature/Phase8/CustomerSessionTest.php</file>
             <file>tests/Feature/Phase8/CustomerCollectionsTest.php</file>
             <file>tests/Feature/Phase8/CustomerOrdersTest.php</file>
+            <file>tests/Feature/Phase8/CheckoutLifecycleTest.php</file>
             <file>tests/Feature/Phase8/CustomerProfileTest.php</file>
             <file>tests/Feature/Phase8/CustomerRecoveryTest.php</file>
             <file>tests/Feature/Phase8/CustomerCommerceTest.php</file>
