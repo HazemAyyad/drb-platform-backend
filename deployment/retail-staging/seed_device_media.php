@@ -97,8 +97,12 @@ try {
                         'source_type' => 'store_specific', 'store_media_path' => $relative, 'media_metadata' => $metadata,
                         'is_main' => false, 'is_visible' => true, 'sort_order' => 10, 'created_at' => now(), 'updated_at' => now()]);
                 } else {
+                    $actualMetadata = json_decode($rows[0]->media_metadata, true, 8, JSON_THROW_ON_ERROR);
+                    $expectedMetadata = json_decode($metadata, true, 8, JSON_THROW_ON_ERROR);
+                    ksort($actualMetadata);
+                    ksort($expectedMetadata);
                     mediaAssert((int) $rows[0]->online_store_listing_id === 1
-                        && json_decode($rows[0]->media_metadata, true) === json_decode($metadata, true), 'existing_fixture_changed');
+                        && $actualMetadata === $expectedMetadata, 'existing_fixture_changed');
                 }
 
                 return ['store' => $slug, 'video_sha256' => $input['sha256'], 'synthetic_only' => true, 'media_ready' => true];
