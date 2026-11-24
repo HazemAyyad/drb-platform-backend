@@ -36,6 +36,7 @@ return [
     'inventory_audit_token' => env('INVENTORY_AUDIT_TOKEN'),
     // Expand this audited compatibility surface only alongside isolation and
     // side-effect tests. Customer APIs, uploads, jobs and integrations stay shut.
-    'tenant_routes' => ['POST api/me', 'GET api/app/settings', 'POST api/update/profile'],
+    'tenant_routes' => ['POST api/me', 'GET api/app/settings', 'POST api/update/profile',
+        'GET api/online-store/sales-policy', 'PUT api/online-store/sales-policy'],
     'tenant_rate_limit' => 120,
 ];

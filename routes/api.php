@@ -145,6 +145,9 @@ use App\Http\Controllers\API\SmartSceneController;
 
 // public routes
 
+Route::get('/online-store/sales-policy', [\App\Http\Controllers\API\OnlineStore\SalesPolicyController::class, 'show'])->middleware('auth:sanctum');
+Route::put('/online-store/sales-policy', [\App\Http\Controllers\API\OnlineStore\SalesPolicyController::class, 'update'])->middleware('auth:sanctum');
+
     Route::get('/whatsapp/webhook', [WhatsAppWebhookController::class, 'verify']);
     Route::post('/whatsapp/webhook', [WhatsAppWebhookController::class, 'handle']);
     Route::get('/meta/messaging/webhook', [MetaMessagingWebhookController::class, 'verify']);
