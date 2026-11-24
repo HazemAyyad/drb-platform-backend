@@ -1,27 +1,21 @@
-# تسليم Android build2 بالرابط التجريبي الفعلي
+# تسليم Android build3 وتصحيح نافذة البداية
 
-**تحديث 24 نوفمبر 2026 — البيئة التجريبية جاهزة لفحص الهاتف:** أذن المستخدم صراحة برفع المنصة على `https://retail-platform.dr-bike.shop/` وتجهيز ثلاث قواعد جديدة فارغة فقط، بعد إنشائه الدومين والقواعد من hPanel. اكتملت التهيئة المعزولة و68 فحص HTTP داخليًا و77 فحص HTTPS فعليًا و6 فحوص روابط. بُني التطبيقان Android Debug 0.1.0/build2 من Store commit `6d77339` النظيف بالرابط الفعلي. بقي فحص الجهاز وروابط OS والوسائط الحقيقية؛ iOS لاحقًا. لا Push أو نشر Google Play أو استعمال لبيانات Doctor Bike. [تقرير الرفع والفحص الحالي](PHASE8_STAGING_DEPLOYMENT_REPORT_AR.md). هذا التصريح خاص بالبيئة الجديدة ويتقدم على منع الرفع التجريبي في اللقطات السابقة، دون توسيع إذن الاختبارات المحلية إلى قاعدة محفوظة أو السماح بلمس الاستضافة القائمة.
+**تحديث 24 نوفمبر 2026 — بدأ فحص Android الفعلي:** ثبتت نسختا build3 من Store commit `460e2be` النظيف بجانب الأصل، مع استعادة الحسابات واعتماد Android لروابط الدومين. نجح الشراء والإلغاء التجريبيان على Doctor Bike Preview في build2، وحد الكمية وسعر الجملة في المتجرين، وتبديل الدور واللغات على التميّز. أصلح قفل طلبات البداية على الخادم من Backend `356fa876`، وأزيل الشعار المقصوص المكرر في نافذة بدء Android دون تغيير سبلاش Flutter. تبقى فحوص الوسائط والأذونات والانقطاع والروابط السلبية؛ المرحلة8 غير مغلقة. iOS لاحقًا. لا Push أو نشر Play أو بيانات Doctor Bike. [نتائج الجهاز والباقي](PHASE8_ANDROID_DEVICE_REPORT_AR.md).
 
-## ملفات Android الجديدة
+مصدر النسختين `460e2be71e239fa315a97515088b35ad407a2fef` نظيف، البيئة `https://retail-platform.dr-bike.shop/`. نجح pub get المقيد بالقفل وبناء Debug arm64 والتحقق من الهوية والشعار وSHA256. لا تغيير dependencies أو تجاوز TLS أو فحص Android. build2 السابق موثق في تقرير الرفع كأثر تاريخي؛ build1 على platform.example قديم.
 
-كلاهما Debug arm64، 0.1.0/build2، مصدر Store `6d7733995fd71d487e768126ca49b1b4e40d3dc1` مع source_dirty=false، وبالبيئة `https://retail-platform.dr-bike.shop/`. build1 القديم يشير إلى platform.example ولا يستخدم لفحص الربط.
+### store-a-preview
 
-### Doctor Bike Preview
+- الحزمة `com.retailplatform.preview.storea`؛ Android Debug arm64 0.1.0/build3.
+- [APK](C:/flutter_projects/retail-platform-store-app/.phase8/store-a-preview/5edbbadf-a9ee-4bcb-95a2-89d5c97e62bd/store-a-preview.apk)؛ [manifest](C:/flutter_projects/retail-platform-store-app/.phase8/store-a-preview/5edbbadf-a9ee-4bcb-95a2-89d5c97e62bd/manifest.json).
+- SHA256 `f7038e6abfe0f4a291bbe17430a4274230b1fcf9c9b2935df9c6e5db5a1bd96e`؛ الحجم 133,134,576 بايت.
 
-- الحزمة `com.retailplatform.preview.storea`.
-- [APK](C:/flutter_projects/retail-platform-store-app/.phase8/store-a-preview/dabfffef-744b-4901-bb12-6c010bb079d8/store-a-preview.apk)؛ [manifest](C:/flutter_projects/retail-platform-store-app/.phase8/store-a-preview/dabfffef-744b-4901-bb12-6c010bb079d8/manifest.json).
-- الحجم 133,133,915 بايت؛ SHA256 `11cf21a6b201f0b70a7cc56f6e71ce44475a7d8f4f5ed698db7f48e12da8a1a7`.
+### altamayoz-preview
 
-### التميّز للاستيراد والتوزيع
+- الحزمة `com.retailplatform.preview.altamayoz`؛ Android Debug arm64 0.1.0/build3.
+- [APK](C:/flutter_projects/retail-platform-store-app/.phase8/altamayoz-preview/b4d9f730-5b14-4666-b57a-864bfab5bb73/altamayoz-preview.apk)؛ [manifest](C:/flutter_projects/retail-platform-store-app/.phase8/altamayoz-preview/b4d9f730-5b14-4666-b57a-864bfab5bb73/manifest.json).
+- SHA256 `c8dff6d2f05390bc461a96676a71bd66a562cfa2fe055610f20757c1c083ee87`؛ الحجم 135,402,768 بايت.
 
-- الحزمة `com.retailplatform.preview.altamayoz`.
-- [APK](C:/flutter_projects/retail-platform-store-app/.phase8/altamayoz-preview/05ebe44e-37c9-473c-8fe9-bbb93a6e99ab/altamayoz-preview.apk)؛ [manifest](C:/flutter_projects/retail-platform-store-app/.phase8/altamayoz-preview/05ebe44e-37c9-473c-8fe9-bbb93a6e99ab/manifest.json).
-- الحجم 135,402,251 بايت؛ SHA256 `98a86d0be61797d9fa09f1e0b4f1ace7a90f1d0dd0915709fa82cbdc3efae45a`.
+التغيير يزيل الشعار المقصوص المكرر في نافذة Android فقط، ويُبقي أيقونة الهاتف وسبلاش Flutter. ثبت التطبيقان كتحديث يحفظ بيانات التجربة؛ نجح بدء الرئيسية واستعادة الحسابين، وAndroid يثبت domain verified لكليهما، وفتح رابط المنتج الصحيح في كل تطبيق. التوقيع نفسه المعتمد في assetlinks.
 
-تحقق aapt2 للاسم والحزمة والإصدار وprofile والشعار المضمّن، وتحقق apksigner من التوقيع، ثم أعيد حساب SHA256 للملفين. لا ترقية dependencies أو bypass لفحص Android. ظهرت تحذيرات التوافق المستقبلية المعتادة؛ اكتمل البناءان. قيمة checkout_enabled=false في manifest تحفظ ثابت لأداة البناء، ويقرأ التطبيق التشغيل الفعلي من bootstrap؛ فحص الخادم أثبت checkout=true للمتجرين.
-
-التصميم لم يتغير. Rive/SVG وكود splash.dart لدكتور بايك مطابقون للأصل؛ PNG التميّز مطابق للمرفق byte-for-byte، SHA256 `56d72172933d9b84515c1563d8a94111f61b4c7ea0b1f87067dabbaaa75600ca`. الريبو الأصلي Laravel بقيab799fa، والإدارة471c3afb، والمتجرbca71c6 مع android/build/ غير المتتبع السابق فقط.
-
-## التالي على الهاتف
-
-صل الهاتف وفعّل USB debugging ووافق على نافذة الثقة؛ يجب أن يظهر device في ADB. نثبت التطبيقين بجانب الأصل دون مسح بياناته، ثم نفحص البداية والواجهة والشراء/الأدوار والحدود والعزل، والصور الفعلية والفيديو والروابط وإعادة التشغيل والتخزين المشفر، وفق PHASE8_ANDROID_DEVICE_CHECKLIST_AR.md. لا تثبيت أو فحص جهاز في هذه الدفعة. لا نشر Play/AAB أو نقل Doctor Bike أو تكاملات المرحلة9.
+ملفات splash.dart وRive وSVG لدكتور بايك مطابقة للأصل، وشعار التميّز مطابق للمرفق دون إعادة رسم. يبقى تقرير الجهاز مرجعًا للحالات المثبتة وغير المنفذة؛ لا Play أو iOS أو نقل بيانات Doctor Bike.
