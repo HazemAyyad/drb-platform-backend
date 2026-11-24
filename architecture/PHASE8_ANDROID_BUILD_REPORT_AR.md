@@ -1,21 +1,21 @@
-# تسليم Android build3 وتصحيح نافذة البداية
+# تسليم Android build5 — ملفات بناء مؤقتة على F
 
-**تحديث 24 نوفمبر 2026 — بدأ فحص Android الفعلي:** ثبتت نسختا build3 من Store commit `460e2be` النظيف بجانب الأصل، مع استعادة الحسابات واعتماد Android لروابط الدومين. نجح الشراء والإلغاء التجريبيان على Doctor Bike Preview في build2، وحد الكمية وسعر الجملة في المتجرين، وتبديل الدور واللغات على التميّز. أصلح قفل طلبات البداية على الخادم من Backend `356fa876`، وأزيل الشعار المقصوص المكرر في نافذة بدء Android دون تغيير سبلاش Flutter. تبقى فحوص الوسائط والأذونات والانقطاع والروابط السلبية؛ المرحلة8 غير مغلقة. iOS لاحقًا. لا Push أو نشر Play أو بيانات Doctor Bike. [نتائج الجهاز والباقي](PHASE8_ANDROID_DEVICE_REPORT_AR.md).
+**تحديث 24 نوفمبر2026 — اكتملت دفعة الفحص الأساسية على الجوال:** النسختان الحاليتان build5 من Store `c26a689` النظيف، مثبتتان بجانب الأصل. نجح الطلب والإلغاء في المتجرين، واستعادة تأكيد مقطوع قبل HTTP دون تكرار، وسلة ضيف دون شبكة ودمجها الصريح، ورفع وعرض الصور الخاصة، والفيديو والتقديم وfullscreen، وروابط المنتج والاستعادة والعزل. تبقى مصفوفة الحالات الطرفية المسجلة في تقرير الجهاز؛ لا نعلن إغلاق8 بالكامل. البناء المؤقت على F والكود وGit على C. iOS لاحقًا، ولا Push أو Play أو بيانات Doctor Bike. [النتائج والباقي](PHASE8_ANDROID_DEVICE_REPORT_AR.md).
 
-مصدر النسختين `460e2be71e239fa315a97515088b35ad407a2fef` نظيف، البيئة `https://retail-platform.dr-bike.shop/`. نجح pub get المقيد بالقفل وبناء Debug arm64 والتحقق من الهوية والشعار وSHA256. لا تغيير dependencies أو تجاوز TLS أو فحص Android. build2 السابق موثق في تقرير الرفع كأثر تاريخي؛ build1 على platform.example قديم.
+مصدر النسختين `c26a68913e8d32a21d008e62364dd88f349a7236` نظيف؛ Debug arm64 و0.1.0/build5، البيئة `https://retail-platform.dr-bike.shop/`. نجحت هوية aapt2 والـprofile والشعار وSHA256، والتوقيع نفسه في assetlinks. ثبت التطبيقان كتحديث بجانب الأصل؛ build4 وbuild3 في التقارير السابقة آثار تاريخية.
 
 ### store-a-preview
 
-- الحزمة `com.retailplatform.preview.storea`؛ Android Debug arm64 0.1.0/build3.
-- [APK](C:/flutter_projects/retail-platform-store-app/.phase8/store-a-preview/5edbbadf-a9ee-4bcb-95a2-89d5c97e62bd/store-a-preview.apk)؛ [manifest](C:/flutter_projects/retail-platform-store-app/.phase8/store-a-preview/5edbbadf-a9ee-4bcb-95a2-89d5c97e62bd/manifest.json).
-- SHA256 `f7038e6abfe0f4a291bbe17430a4274230b1fcf9c9b2935df9c6e5db5a1bd96e`؛ الحجم 133,134,576 بايت.
+- الحزمة `com.retailplatform.preview.storea`؛ Debug arm64، 0.1.0/build5.
+- [APK](F:/retail-platform-build-cache/store-a-preview/7a0edc87-b2ed-4818-9325-8d51e8b345f4/store-a-preview.apk)؛ [manifest](F:/retail-platform-build-cache/store-a-preview/7a0edc87-b2ed-4818-9325-8d51e8b345f4/manifest.json).
+- SHA256 `84071fde2f30f461eb1352bff18efb93b1790455b0f46eb4cd89747874e925f5`؛ الحجم 133,134,852 بايت.
 
 ### altamayoz-preview
 
-- الحزمة `com.retailplatform.preview.altamayoz`؛ Android Debug arm64 0.1.0/build3.
-- [APK](C:/flutter_projects/retail-platform-store-app/.phase8/altamayoz-preview/b4d9f730-5b14-4666-b57a-864bfab5bb73/altamayoz-preview.apk)؛ [manifest](C:/flutter_projects/retail-platform-store-app/.phase8/altamayoz-preview/b4d9f730-5b14-4666-b57a-864bfab5bb73/manifest.json).
-- SHA256 `c8dff6d2f05390bc461a96676a71bd66a562cfa2fe055610f20757c1c083ee87`؛ الحجم 135,402,768 بايت.
+- الحزمة `com.retailplatform.preview.altamayoz`؛ Debug arm64، 0.1.0/build5.
+- [APK](F:/retail-platform-build-cache/altamayoz-preview/9e5ac3cb-48fa-4587-9a7e-dfdb33ad869f/altamayoz-preview.apk)؛ [manifest](F:/retail-platform-build-cache/altamayoz-preview/9e5ac3cb-48fa-4587-9a7e-dfdb33ad869f/manifest.json).
+- SHA256 `86894b01461681bcf4147eeb0f55724c60ff6a09a4921f6bf8327cbc6ad40fce`؛ الحجم 135,402,944 بايت.
 
-التغيير يزيل الشعار المقصوص المكرر في نافذة Android فقط، ويُبقي أيقونة الهاتف وسبلاش Flutter. ثبت التطبيقان كتحديث يحفظ بيانات التجربة؛ نجح بدء الرئيسية واستعادة الحسابين، وAndroid يثبت domain verified لكليهما، وفتح رابط المنتج الصحيح في كل تطبيق. التوقيع نفسه المعتمد في assetlinks.
+المشروع وGit في `C:/flutter_projects/retail-platform-store-app`؛ الأمر يستعمل `--output-root F:/retail-platform-build-cache` فقط للنسخ المؤقتة والـAPK. إعدادات Android/Flutter العامة قد تستهلك C، ولم تُنقل كل كاشات الأدوات. لم يُنقل المشروع أو يُمسح الكود.
 
-ملفات splash.dart وRive وSVG لدكتور بايك مطابقة للأصل، وشعار التميّز مطابق للمرفق دون إعادة رسم. يبقى تقرير الجهاز مرجعًا للحالات المثبتة وغير المنفذة؛ لا Play أو iOS أو نقل بيانات Doctor Bike.
+build5 يشمل إزالة شعار Android المكرر، وتصحيح خروج الحساب وترجمة cancel/login-required. لا تغيير splash.dart أوRive/SVG الأصليين ولا PNG المرفق. لا TLS bypass أو ترقية dependencies. إثبات الجهاز وحدوده في تقرير النتائج؛ لا iOS أوPlay أوPush.

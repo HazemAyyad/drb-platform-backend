@@ -1,61 +1,77 @@
-# نتائج فحص Android — المرحلة8 قيد الاستكمال
+# نتائج فحص Android — الدفعة الأساسية مكتملة والحالات الطرفية مفتوحة
 
-24 نوفمبر2026. هذه نتائج الجهاز، وليست إغلاقًا للمرحلة8. بيئة التجربة وحدها `https://retail-platform.dr-bike.shop/`؛ حسابات ومنتجات وطلبات مصطنعة. لا بيانات Doctor Bike أو ناقل أو دفع خارجي أو Push أو Google Play. Android أولًا وiOS مؤجل.
+24 نوفمبر2026. لا يعتبر هذا إغلاقًا شاملًا للمرحلة8. جميع الحسابات والمنتجات والطلبات مصطنعة على `https://retail-platform.dr-bike.shop/` فقط. لا بيانات Doctor Bike أو دفع أو شحنة حقيقية أو نشر Play أو Push. iOS مؤجل بقرار المستخدم.
 
-## الجهاز والنسخ
+## الجهاز والبناء الحالي
 
-الهاتف المصرح في ADB: Xiaomi 2201117SI، serial `ZD4DMV5L7TEUQ45H`، Android13/API33، شاشة1080×2400. ثبت التطبيقان بـ`adb install -r` دون مسح بياناتهما أو استبدال التطبيق الأصلي `com.mahm.doctor_bike`.
-
-مصدر النسختين الحاليتين `460e2be71e239fa315a97515088b35ad407a2fef`، و`source_dirty=false`، وprofile بالرابط الحقيقي. فحص aapt2 لهوية APK وprofile والشعار المضمن، ثم أعيد حساب SHA256.
+Xiaomi 2201117SI، serial `ZD4DMV5L7TEUQ45H`، Android13/API33،1080×2400. ثبت التطبيقان بـ`adb install -r` بجانب `com.mahm.doctor_bike` دون تغييره أو مسح بياناته. build5 من Store commit `c26a68913e8d32a21d008e62364dd88f349a7236`، `source_dirty=false`، profile بالرابط الفعلي، aapt2/embedded-profile/logo/SHA256 ناجحة، وapksigner يطابق شهادة assetlinks. Android أظهر domain verified للنسختين بعد التحديث.
 
 ### store-a-preview
 
-- الحزمة `com.retailplatform.preview.storea`؛ Android Debug arm64 0.1.0/build3.
-- [APK](C:/flutter_projects/retail-platform-store-app/.phase8/store-a-preview/5edbbadf-a9ee-4bcb-95a2-89d5c97e62bd/store-a-preview.apk)؛ [manifest](C:/flutter_projects/retail-platform-store-app/.phase8/store-a-preview/5edbbadf-a9ee-4bcb-95a2-89d5c97e62bd/manifest.json).
-- SHA256 `f7038e6abfe0f4a291bbe17430a4274230b1fcf9c9b2935df9c6e5db5a1bd96e`؛ الحجم 133,134,576 بايت.
+- الحزمة `com.retailplatform.preview.storea`؛ Debug arm64، 0.1.0/build5.
+- [APK](F:/retail-platform-build-cache/store-a-preview/7a0edc87-b2ed-4818-9325-8d51e8b345f4/store-a-preview.apk)؛ [manifest](F:/retail-platform-build-cache/store-a-preview/7a0edc87-b2ed-4818-9325-8d51e8b345f4/manifest.json).
+- SHA256 `84071fde2f30f461eb1352bff18efb93b1790455b0f46eb4cd89747874e925f5`؛ الحجم 133,134,852 بايت.
 
 ### altamayoz-preview
 
-- الحزمة `com.retailplatform.preview.altamayoz`؛ Android Debug arm64 0.1.0/build3.
-- [APK](C:/flutter_projects/retail-platform-store-app/.phase8/altamayoz-preview/b4d9f730-5b14-4666-b57a-864bfab5bb73/altamayoz-preview.apk)؛ [manifest](C:/flutter_projects/retail-platform-store-app/.phase8/altamayoz-preview/b4d9f730-5b14-4666-b57a-864bfab5bb73/manifest.json).
-- SHA256 `c8dff6d2f05390bc461a96676a71bd66a562cfa2fe055610f20757c1c083ee87`؛ الحجم 135,402,768 بايت.
+- الحزمة `com.retailplatform.preview.altamayoz`؛ Debug arm64، 0.1.0/build5.
+- [APK](F:/retail-platform-build-cache/altamayoz-preview/9e5ac3cb-48fa-4587-9a7e-dfdb33ad869f/altamayoz-preview.apk)؛ [manifest](F:/retail-platform-build-cache/altamayoz-preview/9e5ac3cb-48fa-4587-9a7e-dfdb33ad869f/manifest.json).
+- SHA256 `86894b01461681bcf4147eeb0f55724c60ff6a09a4921f6bf8327cbc6ad40fce`؛ الحجم 135,402,944 بايت.
 
-## النتائج الفعلية
+**المشروع لم يُنقل:** الكود وGit في `C:/flutter_projects/retail-platform-store-app`؛ `--output-root F:/retail-platform-build-cache` يجهز نسخة مصدر مؤقتة مستقلة دون .env أو مفاتيح، ويحفظ APK وmanifest هناك. قد تبقى كاشات الأدوات العامة على C. لا حذف واسع للمشاريع أو مجلد .codex.
 
-| الحالة | النتيجة وحدود الإثبات |
+## ما ثبت فعليًا
+
+| الحالة | النتيجة وحدودها |
 |---|---|
-| تثبيت النسختين بجانب الأصل | نجح؛ هوية مستقلة لكل محل، بلا منتقي محلات |
-| بدء Doctor Bike Preview | ظهر السبلاش الأصلي في دفعة build2؛ build3 أعاد فتح الرئيسية واستعاد حساب retail |
-| شعار التميّز | PNG المرفق ظهر في onboarding في build2؛ بقي مطابقًا للمرفق حرفيًا داخل APK build3 |
-| الشعار المقصوص قبل التطبيق | التقطت صورة فعلية له في نافذة Android قبل Flutter؛ أزيل تكرار الشعار في build3، مع نافذة بيضاء حتى أول إطار |
-| حدود الكمية | المنتج1 يبدأ5 ولا ينقص عنها؛ الزيادة6 صالحة. ليست مضاعفات5 |
-| تسعير الكمية | عند10: Doctor Bike Preview من100 إلى80 للوحدة؛ التميّز من120 إلى100. نتائج UI في build2 |
-| تسجيل الدخول | حساب retail في Doctor Bike Preview وحساب dual في التميّز عبر UI، وبقيا بعد إغلاق العملية وإعادة التشغيل والترقية إلى build3 |
-| تغيير الدور | اختيار الجملة من قائمة التميّز نجح، ثم فتح المنتج؛ عند إعادة التشغيل يعود الدور الافتراضي للتجزئة حاليًا. لا ندعي حفظ اختيار الدور |
-| الطلب الفعلي على الجوال | build2، Doctor Bike Preview: عنوان محفوظ في نابلس، شحن20، دفع عند الاستلام، 5×100+20=520؛ أنشئ الطلب المصطنع4/0000004 وظهر نجاحه وتفاصيله |
-| الإلغاء | ألغي الطلب4 من UI قبل التسليم، وظهرت الحالة ملغى وسجل الحدث. لا شحنة خارجية أو مال حقيقي |
-| روابط OS | `pm get-app-links` أظهر verified للمتجرين في build3؛ رابط المنتج1 الدافئ فتح التطبيق الصحيح لكل محل مع UUID، ثم ظهر المحتوى الصحيح |
-| التخزين | ملفات shared_prefs للنسختين: لا token بنمط rsc_ مكشوف، وFlutterSecureStorage يحتوي metadata للتشفير AndroidX. هذا فحص محدود وليس تدقيقًا كاملًا للتخزين |
-| اللغات والثيم | فحص قائمة الحساب ar/en/he في التميّز وتغير RTL/LTR، ثم أُعيدت العربية. فُعّل الوضع الداكن وبقي مفتاحه مفعّلًا بعد إعادة التشغيل والترقية؛ لم تُفحص كل الشاشات بهذه الحالات |
-| بدء الطلبات المتزامنة | بعد التصحيح:9 GET في3 دفعات نجحت200، ثم6 GET متزامنة للمتجرين نجحت200 مع تطابق UUID |
+| البداية والهوية | نسختان مستقلتان بلا منتقي محلات. سبلاش Doctor Bike الأصلي وPNG التميّز محفوظان؛ أزيل الشعار المقصوص الإضافي من نافذة Android في build3 واستمر التصحيح في build5 |
+| تسجيل الدخول | retail على Store A وdual على التميّز عبر UI؛ استعادة الحساب عند تفعيل تذكرني، وعزل الحزمتين |
+| الحد الأدنى | المنتج1 يبدأ5 ولا ينقص عنها؛6 مقبولة، وليست مضاعفات5 |
+| سعر الكمية | Store A:100 للوحدة ثم80 عند10؛ التميّز120 ثم100 عند10، عبر UI. صاحب المحل يحدد القناة والحد والأهلية |
+| الحساب المعتمد | تبديل dual للجملة من قائمة التميّز نجح. بعد التشغيل يعود الدور الافتراضي للتجزئة؛ لا ندعي حفظ اختيار الدور.12 فحص HTTPS إضافية للمنتج2 عند9/10/11، retail غير معتمد وdual seller معتمد في المتجرين، نجحت الأسعار السلطوية |
+| شراء Store A | طلب4 في build2،5×100+20=520، COD وعنوان محفوظ؛ ألغي عبر UI قبل التسليم |
+| شراء التميّز | build4، حساب dual، عنوان QA محفوظ، طلب3/0000003 بقيمة5×120+20=620؛ نجاح وتفاصيل وإلغاء عبر UI قبل التسليم |
+| تأكيد مقطوع | build3: breakpoint فعلي بعد كتابة checkpoint المشفر وقبل POST confirm، ثم force-stop. بعد التشغيل عرض محاولة معلقة دون إرسال تلقائي. متابعة يدوية أنشأت طلب5/0000005 مرة واحدة، ثم ألغي عبر UI. HTTPS أثبت وجود طلب5 واحد فقط |
+| سلة الضيف | خروج ثم إضافة5؛ إيقاف Wi-Fi مع mobile data أصلًا مغلق، زيادة6 نجحت محليًا. أُعيدت إعدادات الشبكة الأصلية. بعد الدخول ظهرت موافقة الدمج، ولم تُضف الكمية قبل تأكيدها؛ بعد التأكيد ظهرت6 وقيمة600 مرة واحدة |
+| الصور الخاصة | منتقي Android: إلغاء اختيار avatar أبقى الملف كما هو؛ اختيار PNG التجريبي رفعه وعرضه avatar. صورتا دعم بدون تعليق ومع تعليق أُرسلتا وظهرتا في محادثتين؛ إعادة فتح المحادثة في build5 عرضت الصورة كاملة.3 قراءات HTTPS للصور طابقت hash/bytes وهوية المحل |
+| الأذونات | استُخدم منتقي النظام دون صلاحية قراءة عامة للصور في التطبيق؛ POST_NOTIFICATIONS غير ممنوح. لا ندعي اختبار نافذة رفض media permission لم يطلبها Android13 في هذا المسار |
+| فيديو حقيقي قابل للفك | MP4 مصطنع12 ثانية،640×360/H264؛ تثبيته في مساحة كل محل الجديد فقط. تشغيل ثم توقف عند0:03، تقديم0:06، فتح fullscreen وإغلاقه على الهاتف. HTTP كامل200 وRange206 مرتين و416 خارج الملف لكل محل،8 فحوص ناجحة |
+| روابط المنتج | رابط بارد فتح المنتج1 الصحيح، وروابط دافئة للمتجرين. رابط التميّز المرسل عمدًا إلى تطبيق Store A رُفض برسالة محل آخر |
+| روابط الاستعادة | التميّز: الرابط البارد والدافئ فتح الشاشة المرتبطة بالمحل. المستخدم المسجل تلقى شرط الخروج، ثم الضيف رأى نموذج البريد. لم يرسل بريد أو OTP ولم نغير كلمة المرور |
+| عزل الدعم والصور | توكن محل آخر مرفوض401، header مخالف403، صورة بلا جلسة401، وinbox حساب التميّز خالٍ من محادثات Store A. لا يسمح للزبون برؤية حساب آخر |
+| اللغات والثيم | فحص قائمة الحساب ar/en/he وRTL/LTR، مفتاح dark محفوظ بعد إعادة التشغيل. تكبير خط1.3 في الرئيسية وقائمة الضيف على التميّز؛ أعيد font_scale إلى1.0. لا تعميم على كل الشاشات |
+| خروج build5 | اختبر على Store A: عاد للضيف، اختفى البريد الخاص ولم يظهر storeLoginRequired الخام؛ رابط الدومين بقي verified. خروج التميّز في build4 نجح كذلك |
+| التخزين | shared_prefs لنسختي التجربة بلا rsc_ مكشوف، وFlutterSecureStorage يحتوي metadata تشفير AndroidX. checkpoint استعادته التطبيق فعليًا؛ ليس تدقيقًا شاملًا لنظام Android |
 
-## التصحيحات المحفوظة
+## التصحيحات والاختبارات
 
-1. Backend `356fa8769383d7e5dfb849e6d66f8d6c03018f05`: كانت طلبات categories/catalog/home المتوازية تتنافس على GET_LOCK بانتظار0، فتظهر شاشة خطأ البداية رغم نجاح كل طلب منفرد. قراءة المتجر تنتظر حتى5 ثوانٍ؛ تبقى عمليات إدارة المحلات على الانتظار الافتراضي0. فشل الانتظار يعاد كخطأ متجر مضبوط409 بدل500. فحص وحدة3 حالات/7assertions دون PDO، وفحوص RAM للقراءة10/2090 نجحت. نشر الملفين فقط مع تحقق hashes ونسخة احتياطية خاصة؛ سجل التصحيح في runtime_patches دون ادعاء تغيير source_revision الأساسي أو إعادة migrations.
-2. Store `460e2be`: أداة البناء كانت تضيف store_launcher إلى launch_background وإلى windowSplashScreenAnimatedIcon. أزيل الرسم من الخلفية القديمة، واستخدم drawable شفاف صريح لـAndroid12+ حتى لا يستبدله النظام بأيقونة المتجر. أيقونة الهاتف وسبلاش Flutter لم يتغيرا. نجحت5 حالات لأداة البناء، ثم بنيت النسختان وثبتتا وفحصت البداية والروابط. أصل splash.dart وRive وSVG مطابق لـdoctorbike_store، وPNG التميّز مطابق للمرفق.
+- Backend `356fa876`: انتظار قفل القراءة حتى5 ثوانٍ بدل0 لمعالجة تنافس categories/catalog/home؛ عمليات الإدارة الافتراضية بقيت0. فشل مهلة القراءة409 مضبوط.3 اختبارات وحدة/7assertions بلا PDO و10 اختبارات قراءة RAM/2090assertions نجحت. رفع الملفين الخاصين فقط بbackup وhash guards، دون migrations.9 GET متزامنة في3 دفعات ثم6 للمتجرين نجحت200 والهوية.
+- Store `460e2be`: إزالة تكرار launcher من launch_background واستخدام رسم شفاف صريح لـAndroid12+، مع إبقاء أيقونة الهاتف وسبلاش Flutter. [مرجع Android](https://developer.android.com/develop/ui/views/launch/splash-screen).
+- Store `7f8e8f0`: انتظار الخروج بمؤشر مفهوم، وترجمة login-required، وحذف route الخروج ذاته عند اكتمال الطلب دون إغلاق شاشة أحدث.8 اختبارات widgets/flows نجحت وanalyze بلا ملاحظات.5 اختبارات أداة البناء نجحت. `--output-root` يسمح بالبناء المؤقت على F.
+- Store `c26a689`: ترجمة زر إلغاء دمج/حذف سلة الضيف فيar/en/he، مع إعادة اختبار حالتي regression بنجاح؛ النسخة المثبتة build5 تشمل كل التصحيحات.
+- Backend `fc603cf` و`6e19522`: أداة CLI خاصة تضيف فيديو QA فقط للمنتج المصطنع900001 في المتجرين، مع تحقق الإصدار والتفعيل وDB claims والمسارات والـhash ونسخة metadata قبل الإضافة. إعادة تشغيل الأداة نجحت دون تكرار صف الفيديو. لا تعديل للكود التنفيذي العام أو أي قاعدة قديمة.
 
-مرجع سلوك القص الخاص بالنظام: [توثيق Android](https://developer.android.com/develop/ui/views/launch/splash-screen).
+السبلاش الأصلي: splash.dart وRive وSVG مطابقون لـdoctorbike_store. PNG التميّز نفسه دون إعادة رسم. لم يُغير تصميم التطبيق. Laravel الأصليab799fa والإدارة471c3afb نظيفان، والمتجر الأصليbca71c6 مع android/build/ غير المتتبع السابق فقط؛ أعيد التحقق من الحالة.
 
-## أدلة محلية
+## الأدلة
 
-الصور وXML والفيديو محفوظة خارج Git في `C:/flutter_projects/retail-platform-store-app/.phase8/device-20261124/`. أمثلة: `native-before-1.png`، `native-after-2.png`، `store-a-native-build3.png`، `store-a-build3-restarted.png`، `altamayoz-build3-restarted.png`، `store-a-cancel-dialog.png`، `store-a-canceled.png`، `altamayoz-role-selected-current.png`، `altamayoz-profile-en.png`، `altamayoz-profile-he.png`. فحص التخزين في `private-storage-verification.json` والقراءة المتزامنة في `concurrent-both-stores.json`. لا كلمات مرور أو tokens في التقرير أو Git.
+المجلد المحلي خارج Git: `C:/flutter_projects/retail-platform-store-app/.phase8/device-20261124/`. أمثلة: `support-image-reopened-build5.png`، `video-played-paused.png`، `video-seek-six-seconds.png`، `video-fullscreen.png`، `confirmation-checkpoint-restored.png`، `interrupted-confirm-success.png`، `interrupted-order-canceled.png`، `guest-cart-offline-six.png`، `guest-merge-confirmed-six.png`، `wrong-shop-link-rejected.png`، `altamayoz-order-success.png`، `altamayoz-order-canceled.png`، `guest-recovery-no-email-dispatch.png`، `altamayoz-profile-large-font.png`.
 
-## ما بقي لإغلاق8
+ملخص JSON `device-qa-summary.json` يجمع نتائج الفيديو والصور والعزل وحدود الأهلية وقطع التأكيد. `build5-signatures.json` يثبت التوقيع. لا tokens أو كلمات مرور في التقرير أو Git؛ VM debug endpoint الخاص لا ينقل إلى Git. إعدادا الشبكة والخط أُعيدا كما كانا.
 
-- صورة Android فعلية للـavatar والدعم، إلغاء اختيارها ورفض الأذونات والخروج وتنظيف بيانات الحساب.
-- MP4 صالح من مساحة متجر التجربة: تشغيل وإيقاف وseek وfullscreen وHTTP Range. لا تُعد صور DEMO أو fixture BMFF إثبات decoder.
-- قطع التطبيق أثناء تأكيد الطلب واستعادة checkpoint دون إرسال تلقائي أو تكرار، وسلة ضيف offline ودمجها الصريح من UI مع إعادة المحاولة.
-- روابط الاستعادة الباردة والدافئة والسياق المخالف/المنتج المخفي؛ تحقق OS وحده لا يغطي هذه الحالات.
-- استكمال رحلة طلب التميّز، والحساب المعتمد وغير المعتمد عند الحدود9/10/11، والفحص المرئي للأقسام المتبقية وتكبير الخط واللغات والثيم على الشاشات الحساسة.
+## توضيح انقطاع الشبكة في آخر إعادة تشغيل
 
-لم تتكرر شاشة خطأ البداية في إعادة فتح الحسابين الحالية بعد تصحيح القفل. تبقى الحالات أعلاه غير مثبتة على الجهاز، فلا تُعلّم المرحلة8 مكتملة.
+ظهرت شاشة تعذر تجهيز المتجر في إعادة فتح أخيرة، وأكد المستخدم أن شبكة Wi-Fi المتصل بها الهاتف لم يكن فيها إنترنت حينها. بعد إعادة المحاولة فتح المحتوى؛ لم تُسجل أخطاء جديدة في Laravel (آخر خطأ بالسجل من فحص القفل السابق). هذه حالة انقطاع شبكة مؤكدة من المستخدم، وليست دليلًا على رجوع عيب القفل أو نجاح اتصال الشبكة من مجرد رمزWi-Fi.
+
+## ما بقي قبل إغلاق8 بالكامل
+
+الفحوص الأساسية التي كانت تحتاج توصيل الهاتف أُنجزت. تبقى مصفوفة الحالات الطرفية التالية بحاجة تنفيذ مستقل وتوثيق قبل تعليم المرحلة8 مكتملة:
+
+- غلق المحل أو حجب المنتج/المخزون/الأسعار أثناء quote أو وصول رد متأخر على نفس الجهاز، واختبار انتهاء الجلسة أثناء اختيار صورة ورفعها، وانقطاع upload مع retry بنفسUUID. الإثبات المحلي/HTTPS السابق لا يثبت كل تداخلات Android.
+- الفحص المرئي الكامل لكل شاشة فيar/en/he وdark والخط الكبير؛ المنفذ على الهاتف شاشات محددة، مع goldens/widgets السابقة للشاشات الأخرى.
+- فحص الحملة/الإشعار وتكرار العرض والضغط والوجهات المحجوبة من UI عندما تُزرع fixtures المناسبة؛ لا يوجد FCM حي في هذه البيئة.
+- استعادة كلمة المرور كاملة بعد توصيل sender تجريبي ضمن9؛ فتح الشاشة الحالي ليس إثبات تسليم البريد.
+
+## الشغل التالي خارج تجربة الهاتف الحالية
+
+رد موظف نفس المحل على الدعم لم يُفعّل بعد في وضع Platform: APIs الإدارة القديمة محجوبة، ويحتاج قناة إدارة مخولة ضمن9. الوصف التجاري بأن موظف نفس المحل يستطيع الرد هو السلوك المطلوب، وليس ادعاء أنه يعمل الآن. لا يظهر ذلك في إدارة Doctor Bike الأصلية ولا محل آخر. المرحلة9 تشمل sender/worker/FCM/Shiply/realtime بإعدادات منفصلة؛10 للتجربة والنقل والإطلاق بإذن واضح. لا Push أو Play أو نقل بيانات فعلية في هذه الدفعة.
