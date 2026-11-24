@@ -14,7 +14,7 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             $table->uuid('client_request_id');
             $table->char('fingerprint', 64);
-            $table->foreignId('online_store_review_id')->constrained('online_store_reviews')->restrictOnDelete();
+            $table->foreignId('online_store_review_id')->constrained('online_store_reviews', indexName: 'customer_review_request_review_fk')->restrictOnDelete();
             $table->timestamps();
             $table->unique(['store_uuid', 'user_id', 'client_request_id'], 'customer_review_request_identity');
         });

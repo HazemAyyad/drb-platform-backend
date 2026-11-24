@@ -62,6 +62,17 @@ class NewDatabaseGuards(unittest.TestCase):
         self.assertEqual('preflight_scope_or_input_rejected', json.loads(result.stdout)['error'])
         self.assertEqual('', result.stderr)
 
+    def test_actual_phase8_mysql_create_sql_has_valid_identifier_lengths_without_pdo(self):
+        php = os.environ.get('RETAIL_PHP_BINARY')
+        if not php:
+            self.skipTest('Set RETAIL_PHP_BINARY')
+        result = subprocess.run([php, str(ROOT/'check_migration_sql.php')],
+                                text=True, capture_output=True, check=True)
+        report = json.loads(result.stdout)
+        self.assertGreaterEqual(report['compiled_migrations'], 12)
+        self.assertFalse(report['database_connected'])
+        self.assertEqual([], report['invalid_identifiers'])
+
 
 if __name__ == '__main__':
     unittest.main()
