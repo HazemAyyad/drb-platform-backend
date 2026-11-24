@@ -17,20 +17,21 @@ if (preg_match('~(?:^|/)(?:\.[^/]*|vendor|app|bootstrap|config|database|resource
     echo json_encode(['code' => 'not_found']);
     exit;
 }
+$activation = @file_get_contents($privateRoot.'/shared/active-release.json');
+$settings = is_string($activation) ? json_decode($activation, true) : null;
+$active = is_array($settings) && ($settings['schema'] ?? null) === 1
+    && ($settings['release'] ?? null) === basename($release)
+    && ($settings['revision'] ?? null) === $revision
+    && ($settings['domain'] ?? null) === 'retail-platform.dr-bike.shop'
+    && is_file($release.'/.env') && is_file($release.'/vendor/autoload.php');
 if ($path === '/deployment-health' && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['service' => 'retail-platform', 'revision' => $revision,
         'code_uploaded' => true, 'dependencies_present' => @is_file($release.'/vendor/autoload.php'),
-        'application_active' => false]);
+        'application_active' => $active]);
     exit;
 }
-$activation = @file_get_contents($privateRoot.'/shared/active-release.json');
-$settings = is_string($activation) ? json_decode($activation, true) : null;
-if (!is_array($settings) || ($settings['schema'] ?? null) !== 1
-    || ($settings['release'] ?? null) !== basename($release)
-    || ($settings['revision'] ?? null) !== $revision
-    || ($settings['domain'] ?? null) !== 'retail-platform.dr-bike.shop'
-    || !is_file($release.'/.env') || !is_file($release.'/vendor/autoload.php')) {
+if (!$active) {
     http_response_code(503);
     header('Content-Type: application/json; charset=utf-8');
     header('Retry-After: 300');

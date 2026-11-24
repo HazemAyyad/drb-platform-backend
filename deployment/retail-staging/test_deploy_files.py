@@ -68,6 +68,18 @@ class StagingBoundaries(unittest.TestCase):
             self.assertTrue(health['dependencies_present'])
             self.assertFalse(health['application_active'])
             self.assertNotIn(str(private), response.stdout)
+            (private/'shared').mkdir()
+            (release/'.env').write_text('APP_ENV=staging')
+            activation = {'schema': 1, 'domain': 'retail-platform.dr-bike.shop',
+                          'revision': 'a'*40, 'release': release.name}
+            (private/'shared/active-release.json').write_text(json.dumps(activation))
+            response = subprocess.run([php, '-r', command], capture_output=True, text=True, check=True)
+            self.assertTrue(json.loads(response.stdout)['application_active'])
+            self.assertEqual('', response.stderr)
+            activation['domain'] = 'dr-bike.shop'
+            (private/'shared/active-release.json').write_text(json.dumps(activation))
+            response = subprocess.run([php, '-r', command], capture_output=True, text=True, check=True)
+            self.assertFalse(json.loads(response.stdout)['application_active'])
 
 
 if __name__ == '__main__':

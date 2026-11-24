@@ -112,8 +112,10 @@ try {
         }
         stagingNew($claimPath, json_encode($claim, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
     }
+    // A database claim survives later releases; its initial revision is provenance,
+    // while every invocation independently validates the current release manifest.
     stagingAssert(($claim['schema'] ?? null) === 1 && ($claim['domain'] ?? null) === STAGING_DOMAIN
-        && ($claim['source_revision'] ?? null) === $savedRelease['source_revision'], 'claim_scope_mismatch');
+        && preg_match('/^[a-f0-9]{40}$/D', $claim['source_revision'] ?? '') === 1, 'claim_scope_mismatch');
     // Validate ALL existing claims before any DDL/resumption.
     foreach ($connections as $role => $pdo) {
         $identity = $claim['databases'][$role] ?? [];
@@ -164,6 +166,13 @@ try {
         'TENANT_OPERATIONS_ENABLED' => 'false', 'TENANT_PROVISIONER_USERNAME' => '',
         'FIREBASE_CREDENTIALS' => '', 'STORE_PASSWORD_RESET_EXPOSE_OTP' => 'false',
         'SECURITY_CENTER_GEOLOCATION_ENABLED' => 'false', 'STORE_ANDROID_PACKAGE' => '', 'STORE_IOS_BUNDLE_ID' => ''];
+    // Only the audited Phase 8 APIs are enabled on this synthetic staging site.
+    foreach (['READ', 'ENGAGEMENT', 'HOME', 'NOTIFICATIONS', 'ACCOUNT', 'INFORMATION', 'REVIEWS',
+        'RELATED', 'AUTH', 'WHOLESALE', 'COLLECTIONS', 'ORDERS', 'CHECKOUT', 'SHIPPING',
+        'SUPPORT', 'IMAGES', 'VIDEO', 'STARTUP', 'PROFILE', 'RECOVERY', 'COUPONS', 'CANCELLATION', 'LINKS'] as $feature) {
+        $environment['PLATFORM_STOREFRONT_'.$feature.'_ENABLED'] = 'true';
+    }
+    $environment['PLATFORM_STORE_APP_REQUESTS_ENABLED'] = 'true';
     $envText = "# New isolated staging configuration. No inherited production env.\n";
     foreach ($environment as $name => $value) {
         $envText .= $name.'='.stagingEnvQuote($value)."\n";

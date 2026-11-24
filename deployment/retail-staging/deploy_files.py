@@ -72,10 +72,15 @@ def main():
     parser.add_argument('archive', type=Path)
     parser.add_argument('--revision', required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--previous', type=Path, help='Replace only an inactive gate from this exact prior release manifest')
     args = parser.parse_args()
     if not re.fullmatch('[0-9a-f]{40}', args.revision):
         parser.error('A full source commit is required')
     digest = validate_archive(args.archive)
+    previous = json.loads(args.previous.read_text(encoding='utf-8')) if args.previous else None
+    if previous and (previous.get('domain') != DOMAIN or previous.get('public_root') != PUBLIC
+                     or not re.fullmatch('[0-9a-f]{64}', previous.get('front_sha256', ''))):
+        raise ValueError('Unexpected previous staging scope')
     identity = json.load(sys.stdin)
     if identity['username'] != 'u227071417':
         raise ValueError('Unexpected hosting account')
@@ -95,8 +100,19 @@ def main():
             if sftp.normalize(PUBLIC) != PUBLIC:
                 raise RuntimeError('Public document root resolves somewhere else')
             # Inspect names only; do not open or alter the default Hostinger page.
-            if set(sftp.listdir(PUBLIC)) - {'default.php'}:
+            allowed_public = {'default.php', 'index.php', '.htaccess'} if previous else {'default.php'}
+            if set(sftp.listdir(PUBLIC)) - allowed_public:
                 raise RuntimeError('Public root is not a new empty Hostinger site')
+            if previous:
+                if exists(sftp, PRIVATE+'/shared/active-release.json'):
+                    raise RuntimeError('Code replacement requires the staging application to remain inactive')
+                with sftp.open(PUBLIC+'/index.php') as stream:
+                    old_front = stream.read()
+                with sftp.open(PUBLIC+'/.htaccess') as stream:
+                    old_rules = stream.read()
+                if (hashlib.sha256(old_front).hexdigest() != previous['front_sha256']
+                        or old_rules != (TEMPLATE_ROOT/'public.htaccess').read_bytes()):
+                    raise RuntimeError('Existing public files do not match this staging deployment')
             if exists(sftp, PRIVATE):
                 if sftp.normalize(PRIVATE) != PRIVATE:
                     raise RuntimeError('Private root must not be a symlink')
@@ -140,8 +156,21 @@ def main():
                   'front_sha256': hashlib.sha256(front.encode()).hexdigest()}
         with client.open_sftp() as sftp:
             write_new(sftp, release+'/staging-release.json', json.dumps(result, indent=2).encode(), 0o600)
-            write_new(sftp, PUBLIC+'/index.php', front.encode(), 0o644)
-            write_new(sftp, PUBLIC+'/.htaccess', (TEMPLATE_ROOT/'public.htaccess').read_bytes(), 0o644)
+            if previous:
+                # Recheck immediately before the atomic replacement. Preserve the
+                # old owned gate privately; never overwrite default.php or data.
+                with sftp.open(PUBLIC+'/index.php') as stream:
+                    if stream.read() != old_front:
+                        raise RuntimeError('Gate changed during upload')
+                if exists(sftp, PRIVATE+'/shared/active-release.json'):
+                    raise RuntimeError('Activation changed during upload')
+                write_new(sftp, PRIVATE+'/shared/previous-front-'+release_id+'.php', old_front, 0o600)
+                next_front = PRIVATE+'/shared/next-front-'+release_id+'.php'
+                write_new(sftp, next_front, front.encode(), 0o644)
+                sftp.posix_rename(next_front, PUBLIC+'/index.php')
+            else:
+                write_new(sftp, PUBLIC+'/index.php', front.encode(), 0o644)
+                write_new(sftp, PUBLIC+'/.htaccess', (TEMPLATE_ROOT/'public.htaccess').read_bytes(), 0o644)
         args.output.write_text(json.dumps(result, indent=2), encoding='utf-8')
         print(json.dumps(result, indent=2))
     finally:
