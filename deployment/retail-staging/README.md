@@ -40,3 +40,23 @@ Remove-Item Env:RETAIL_PHP_BINARY
 These checks inspect archive boundaries and execute a standalone PHP gate with
 throwing fake autoloaders, ensuring no application/database boot occurs while
 configuration is pending. They do not prove migrations or live storefront flows.
+
+The separate `check_databases.py` preflight selects only `u227071417_rp_central`,
+`u227071417_rp_bike` and `u227071417_rp_tamayoz`, each with its identically named
+dedicated user. Passwords come from a private file outside Git, travel through
+encrypted stdin, and never enter command arguments or reports. It issues only
+`SELECT DATABASE()` and `SHOW FULL TABLES`; all three were empty on 24 November.
+
+`bootstrap_databases.py claim` rechecks all three before the first DDL. It claims
+each new schema with a private manifest and matching identity row, creates a new
+application key, and writes only the new release's private env. Resumption checks
+all identities first; an unclaimed nonempty database stops the operation. The
+`central` step runs only `platform:migrate --force` after verifying the selected
+central connection. The public gate remains closed during both steps. The default
+operational connection has no credentials. No database/user/grant creation,
+privileged allocator, original env, generic seeder, drop/reset, worker or scheduler
+is involved. Tenant schemas and synthetic catalogs remain separate later steps.
+
+Run the five deployment/guard checks with `-B -m unittest discover` and
+`-p 'test_*.py'`; they use no local database. The dotenv checks verify that special
+characters in a password retain their exact value without booting Laravel.
