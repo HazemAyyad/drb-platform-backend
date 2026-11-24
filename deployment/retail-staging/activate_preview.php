@@ -19,9 +19,16 @@ app()->bind('db.connector.mysql', static fn () => new class extends Illuminate\D
         try {
             return parent::connect($config);
         } catch (Throwable $error) {
+            $reason = 'unclassified';
+            foreach (['resource temporarily unavailable', 'connection refused', 'no such file or directory',
+                'permission denied', 'too many open files', 'connection timed out'] as $known) {
+                if (str_contains(strtolower($error->getMessage()), $known)) {
+                    $reason = str_replace(' ', '_', $known);
+                }
+            }
             stagingReport(['step' => 'activate', 'check' => 'mysql_connection_diagnostic',
                 'type' => get_class($error), 'vendor_code' => $error instanceof PDOException ? ($error->errorInfo[1] ?? null) : null,
-                'sqlstate' => (string) $error->getCode()]);
+                'sqlstate' => (string) $error->getCode(), 'reason' => $reason]);
             throw $error;
         }
     }

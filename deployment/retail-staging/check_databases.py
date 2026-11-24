@@ -31,9 +31,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profiles', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--transport', choices=['socket', 'tcp'], default='socket')
     args = parser.parse_args()
     profiles = json.loads(args.profiles.read_text(encoding='utf-8-sig'))
     validate_profiles(profiles)
+    profiles['transport'] = args.transport
     identity = json.load(sys.stdin)
     if identity.get('username') != 'u227071417':
         raise ValueError('Unexpected SSH account')
