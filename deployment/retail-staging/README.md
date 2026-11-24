@@ -44,6 +44,14 @@ fixtures stop the operator instead of being overwritten. A disabled QA campaign
 is never silently reactivated. Five guarded RAM tests cover scope, rollback,
 preview, changed data and replay in `DeviceEngagementFixturesTest`; no local saved DB.
 
+Observed 24 November: preview found ten missing fixture rows per shop; apply added
+campaign 1 and notifications 1..9 in each tenant. A second apply created zero rows.
+`verify_device_engagement_https.py --access <private-file> --output <report>` passed
+20 HTTPS checks for eligible campaigns, once-per-session display, UUID replay,
+click, three correctly scoped inbox destinations, foreign-token rejection and
+logout. It preserves notification read state and uses random QA visitors/sessions
+for analytics events. No FCM/mail/jobs are sent. Android UI checks remain separate.
+
 ```powershell
 $env:RETAIL_PHP_BINARY='C:/laragon/bin/php/php-8.3.33-Win32-vs16-x64/php.exe'
 & C:/laragon/bin/python/python-3.13/python.exe -m unittest discover -s deployment/retail-staging -p test_deploy_files.py
