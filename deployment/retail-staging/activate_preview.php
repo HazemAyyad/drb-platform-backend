@@ -26,9 +26,16 @@ app()->bind('db.connector.mysql', static fn () => new class extends Illuminate\D
                     $reason = str_replace(' ', '_', $known);
                 }
             }
+            $diagnostic = $error->getMessage();
+            foreach (['password', 'username', 'database', 'host'] as $field) {
+                if (is_string($config[$field] ?? null) && $config[$field] !== '') {
+                    $diagnostic = str_replace($config[$field], '[redacted]', $diagnostic);
+                }
+            }
             stagingReport(['step' => 'activate', 'check' => 'mysql_connection_diagnostic',
                 'type' => get_class($error), 'vendor_code' => $error instanceof PDOException ? ($error->errorInfo[1] ?? null) : null,
-                'sqlstate' => (string) $error->getCode(), 'reason' => $reason]);
+                'sqlstate' => (string) $error->getCode(), 'reason' => $reason,
+                'redacted_connection_error' => substr($diagnostic, 0, 250)]);
             throw $error;
         }
     }
