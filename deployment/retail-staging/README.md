@@ -31,6 +31,19 @@ activation; do not run the normal tenant allocation command against this host.
 
 No local DB-backed test is used for deployment guards:
 
+`seed_device_engagement.py` prepares the next Android campaign/inbox check. It
+defaults to a database-read-only preview; `--apply` adds one clearly labelled
+once-per-session campaign and three in-app notifications per synthetic customer,
+in each of the two claimed preview tenants only. Targets are listing 1, Home and
+a deliberately unavailable listing. No products, prices, stock, orders or existing
+notifications are updated. It uses direct inserts without sending FCM, mail or jobs.
+Release/scope/activation/central and tenant claims, seed markers and exact synthetic
+customer emails are checked first. Each tenant has a store lock, a private validated
+before-snapshot and a transaction. Replays preserve read state; changed/duplicate
+fixtures stop the operator instead of being overwritten. A disabled QA campaign
+is never silently reactivated. Five guarded RAM tests cover scope, rollback,
+preview, changed data and replay in `DeviceEngagementFixturesTest`; no local saved DB.
+
 ```powershell
 $env:RETAIL_PHP_BINARY='C:/laragon/bin/php/php-8.3.33-Win32-vs16-x64/php.exe'
 & C:/laragon/bin/python/python-3.13/python.exe -m unittest discover -s deployment/retail-staging -p test_deploy_files.py
