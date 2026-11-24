@@ -29,7 +29,8 @@ function previewRequest(string $label, string $method, string $path, array $stor
     $data = json_decode((string) $response->getContent(), true);
     $kernel->terminate($request, $response);
     stagingReport(['step' => 'activate', 'check' => $label, 'status' => $response->getStatusCode(),
-        'passed' => $response->getStatusCode() === $expected]);
+        'passed' => $response->getStatusCode() === $expected,
+        'code' => is_string($data['code'] ?? null) && preg_match('/^[a-z_]{1,80}$/D', $data['code']) ? $data['code'] : null]);
     stagingAssert($response->getStatusCode() === $expected, 'smoke_'.$label.'_status_'.$response->getStatusCode());
     stagingAssert(is_array($data), 'smoke_invalid_json');
 
