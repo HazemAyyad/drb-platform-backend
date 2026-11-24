@@ -22,7 +22,7 @@ foreach (STAGING_STORES as $role => $details) {
         stagingAssert($connection->getDatabaseName() === STAGING_DATABASES[$role], 'preview_connection_mismatch');
         $marker = DB::table('app_settings')->where('key', 'staging_preview_seed_version')->value('value');
         if ($marker !== null) {
-            stagingAssert($marker === '1' && DB::table('products')->where('product_code', 'like', 'PREVIEW-%')->count() === 5
+            stagingAssert($marker === '1' && DB::table('products')->where('model', 'DEMO')->whereBetween('product_code', ['900001', '900005'])->count() === 5
                 && DB::table('online_store_listings')->count() === 5, 'existing_preview_seed_mismatch');
             stagingReport(['step' => 'catalog', 'role' => $role, 'complete' => true, 'already_seeded' => true]);
 
@@ -48,7 +48,7 @@ foreach (STAGING_STORES as $role => $details) {
                     'descriptionAr' => 'بيانات مصطنعة للفحص فقط؛ هذا المنتج غير معروض للبيع الحقيقي.',
                     'descriptionEng' => 'Synthetic QA data only. No real sale or fulfillment.',
                     'normailPrice' => $retail, 'wholesalePrice' => $retail - 20, 'stock' => 250,
-                    'product_code' => 'PREVIEW-'.$details['slug'].'-'.$number, 'isShow' => true,
+                    'product_code' => (string) (900000 + $number), 'isShow' => true,
                     'is_sale_blocked' => false, 'isNewItem' => true, 'isMoreSales' => false,
                     'model' => 'DEMO', 'manufactureYear' => 2026, 'discount' => 0,
                     'created_at' => $now, 'updated_at' => $now]);
