@@ -57,7 +57,7 @@ class StagingBoundaries(unittest.TestCase):
             entry = Path(tmp)/'index.php'
             text = (ROOT/'index.php').read_text().replace('__PRIVATE_ROOT__', private.as_posix()).replace('__RELEASE_PATH__', release.as_posix()).replace('__SOURCE_REVISION__', 'a'*40)
             entry.write_text(text)
-            for route, status, code in [('/', 503, 'platform_setup_pending'), ('/api/platform/me', 503, 'platform_setup_pending'), ('/.env', 404, 'not_found'), ('/vendor/autoload.php', 404, 'not_found')]:
+            for route, status, code in [('/', 503, 'platform_setup_pending'), ('/api/platform/me', 503, 'platform_setup_pending'), ('/api/platform/public/stores/store-a/bootstrap', 503, 'platform_setup_pending'), ('/.env', 404, 'not_found'), ('/vendor/autoload.php', 404, 'not_found'), ('/bootstrap/app.php', 404, 'not_found')]:
                 command = '$_SERVER["REQUEST_URI"]='+json.dumps(route)+'; register_shutdown_function(function(){fwrite(STDERR,(string)http_response_code());}); require '+json.dumps(entry.as_posix())+';'
                 response = subprocess.run([php, '-r', command], capture_output=True, text=True, check=True)
                 self.assertEqual(str(status), response.stderr)
@@ -76,6 +76,10 @@ class StagingBoundaries(unittest.TestCase):
             response = subprocess.run([php, '-r', command], capture_output=True, text=True, check=True)
             self.assertTrue(json.loads(response.stdout)['application_active'])
             self.assertEqual('', response.stderr)
+            (release/'public/index.php').write_text('<?php echo json_encode(["delegated"=>true]);')
+            api_command = '$_SERVER["REQUEST_URI"]="/api/platform/public/stores/store-a/bootstrap"; require '+json.dumps(entry.as_posix())+';'
+            delegated = subprocess.run([php, '-r', api_command], capture_output=True, text=True, check=True)
+            self.assertTrue(json.loads(delegated.stdout)['delegated'])
             activation['domain'] = 'dr-bike.shop'
             (private/'shared/active-release.json').write_text(json.dumps(activation))
             response = subprocess.run([php, '-r', command], capture_output=True, text=True, check=True)

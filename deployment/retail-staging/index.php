@@ -11,7 +11,8 @@ header('Cache-Control: no-store, private');
 header('X-Content-Type-Options: nosniff');
 header('X-Robots-Tag: noindex, nofollow');
 $path = rawurldecode((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
-if (preg_match('~(?:^|/)(?:\.[^/]*|vendor|app|bootstrap|config|database|resources|routes|storage|artisan|composer\.(?:json|lock))(?:/|$)~i', $path)) {
+if (preg_match('~(?:^|/)\.[^/]*(?:/|$)~', $path)
+    || preg_match('~^/(?:vendor|app|bootstrap|config|database|resources|routes|storage|artisan|composer\.(?:json|lock))(?:/|$)~i', $path)) {
     http_response_code(404);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['code' => 'not_found']);
