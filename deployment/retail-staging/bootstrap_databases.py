@@ -12,22 +12,34 @@ from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new, exists
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('step', choices=['claim', 'central'])
+    parser.add_argument('step', choices=['claim', 'central', 'tenants'])
     parser.add_argument('--profiles', type=Path, required=True)
     parser.add_argument('--release', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--access', type=Path)
     args = parser.parse_args()
     profiles = json.loads(args.profiles.read_text(encoding='utf-8-sig'))
     validate_profiles(profiles)
     release = json.loads(args.release.read_text(encoding='utf-8'))
     if release['domain'] != DOMAIN or release['public_root'] != PUBLIC:
         raise ValueError('Unexpected staging scope')
+    access = None
+    if args.step == 'tenants':
+        if not args.access:
+            raise ValueError('Private access file required for synthetic accounts')
+        access = json.loads(args.access.read_text(encoding='utf-8-sig'))
+        if (access.get('domain') != DOMAIN
+                or any(not isinstance(access.get(role, {}).get('password'), str)
+                       or len(access[role]['password']) < 24 for role in ['admin', 'owner'])):
+            raise ValueError('Invalid synthetic account file')
     identity = json.load(sys.stdin)
     if identity.get('username') != 'u227071417':
         raise ValueError('Unexpected hosting account')
-    code = (Path(__file__).parent/'bootstrap_databases.php').read_bytes()
-    version = hashlib.sha256(code).hexdigest()
-    target = PRIVATE+'/shared/bootstrap-'+version+'.php'
+    sources = {name: (Path(__file__).parent/name).read_bytes()
+               for name in ['bootstrap_databases.php', 'initialize_tenants.php']}
+    version = hashlib.sha256(b''.join(sources.values())).hexdigest()
+    operator_dir = PRIVATE+'/shared/bootstrap-'+version
+    target = operator_dir+'/bootstrap_databases.php'
     import paramiko
     client = paramiko.SSHClient()
     client.load_host_keys(str(Path.home()/'.ssh/known_hosts'))
@@ -46,15 +58,21 @@ def main():
             with sftp.open(PUBLIC+'/index.php') as stream:
                 if hashlib.sha256(stream.read()).hexdigest() != release['front_sha256']:
                     raise ValueError('Public gate changed; refusing bootstrap')
-            if exists(sftp, target):
-                with sftp.open(target) as stream:
-                    if hashlib.sha256(stream.read()).hexdigest() != version:
-                        raise ValueError('Operator source mismatch')
-            else:
-                write_new(sftp, target, code, 0o600)
+            if not exists(sftp, operator_dir):
+                sftp.mkdir(operator_dir, mode=0o700)
+            elif sftp.normalize(operator_dir) != operator_dir:
+                raise ValueError('Linked operator directory')
+            for name, code in sources.items():
+                path = operator_dir+'/'+name
+                if exists(sftp, path):
+                    with sftp.open(path) as stream:
+                        if stream.read() != code:
+                            raise ValueError('Operator source mismatch')
+                else:
+                    write_new(sftp, path, code, 0o600)
         command = '/opt/alt/php83/usr/bin/php -d display_errors=0 -d log_errors=0 '+shlex.quote(target)+' '+args.step
         incoming, output, error = client.exec_command(command, timeout=900)
-        incoming.write(json.dumps({'profiles': profiles, 'release': release}))
+        incoming.write(json.dumps({'profiles': profiles, 'release': release, 'access': access}))
         incoming.flush()
         incoming.channel.shutdown_write()
         results = []

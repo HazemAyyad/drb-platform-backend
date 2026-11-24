@@ -73,7 +73,7 @@ $step = $argv[1] ?? '';
 $migrationName = null;
 ob_start();
 try {
-    stagingAssert(in_array($step, ['claim', 'central'], true), 'invalid_step');
+    stagingAssert(in_array($step, ['claim', 'central', 'tenants'], true), 'invalid_step');
     $input = json_decode(stream_get_contents(STDIN), true, 24, JSON_THROW_ON_ERROR);
     stagingAssert(($input['profiles']['domain'] ?? null) === STAGING_DOMAIN, 'domain_mismatch');
     $release = $input['release']['private_release'] ?? '';
@@ -195,10 +195,14 @@ try {
         $app['events']->listen(Illuminate\Database\Events\MigrationStarted::class, function ($event) use (&$migrationName): void {
             $migrationName = $event->name;
         });
-        stagingAssert(Illuminate\Support\Facades\Artisan::call('platform:migrate', ['--force' => true]) === 0, 'central_migration_failed');
-        stagingReport(['step' => 'central', 'complete' => true,
-            'migration_count' => Illuminate\Support\Facades\DB::connection('platform')->table('migrations')->count(),
-            'application_active' => false]);
+        if ($step === 'central') {
+            stagingAssert(Illuminate\Support\Facades\Artisan::call('platform:migrate', ['--force' => true]) === 0, 'central_migration_failed');
+            stagingReport(['step' => 'central', 'complete' => true,
+                'migration_count' => Illuminate\Support\Facades\DB::connection('platform')->table('migrations')->count(),
+                'application_active' => false]);
+        } else {
+            require __DIR__.'/initialize_tenants.php';
+        }
     }
     ob_end_clean();
 } catch (Throwable $error) {

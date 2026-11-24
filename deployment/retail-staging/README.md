@@ -55,7 +55,15 @@ all identities first; an unclaimed nonempty database stops the operation. The
 central connection. The public gate remains closed during both steps. The default
 operational connection has no credentials. No database/user/grant creation,
 privileged allocator, original env, generic seeder, drop/reset, worker or scheduler
-is involved. Tenant schemas and synthetic catalogs remain separate later steps.
+is involved.
+
+The `tenants` step accepts a separate private local file for NEW random synthetic
+admin/owner accounts. It binds the two existing build-profile UUIDs to the exact
+preallocated schemas, records the resource and operation centrally, checks the
+identity inside `TenantExecution`, and runs `TenantMigrator` plus only
+`TenantBaselineSeeder`. No product or business data is imported. Repeated runs
+validate existing principals, profiles and membership identities before resuming.
+The web gate stays closed; synthetic catalogs and HTTP activation follow later.
 
 Run the five deployment/guard checks with `-B -m unittest discover` and
 `-p 'test_*.py'`; they use no local database. The dotenv checks verify that special
