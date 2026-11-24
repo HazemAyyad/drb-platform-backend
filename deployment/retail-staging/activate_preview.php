@@ -21,21 +21,14 @@ app()->bind('db.connector.mysql', static fn () => new class extends Illuminate\D
         } catch (Throwable $error) {
             $reason = 'unclassified';
             foreach (['resource temporarily unavailable', 'connection refused', 'no such file or directory',
-                'permission denied', 'too many open files', 'connection timed out'] as $known) {
+                'permission denied', 'too many open files', 'connection timed out', 'operation not permitted'] as $known) {
                 if (str_contains(strtolower($error->getMessage()), $known)) {
                     $reason = str_replace(' ', '_', $known);
                 }
             }
-            $diagnostic = $error->getMessage();
-            foreach (['password', 'username', 'database', 'host'] as $field) {
-                if (is_string($config[$field] ?? null) && $config[$field] !== '') {
-                    $diagnostic = str_replace($config[$field], '[redacted]', $diagnostic);
-                }
-            }
             stagingReport(['step' => 'activate', 'check' => 'mysql_connection_diagnostic',
                 'type' => get_class($error), 'vendor_code' => $error instanceof PDOException ? ($error->errorInfo[1] ?? null) : null,
-                'sqlstate' => (string) $error->getCode(), 'reason' => $reason,
-                'redacted_connection_error' => substr($diagnostic, 0, 250)]);
+                'sqlstate' => (string) $error->getCode(), 'reason' => $reason]);
             throw $error;
         }
     }
@@ -44,6 +37,10 @@ app()->bind('db.connector.mysql', static fn () => new class extends Illuminate\D
 function previewRequest(string $label, string $method, string $path, array $store, array $body = [], ?string $token = null,
     int $expected = 200, ?string $accountRole = null): array
 {
+    // Shared hosting can reject bursts of new socket connections (PDO 2002,
+    // EPERM). Pace this operator harness; do not change host limits or bypass
+    // the application's fail-closed connection error behavior.
+    usleep(250000);
     $server = ['HTTP_ACCEPT' => 'application/json', 'CONTENT_TYPE' => 'application/json',
         'HTTP_X_STORE_ID' => $store['id'], 'REMOTE_ADDR' => '198.19.0.20', 'HTTPS' => 'on', 'HTTP_HOST' => STAGING_DOMAIN];
     if ($token !== null) {
