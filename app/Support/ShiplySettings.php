@@ -3,6 +3,9 @@
 namespace App\Support;
 
 use App\Models\AppSetting;
+use App\Tenancy\Operations\OperationFailed;
+use App\Tenancy\Runtime\IntegrationConnections;
+use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -19,7 +22,7 @@ class ShiplySettings
     public static function toArray(): array
     {
         $mode = self::mode();
-        $enabled = AppSetting::getBool(AppSetting::KEY_SHIPLY_ENABLED, true);
+        $enabled = config('platform.mode') === 'platform' ? self::isEnabled() : AppSetting::getBool(AppSetting::KEY_SHIPLY_ENABLED, true);
 
         return [
             'shiply_enabled' => $enabled,
@@ -32,11 +35,24 @@ class ShiplySettings
 
     public static function isEnabled(): bool
     {
+        if (config('platform.mode') === 'platform') {
+            try {
+                self::platformConnection();
+
+                return true;
+            } catch (OperationFailed) {
+                return false;
+            }
+        }
+
         return AppSetting::getBool(AppSetting::KEY_SHIPLY_ENABLED, true);
     }
 
     public static function mode(): string
     {
+        if (config('platform.mode') === 'platform') {
+            return self::platformConnection()['mode'];
+        }
         $mode = strtolower(trim((string) AppSetting::get(AppSetting::KEY_SHIPLY_MODE, self::MODE_TEST)));
 
         return in_array($mode, [self::MODE_TEST, self::MODE_LIVE], true)
@@ -60,6 +76,14 @@ class ShiplySettings
 
     public static function apiKey(?string $mode = null): string
     {
+        if (config('platform.mode') === 'platform') {
+            $settings = self::platformConnection();
+            if ($mode !== null && $mode !== $settings['mode']) {
+                throw new OperationFailed('shiply_mode_mismatch');
+            }
+
+            return $settings['api_key'];
+        }
         $mode = $mode ?? self::mode();
 
         return trim((string) (config("shiply.api_keys.{$mode}") ?? ''));
@@ -67,6 +91,11 @@ class ShiplySettings
 
     public static function webhookUrl(): string
     {
+        if (config('platform.mode') === 'platform') {
+            // Replacing the old account webhook would affect the original app.
+            // The account router must be deployed and proven before registration.
+            throw new OperationFailed('shiply_platform_webhook_not_ready');
+        }
         $url = rtrim((string) config('app.url'), '/').(string) config('shiply.webhook_path');
         $secret = trim((string) config('shiply.webhook_secret', ''));
 
@@ -83,6 +112,9 @@ class ShiplySettings
      */
     public static function updateFromArray(array $data): array
     {
+        if (config('platform.mode') === 'platform') {
+            throw new OperationFailed('platform_integration_console_required');
+        }
         $validated = Validator::make($data, [
             'shiply_enabled' => ['required', 'boolean'],
             'shiply_mode' => ['required', Rule::in([self::MODE_TEST, self::MODE_LIVE])],
@@ -92,5 +124,15 @@ class ShiplySettings
         AppSetting::set(AppSetting::KEY_SHIPLY_MODE, (string) $validated['shiply_mode']);
 
         return self::toArray();
+    }
+
+    private static function platformConnection(): array
+    {
+        $context = app(TenantContext::class);
+        if (! $context->active()) {
+            throw new OperationFailed('shiply_store_context_required');
+        }
+
+        return app(IntegrationConnections::class)->require($context->store()->id, 'shiply');
     }
 }

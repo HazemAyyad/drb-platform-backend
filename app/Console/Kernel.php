@@ -13,6 +13,12 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
+        if (config('platform.mode') === 'platform') {
+            if (config('platform_runtime.enabled')) {
+                $schedule->command('platform:runtime dispatch')->everyMinute()->withoutOverlapping()->onOneServer();
+            }
+            return;
+        }
         if (config('platform.mode') !== 'legacy') {
             // Legacy schedulers have no store UUID; never run them centrally.
             return;

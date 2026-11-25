@@ -1,5 +1,6 @@
 <?php
 
+
 use App\Http\Controllers\Platform\CustomerCatalogController;
 use App\Http\Controllers\Platform\CustomerCollectionsController;
 use App\Http\Controllers\Platform\CustomerImagesController;
@@ -17,6 +18,9 @@ use App\Http\Controllers\Platform\StoreBrandingController;
 use App\Http\Controllers\Platform\StorefrontEngagementController;
 use App\Http\Controllers\Platform\StoreStartupController;
 use Illuminate\Support\Facades\Route;
+
+Route::match(['post', 'delete'], 'customer/stores/{slug}/devices', [\App\Http\Controllers\Platform\CustomerPushController::class, 'handle'])
+    ->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 
 Route::match(['get', 'post'], 'public/stores/{slug}/engagement', StorefrontEngagementController::class)->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::match(['get', 'post'], 'customer/stores/{slug}/engagement', StorefrontEngagementController::class)->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
@@ -96,3 +100,6 @@ Route::get('customer/stores/{slug}/notifications', [CustomerToolsController::cla
 Route::post('customer/stores/{slug}/notifications/{notification}/read', [CustomerToolsController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'notification' => '[1-9][0-9]{0,15}']);
 Route::post('customer/stores/{slug}/account/deactivate', [CustomerToolsController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::put('customer/stores/{slug}/account/password', [CustomerToolsController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+
+Route::get('customer/stores/{slug}/realtime', [\App\Http\Controllers\Platform\CustomerRealtimeController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::post('customer/stores/{slug}/realtime/auth', [\App\Http\Controllers\Platform\CustomerRealtimeController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');

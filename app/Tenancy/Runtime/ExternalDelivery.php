@@ -1,0 +1,40 @@
+<?php
+
+namespace App\Tenancy\Runtime;
+
+use App\Tenancy\Operations\OperationFailed;
+use Illuminate\Mail\MailManager;
+use Kreait\Firebase\Factory;
+use Kreait\Firebase\Messaging\CloudMessage;
+
+/** No global credentials, fallback project, topics, or token supplied by an event. */
+class ExternalDelivery
+{
+    public function mail(array $config, string $to, string $subject, string $body): void
+    {
+        $this->enabled();
+        $mailer = app(MailManager::class)->build([
+            'transport' => 'smtp', 'scheme' => $config['port'] === 465 ? 'smtps' : 'smtp',
+            'host' => $config['host'], 'port' => $config['port'],
+            'username' => $config['username'], 'password' => $config['password'],
+            'timeout' => 20, 'require_tls' => true,
+        ]);
+        $mailer->raw($body, fn ($message) => $message->from($config['from_address'], $config['from_name'])->to($to)->subject($subject));
+    }
+
+    public function push(array $config, string $token, array $data): void
+    {
+        $this->enabled();
+        $messaging = (new Factory)->withServiceAccount($config['service_account'])->withProjectId($config['project_id'])->createMessaging();
+        // Data-only: clients must verify shop/app/actor before showing anything.
+        $messaging->send(CloudMessage::withTarget('token', $token)->withData($data)
+            ->withAndroidConfig(['priority' => 'high', 'ttl' => '300s']));
+    }
+
+    protected function enabled(): void
+    {
+        if (! config('platform_runtime.external_delivery_enabled')) {
+            throw new OperationFailed('external_delivery_disabled');
+        }
+    }
+}

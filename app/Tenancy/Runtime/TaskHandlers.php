@@ -1,0 +1,69 @@
+<?php
+
+namespace App\Tenancy\Runtime;
+
+use App\Models\Platform\Store;
+use App\Tenancy\Operations\OperationFailed;
+use App\Tenancy\Operations\TenantOperations;
+use Illuminate\Support\Facades\Artisan;
+
+class TaskHandlers
+{
+    public function assertKnown(string $task): void
+    {
+        if (! in_array($task, ['runtime.health', 'runtime.recovery-mail', 'runtime.push', 'runtime.webhook'], true)) {
+            app(TaskCatalog::class)->get($task);
+        }
+    }
+
+    public function execute(Store $store, object $run, array $payload): void
+    {
+        if ($run->task === 'runtime.health') {
+            app(RuntimeScope::class)->run($store, fn ($db) => $db->select('select 1'));
+
+            return;
+        }
+        if ($run->task === 'runtime.recovery-mail') {
+            app(RecoveryDelivery::class)->deliver($store, $run, $payload);
+
+            return;
+        }
+        if ($run->task === 'runtime.push') {
+            app(PushRegistry::class)->deliver($store, $run, $payload);
+
+            return;
+        }
+        if ($run->task === 'runtime.webhook') {
+            // Inbound provider processing is enabled alongside that provider's audited adapter.
+            throw new OperationFailed('webhook_adapter_not_enabled');
+        }
+        $spec = app(TaskCatalog::class)->get($run->task);
+        foreach ($spec['requires'] ?? [] as $provider) {
+            app(IntegrationConnections::class)->require($store->id, $provider);
+        }
+        if (($spec['handler'] ?? null) === 'backup') {
+            $operation = app(TenantOperations::class)->request('backup', $store->id, 'runtime-'.$run->id);
+            app(TenantOperations::class)->enqueue($operation);
+
+            return;
+        }
+        if (($spec['handler'] ?? null) === 'export-queue') {
+            throw new OperationFailed('tenant_export_adapter_required');
+        }
+        // These tasks have no external transport or filesystem subprocess. Further
+        // command families are admitted only with their provider and side-effect audit.
+        if (! in_array($run->task, [
+            'assets:run-monthly-depreciation', 'employees:mark-overdue-tasks',
+            'employee-tasks:ensure-occurrences', 'employee-points:run-rules',
+            'special-tasks:rollover-weekly', 'online-store:purge-checkout-attempts',
+        ], true)) {
+            throw new OperationFailed('runtime_command_adapter_required');
+        }
+        app(RuntimeScope::class)->run($store, function () use ($run) {
+            // Artisan output is deliberately not stored; it can include customer data.
+            if (Artisan::call($run->task) !== 0) {
+                throw new OperationFailed('runtime_command_failed');
+            }
+        });
+    }
+}

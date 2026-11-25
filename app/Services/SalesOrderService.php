@@ -1479,7 +1479,11 @@ class SalesOrderService
             return $data;
         }
 
-        $mode = ShiplySettings::mode();
+        // Address enrichment reads the tenant's synchronized catalog only.
+        // Creating an order must not require carrier credentials or an API call.
+        $mode = config('platform.mode') === 'platform'
+            ? app(\App\Services\Storefront\CustomerDelivery::class)->mode()
+            : ShiplySettings::mode();
 
         if (empty($data['shiply_city_name']) && ! empty($data['shiply_city_id'])) {
             $data['shiply_city_name'] = ShiplyCity::query()

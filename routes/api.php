@@ -145,6 +145,10 @@ use App\Http\Controllers\API\SmartSceneController;
 
 // public routes
 
+Route::match(['post', 'delete'], '/platform-devices', [\App\Http\Controllers\API\PlatformPushController::class, 'handle'])->middleware('auth:sanctum');
+Route::get('/platform-realtime', [\App\Http\Controllers\API\PlatformRealtimeController::class, 'handle'])->middleware('auth:sanctum');
+Route::post('/platform-realtime/auth', [\App\Http\Controllers\API\PlatformRealtimeController::class, 'handle'])->middleware('auth:sanctum');
+
 Route::get('/online-store/sales-policy', [\App\Http\Controllers\API\OnlineStore\SalesPolicyController::class, 'show'])->middleware('auth:sanctum');
 Route::put('/online-store/sales-policy', [\App\Http\Controllers\API\OnlineStore\SalesPolicyController::class, 'update'])->middleware('auth:sanctum');
 

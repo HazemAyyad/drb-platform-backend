@@ -37,6 +37,8 @@ return [
     // Expand this audited compatibility surface only alongside isolation and
     // side-effect tests. Customer APIs, uploads, jobs and integrations stay shut.
     'tenant_routes' => ['POST api/me', 'GET api/app/settings', 'POST api/update/profile',
-        'GET api/online-store/sales-policy', 'PUT api/online-store/sales-policy'],
+        'GET api/online-store/sales-policy', 'PUT api/online-store/sales-policy',
+        'POST api/platform-devices', 'DELETE api/platform-devices',
+        'GET api/platform-realtime', 'POST api/platform-realtime/auth'],
     'tenant_rate_limit' => 120,
 ];
