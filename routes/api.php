@@ -148,6 +148,10 @@ use App\Http\Controllers\API\SmartSceneController;
 Route::match(['post', 'delete'], '/platform-devices', [\App\Http\Controllers\API\PlatformPushController::class, 'handle'])->middleware('auth:sanctum');
 Route::get('/platform-realtime', [\App\Http\Controllers\API\PlatformRealtimeController::class, 'handle'])->middleware('auth:sanctum');
 Route::post('/platform-realtime/auth', [\App\Http\Controllers\API\PlatformRealtimeController::class, 'handle'])->middleware('auth:sanctum');
+Route::get('/platform-support/conversations', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->middleware('auth:sanctum');
+Route::get('/platform-support/conversations/{conversation}', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->whereNumber('conversation')->middleware('auth:sanctum');
+Route::post('/platform-support/conversations/{conversation}/{action}', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->whereNumber('conversation')->whereIn('action', ['messages', 'read'])->middleware('auth:sanctum');
+Route::put('/platform-support/conversations/{conversation}/{action}', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->whereNumber('conversation')->where('action', 'status')->middleware('auth:sanctum');
 
 Route::get('/online-store/sales-policy', [\App\Http\Controllers\API\OnlineStore\SalesPolicyController::class, 'show'])->middleware('auth:sanctum');
 Route::put('/online-store/sales-policy', [\App\Http\Controllers\API\OnlineStore\SalesPolicyController::class, 'update'])->middleware('auth:sanctum');

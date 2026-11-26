@@ -37,7 +37,8 @@ class EnsureApplicationMode
             return $next($request);
         }
         if (config('platform.mode') === 'platform'
-            && in_array($request->method().' '.$request->path(), config('platform.tenant_routes', []), true)) {
+            && (in_array($request->method().' '.$request->path(), config('platform.tenant_routes', []), true)
+                || config('platform.storefront_support_enabled') && preg_match('~^(?:GET api/platform-support/conversations(?:/[1-9][0-9]{0,18})?|POST api/platform-support/conversations/[1-9][0-9]{0,18}/(?:messages|read)|PUT api/platform-support/conversations/[1-9][0-9]{0,18}/status)$~D', $request->method().' '.$request->path()))) {
             PlatformDatabase::assertConfigured();
 
             return app(TenantRuntime::class)->handle($request, $next);

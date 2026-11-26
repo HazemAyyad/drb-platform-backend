@@ -7,7 +7,9 @@ import deploy_runtime as deploy
 class RuntimeDeploymentTest(unittest.TestCase):
     def test_only_phase9_source_is_admitted_and_required_boot_paths_are_included(self):
         names = deploy.targets()
-        self.assertEqual(28, len(names))
+        self.assertEqual(33, len(names))
+        self.assertIn('app/Http/Controllers/API/PlatformSupportController.php', names)
+        self.assertIn('app/Tenancy/Runtime/SupportRealtime.php', names)
         self.assertIn('config/app.php', names)
         self.assertIn('routes/platform_api.php', names)
         self.assertIn('database/platform-migrations/2026_11_24_220000_create_platform_runtime.php', names)

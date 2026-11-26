@@ -12,10 +12,11 @@ from deploy_runtime import validate_manifest
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preflight', 'migrate', 'health', 'configure-fcm', 'devices', 'push-test'])
+    parser.add_argument('action', choices=['preflight', 'migrate', 'health', 'configure-fcm', 'configure-pusher', 'devices', 'push-test'])
     parser.add_argument('--release', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--service-account', type=Path)
+    parser.add_argument('--pusher-settings', type=Path)
     parser.add_argument('--device-id')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
@@ -30,6 +31,13 @@ def main():
         payload['service_account'] = service
     if args.action == 'push-test':
         payload['device_id'] = args.device_id
+    if args.action == 'configure-pusher':
+        if not args.pusher_settings:
+            raise ValueError('private_pusher_settings_required')
+        settings = json.loads(args.pusher_settings.read_text(encoding='utf-8-sig'))
+        if set(settings) != {'app_id', 'key', 'secret', 'cluster'}:
+            raise ValueError('unexpected_pusher_settings')
+        payload['pusher_settings'] = settings
     identity = json.load(sys.stdin)
     if identity['username'] != 'u227071417':
         raise ValueError('unexpected_host_account')

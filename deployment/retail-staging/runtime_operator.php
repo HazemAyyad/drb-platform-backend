@@ -52,7 +52,7 @@ function rpSave(string $path, string $data): void
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
     $action = $input['action'] ?? '';
-    rpAssert(in_array($action, ['preflight', 'migrate', 'health', 'configure-fcm', 'devices', 'push-test'], true), 'invalid_action');
+    rpAssert(in_array($action, ['preflight', 'migrate', 'health', 'configure-fcm', 'configure-pusher', 'devices', 'push-test'], true), 'invalid_action');
     $release = $input['release']['private_release'] ?? '';
     rpAssert(is_string($release) && preg_match('~^'.preg_quote(RP_PRIVATE, '~').'/releases/[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}-[a-f0-9]{8}$~D', $release) === 1
         && realpath($release) === $release, 'release_scope_mismatch');
@@ -156,9 +156,29 @@ try {
             rpAssert(rename($backup.'-next', $envPath), 'env_promotion_failed');
             $report += ['fcm_connections' => 2, 'push_apps' => 3, 'runtime_enabled' => true, 'external_delivery_enabled' => false,
                 'private_env_backup' => $backup];
+        } elseif ($action === 'configure-pusher') {
+            rpAssert(config('platform_runtime.enabled') && ! config('platform_runtime.external_delivery_enabled'), 'runtime_flags_mismatch');
+            $settings = $input['pusher_settings'] ?? [];
+            app(IntegrationConnections::class)->validate('pusher', $settings);
+            $db = DB::connection('platform');
+            $before = $db->table('platform_integration_connections')->where('store_id', RP_STORES[0])
+                ->where('environment', 'staging')->where('provider', 'pusher')->first();
+            // Never replace an unrelated shop/provider or silently rotate keys.
+            rpAssert($before === null || json_decode(Crypt::decryptString($before->encrypted_settings), true) === $settings, 'pusher_settings_changed');
+            $backup = RP_PRIVATE.'/shared/phase9-pusher-before-'.bin2hex(random_bytes(8));
+            rpSave($backup, json_encode(['store_id' => RP_STORES[0], 'row' => $before, 'env' => $envText], JSON_THROW_ON_ERROR));
+            app(IntegrationConnections::class)->save(RP_STORES[0], 'pusher', $settings, true);
+            rpAssert(app(IntegrationConnections::class)->require(RP_STORES[0], 'pusher') === $settings, 'pusher_readback_failed');
+            $next = preg_replace('/^PLATFORM_REALTIME_DELIVERY_ENABLED=.*\R?/m', '', $envText);
+            $next .= "\nPLATFORM_REALTIME_DELIVERY_ENABLED=true\n";
+            rpSave($backup.'-next', $next);
+            rpAssert(file_get_contents($envPath) === $envText, 'env_changed_before_promotion');
+            rpAssert(rename($backup.'-next', $envPath), 'env_promotion_failed');
+            $report += ['configured_store' => RP_STORES[0], 'realtime_delivery_enabled' => true,
+                'external_delivery_enabled' => false, 'other_shop_modified' => false, 'private_backup' => $backup];
         } elseif ($action === 'health') {
             config()->set('platform_runtime.enabled', true);
-            rpAssert(Illuminate\Support\Facades\DB::connection('platform')->table('platform_jobs')
+            rpAssert(DB::connection('platform')->table('platform_jobs')
                 ->where('queue', 'tenant-runtime')->count() === 0, 'runtime_queue_must_be_empty');
             $runs = app(TaskRuns::class);
             foreach (RP_STORES as $storeId) {

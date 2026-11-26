@@ -26,12 +26,17 @@ final class SupportMessageManager
         ?string $clientMessageId = null,
         bool $platformCustomerText = false,
         bool $platformCustomerImage = false,
+        bool $platformSupportText = false,
     ): SupportMessage {
         $platformCustomer = $platformCustomerText || $platformCustomerImage;
+        if ($platformSupportText && ($platformCustomer || $attachments !== [] || $senderType !== SupportMessage::SENDER_SUPPORT)) {
+            throw new \LogicException('Unsupported platform staff message mode.');
+        }
+        $platform = $platformCustomer || $platformSupportText;
         if (($platformCustomerText && $platformCustomerImage) || $platformCustomer && ($attachments !== [] || $senderType !== SupportMessage::SENDER_STORE_CUSTOMER)) {
             throw new \LogicException('Unsupported platform customer message mode.');
         }
-        $relations = $platformCustomer ? [] : ['attachments', 'senderUser:id,name,profile_image_path', 'reactions.user:id,name'];
+        $relations = $platform ? [] : ['attachments', 'senderUser:id,name,profile_image_path', 'reactions.user:id,name'];
         if ($clientMessageId) {
             $existing = SupportMessage::query()
                 ->where('support_conversation_id', $conversation->getKey())
@@ -41,6 +46,7 @@ final class SupportMessageManager
                 if ((int) $existing->sender_user_id !== (int) $actor->getAuthIdentifier()
                     || ($platformCustomer && $existing->sender_type !== SupportMessage::SENDER_STORE_CUSTOMER)
                     || ($platformCustomerText && $existing->message_type !== SupportMessage::TYPE_TEXT)
+                    || ($platformSupportText && ($existing->sender_type !== SupportMessage::SENDER_SUPPORT || $existing->message_type !== SupportMessage::TYPE_TEXT))
                     || ($platformCustomerImage && $existing->message_type !== SupportMessage::TYPE_IMAGE)
                     || trim((string) $existing->body) !== trim((string) $body)) {
                     throw ValidationException::withMessages([
@@ -52,7 +58,7 @@ final class SupportMessageManager
             }
         }
 
-        $employeeId = ! $platformCustomer && $actor instanceof User ? $actor->employee?->id : null;
+        $employeeId = ! $platform && $actor instanceof User ? $actor->employee?->id : null;
         $message = SupportMessage::query()->create([
             'support_conversation_id' => $conversation->getKey(),
             'client_message_id' => $clientMessageId,

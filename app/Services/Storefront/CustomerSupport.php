@@ -9,7 +9,9 @@ use App\Models\SupportMessage;
 use App\Models\User;
 use App\Services\OnlineStore\StorefrontCatalogService;
 use App\Services\Support\SupportMessageManager;
+use App\Tenancy\Runtime\SupportRealtime;
 use App\Tenancy\TenantAccessDenied;
+use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
 /** Customer transport. No broadcasts, external notifications or public file URLs. */
@@ -57,6 +59,7 @@ final class CustomerSupport
             'client_request_id' => $data['client_message_id'], 'fingerprint' => $fingerprint,
             'support_conversation_id' => $conversation->id, 'support_message_id' => $message->id, 'resumed' => $resumed,
             'created_at' => now(), 'updated_at' => now()]);
+        app(SupportRealtime::class)->changed($store->id, (int) $actor->id);
 
         return $this->receipt($conversation->fresh(), $message, $actor, false) + ['resumed' => $resumed];
     }
@@ -103,6 +106,10 @@ final class CustomerSupport
         }
         $message = $this->messages->create($conversation, $actor, SupportMessage::SENDER_STORE_CUSTOMER,
             $data['message'], [], $data['client_message_id'], platformCustomerText: true);
+
+        if (! $existing) {
+            app(SupportRealtime::class)->changed(app(TenantContext::class)->store()->id, (int) $actor->id);
+        }
 
         return $this->receipt($conversation->fresh(), $message, $actor, $existing !== null);
     }

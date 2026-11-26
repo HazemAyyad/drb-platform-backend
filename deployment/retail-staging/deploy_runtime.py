@@ -18,6 +18,13 @@ from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME_REVISION = '43f6cce'
+SUPPORT_TARGETS = {
+    'app/Http/Controllers/API/PlatformSupportController.php',
+    'app/Http/Middleware/EnsureApplicationMode.php',
+    'app/Services/Storefront/CustomerSupport.php',
+    'app/Services/Support/SupportMessageManager.php',
+    'app/Tenancy/Runtime/SupportRealtime.php',
+}
 
 
 def git(*args):
@@ -26,7 +33,7 @@ def git(*args):
 
 def targets():
     names = git('diff-tree', '--no-commit-id', '--name-only', '-r', RUNTIME_REVISION).decode().splitlines()
-    return sorted(name for name in names if name.startswith(('app/', 'config/', 'routes/', 'database/platform-migrations/')))
+    return sorted({name for name in names if name.startswith(('app/', 'config/', 'routes/', 'database/platform-migrations/'))} | SUPPORT_TARGETS)
 
 
 def expected_hash(manifest, name):
