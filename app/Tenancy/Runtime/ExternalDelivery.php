@@ -4,6 +4,7 @@ namespace App\Tenancy\Runtime;
 
 use App\Tenancy\Operations\OperationFailed;
 use Illuminate\Mail\MailManager;
+use Kreait\Firebase\Contract\Messaging;
 use Kreait\Firebase\Factory;
 use Kreait\Firebase\Messaging\CloudMessage;
 
@@ -25,10 +26,15 @@ class ExternalDelivery
     public function push(array $config, string $token, array $data): void
     {
         $this->enabled();
-        $messaging = (new Factory)->withServiceAccount($config['service_account'])->withProjectId($config['project_id'])->createMessaging();
+        $messaging = $this->messaging($config);
         // Data-only: clients must verify shop/app/actor before showing anything.
-        $messaging->send(CloudMessage::withTarget('token', $token)->withData($data)
+        $messaging->send(CloudMessage::new()->withToken($token)->withData($data)
             ->withAndroidConfig(['priority' => 'high', 'ttl' => '300s']));
+    }
+
+    protected function messaging(array $config): Messaging
+    {
+        return (new Factory)->withServiceAccount($config['service_account'])->withProjectId($config['project_id'])->createMessaging();
     }
 
     protected function enabled(): void
