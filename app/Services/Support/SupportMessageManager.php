@@ -75,7 +75,7 @@ final class SupportMessageManager
             }
         }
 
-        $this->touchConversation($conversation, $message, $senderType, preserveRequesterUnread: $platformCustomer);
+        $this->touchConversation($conversation, $message, $senderType, preserveRequesterUnread: $platformCustomer, preserveSupportUnread: $platformSupportText);
 
         return $message->fresh($relations);
     }
@@ -110,6 +110,7 @@ final class SupportMessageManager
         SupportMessage $message,
         string $senderType,
         bool $preserveRequesterUnread = false,
+        bool $preserveSupportUnread = false,
     ): void {
         $supportSender = $senderType === SupportMessage::SENDER_SUPPORT;
         $now = now();
@@ -127,7 +128,9 @@ final class SupportMessageManager
             if ($conversation->source === SupportConversation::SOURCE_EMPLOYEE) {
                 $updates['employee_unread_count'] = DB::raw('employee_unread_count + 1');
             }
-            $updates['support_unread_count'] = 0;
+            if (! $preserveSupportUnread) {
+                $updates['support_unread_count'] = 0;
+            }
             $updates['last_support_message_at'] = $now;
             if (! $conversation->first_support_response_at) {
                 $updates['first_support_response_at'] = $now;
