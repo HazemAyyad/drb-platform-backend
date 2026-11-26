@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Services\Storefront\CustomerSessions;
 use App\Services\Storefront\PublicStoreRead;
 use App\Services\Storefront\StorefrontAccess;
+use App\Tenancy\Operations\OperationFailed;
 use App\Tenancy\Runtime\PushRegistry;
 use App\Tenancy\Runtime\TaskRuns;
+use App\Tenancy\TenantAccessDenied;
 use Illuminate\Http\Request;
 
 final class CustomerPushController extends Controller
@@ -29,7 +31,11 @@ final class CustomerPushController extends Controller
                 app(PushRegistry::class)->revoke($store->id, 'customer', (string) $current['user']['id'], $data['installation_id']);
                 $id = null;
             } else {
-                $id = app(PushRegistry::class)->register($store->id, 'customer', (string) $current['user']['id'], hash('sha256', $request->bearerToken()), $data);
+                try {
+                    $id = app(PushRegistry::class)->register($store->id, 'customer', (string) $current['user']['id'], hash('sha256', $request->bearerToken()), $data);
+                } catch (OperationFailed) {
+                    throw new TenantAccessDenied('push_registration_unavailable', 409);
+                }
             }
 
             return response()->json(['schema_version' => 1, 'store' => PublicStoreRead::identity($store),

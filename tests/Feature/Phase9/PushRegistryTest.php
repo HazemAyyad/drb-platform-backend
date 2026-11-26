@@ -27,6 +27,9 @@ class PushRegistryTest extends Phase9RuntimeTestCase
         $row = DB::connection('platform')->table('platform_push_devices')->where('id', $id)->first();
         $this->assertSame($this->owner->id, $row->actor_id);
         $this->assertSame(substr($this->tokens['a'], 4, 36), $row->auth_binding);
+        $this->flushHeaders();
+        $this->postJson('/api/platform-devices', array_replace($data, ['application_id' => 'com.not.registered']), $headers)
+            ->assertStatus(409)->assertJsonPath('code', 'push_registration_unavailable');
         $transport = \Mockery::mock(ExternalDelivery::class);
         $transport->shouldNotReceive('push');
         $this->app->instance(ExternalDelivery::class, $transport);
@@ -100,6 +103,16 @@ class PushRegistryTest extends Phase9RuntimeTestCase
         DB::connection('platform')->table('platform_push_apps')->where('application_id', 'com.example.a')->update(['firebase_project_id' => 'other-project']);
         $this->expectException(OperationFailed::class);
         app(PushRegistry::class)->register($this->stores['a']->id, 'customer', '1', hash('sha256', $token), $data);
+    }
+
+    public function test_unknown_customer_application_is_a_controlled_http_denial(): void
+    {
+        [$token, $data] = $this->readyDevice();
+        $data['application_id'] = 'com.not.registered';
+        $this->flushHeaders();
+        $this->postJson('/api/platform/customer/stores/store-a/devices', $data,
+            ['Authorization' => 'Bearer '.$token, 'X-Store-ID' => $this->stores['a']->id])->assertStatus(409)
+            ->assertJsonPath('code', 'push_registration_unavailable');
     }
 
     public function test_valid_delivery_uses_only_registered_token_and_explicit_project(): void

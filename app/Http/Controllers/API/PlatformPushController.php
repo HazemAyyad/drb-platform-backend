@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
+use App\Tenancy\Operations\OperationFailed;
 use App\Tenancy\Runtime\PushRegistry;
 use App\Tenancy\Runtime\TaskRuns;
+use App\Tenancy\TenantAccessDenied;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 
@@ -27,7 +29,11 @@ final class PlatformPushController extends Controller
             app(PushRegistry::class)->revoke($context->store()->id, 'admin', $actor, $data['installation_id']);
             $id = null;
         } else {
-            $id = app(PushRegistry::class)->register($context->store()->id, 'admin', $actor, $context->token()->id, $data);
+            try {
+                $id = app(PushRegistry::class)->register($context->store()->id, 'admin', $actor, $context->token()->id, $data);
+            } catch (OperationFailed) {
+                throw new TenantAccessDenied('push_registration_unavailable', 409);
+            }
         }
 
         return response()->json(['store_id' => $context->store()->id, 'device_id' => $id, 'revoked' => $request->isMethod('delete')])

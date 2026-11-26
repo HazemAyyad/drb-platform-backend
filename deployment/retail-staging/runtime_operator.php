@@ -202,6 +202,6 @@ try {
 } catch (Throwable $error) {
     ob_end_clean();
     $safe = preg_match('/^[a-z_]{1,100}$/D', $error->getMessage()) ? $error->getMessage() : 'runtime_operator_failed';
-    fwrite(STDOUT, json_encode(['error' => $safe, 'type' => get_class($error)]).PHP_EOL);
+    fwrite(STDOUT, json_encode(($report ?? []) + ['error' => $safe, 'type' => get_class($error)]).PHP_EOL);
     exit(3);
 }
