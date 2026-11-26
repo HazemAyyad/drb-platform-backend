@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import ssl
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -36,6 +37,7 @@ async def main():
         request = urllib.request.Request('https://'+DOMAIN+path,
             data=json.dumps(body).encode() if body is not None else None,
             headers=headers, method=method or ('POST' if body is not None else 'GET'))
+        time.sleep(.35)
         try:
             response = opener.open(request, timeout=30)
         except urllib.error.HTTPError as error:
@@ -78,14 +80,20 @@ async def main():
                 if frame.get('event') == wanted:
                     return frame, data
                 if frame.get('event') == 'pusher:error':
+                    checks.append(dict(check='provider_error', code=data.get('code') if isinstance(data, dict) else None))
                     raise ValueError('provider_subscription_failed')
 
         for index, descriptor in enumerate(descriptors):
             key, cluster, channel = [descriptor[k] for k in ('key','cluster','channel')]
+            checks.append(dict(check='descriptor_shape_'+str(index),
+                key_valid=bool(re.fullmatch('[a-zA-Z0-9]{3,120}', key)),
+                cluster_valid=bool(re.fullmatch('[a-z]{2}[0-9]{0,2}', cluster)),
+                channel_owned=channel.startswith('private-rp-v1-staging-'+store+'-')))
+            checks[-1]['passed'] = all(checks[-1][field] for field in ('key_valid','cluster_valid','channel_owned'))
             if (not re.fullmatch('[a-zA-Z0-9]{3,120}', key) or not re.fullmatch('[a-z]{2}[0-9]{0,2}', cluster)
                     or not channel.startswith('private-rp-v1-staging-'+store+'-')):
                 raise ValueError('unexpected_descriptor')
-            socket = await connect('wss://ws-'+cluster+'.pusher.com/app/'+key+'?protocol=7&client=retail-platform-qa&version=1',
+            socket = await connect('wss://ws-'+cluster+'.pusher.com/app/'+key+'?protocol=7&client=retail-platform-qa&version=1.0.0',
                 open_timeout=20, close_timeout=3, ping_interval=None, proxy=None)
             sockets.append(socket)
             _, connection = await asyncio.wait_for(receive(socket, 'pusher:connection_established'), 20)
@@ -138,6 +146,25 @@ async def main():
             checks.append(dict(check='logged_out_session_excluded_from_publish', passed=True))
         else:
             raise ValueError('logged_out_session_received_event')
+        # A different shop remains usable via authenticated polling without
+        # copying Doctor Bike's provider credentials or legacy channels.
+        store = other[2]
+        customer_root = '/api/platform/customer/stores/'+other[1]+'/'
+        customer_token = call('tamayoz_customer_login', customer_root+'login', store,
+            access['customers'][other[0]]['retail'])['token']
+        staff_token = call('select_tamayoz_only', '/api/platform/stores/'+store+'/switch', body={}, token=central_token)['store_token']
+        call('tamayoz_customer_realtime_unconfigured', customer_root+'realtime', store, token=customer_token, expected=(503,))
+        call('tamayoz_staff_realtime_unconfigured', '/api/platform-realtime', store, token=staff_token, expected=(503,))
+        created = call('tamayoz_customer_create', customer_root+'support', store,
+            dict(context_type='general', message='Phase9 isolated polling QA '+nonce, client_message_id=str(uuid.uuid4())),
+            customer_token, expected=(201,))
+        conversation = created['conversation']['id']
+        reply = dict(message='Phase9 isolated polling reply '+nonce, client_message_id=str(uuid.uuid4()))
+        first = call('tamayoz_staff_reply', staff_root+'/'+str(conversation)+'/messages', store, reply, staff_token, expected=(201,))
+        thread = call('tamayoz_customer_polls_reply', customer_root+'support/'+str(conversation), store, token=customer_token)
+        if not any(row['id'] == first['support_message']['id'] and row['body'] == reply['message'] for row in thread['messages']):
+            raise ValueError('polling_reply_not_visible')
+        call('close_tamayoz_qa_thread', staff_root+'/'+str(conversation)+'/status', store, dict(status='closed'), staff_token, method='PUT')
     finally:
         for socket in sockets:
             await socket.close()
@@ -154,5 +181,6 @@ if __name__ == '__main__':
         asyncio.run(main())
     except Exception as error:
         # Never print provider URLs, bearer tokens, response bodies or secrets.
-        print(json.dumps(dict(error='support_live_check_failed', type=type(error).__name__)))
+        code = str(error) if re.fullmatch('[a-z_]+(?::[a-z_0-9]+)?', str(error)) else 'provider_or_transport_failure'
+        print(json.dumps(dict(error='support_live_check_failed', type=type(error).__name__, code=code)))
         raise SystemExit(3)
