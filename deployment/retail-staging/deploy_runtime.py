@@ -1,0 +1,196 @@
+"""Hash-guarded Phase9 code update for the already-owned retail staging release.
+
+Preview is read-only. Apply backs up every replaced byte before promoting new
+classes, then routes/config. No env, uploads, dependencies or database access.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shlex
+import stat
+import subprocess
+import sys
+import uuid
+
+from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
+
+ROOT = Path(__file__).resolve().parents[2]
+RUNTIME_REVISION = '43f6cce'
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT)
+
+
+def targets():
+    names = git('diff-tree', '--no-commit-id', '--name-only', '-r', RUNTIME_REVISION).decode().splitlines()
+    return sorted(name for name in names if name.startswith(('app/', 'config/', 'routes/', 'database/platform-migrations/')))
+
+
+def expected_hash(manifest, name):
+    digest = None
+    before = subprocess.run(['git', 'show', manifest['source_revision']+':'+name], cwd=ROOT, capture_output=True)
+    if before.returncode == 0:
+        digest = hashlib.sha256(before.stdout).hexdigest()
+    for patch in manifest.get('runtime_patches', []):
+        digest = patch.get('files', {}).get(name, digest)
+    return digest
+
+
+def validate_manifest(manifest):
+    release = manifest.get('private_release', '')
+    if (manifest.get('domain') != DOMAIN or manifest.get('public_root') != PUBLIC
+            or not re.fullmatch(re.escape(PRIVATE)+r'/releases/[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}-[a-f0-9]{8}', release)
+            or not re.fullmatch('[0-9a-f]{40}', manifest.get('source_revision', ''))):
+        raise ValueError('unexpected_staging_scope')
+    return release
+
+
+def inspect(sftp, path, wanted):
+    if sftp.normalize(path.rsplit('/', 1)[0]) != path.rsplit('/', 1)[0]:
+        raise ValueError('linked_source_parent')
+    try:
+        info = sftp.lstat(path)
+    except FileNotFoundError:
+        if wanted is None:
+            return None
+        raise ValueError('missing_source_baseline')
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError('source_not_regular')
+    with sftp.open(path, 'rb') as stream:
+        data = stream.read()
+    if hashlib.sha256(data).hexdigest() != wanted:
+        raise ValueError('source_baseline_changed:'+path.rsplit('/', 1)[-1])
+    return data
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--release', required=True, type=Path)
+    parser.add_argument('--apply', action='store_true')
+    args = parser.parse_args()
+    manifest = json.loads(args.release.read_text(encoding='utf-8'))
+    release = validate_manifest(manifest)
+    revision = git('rev-parse', 'HEAD').decode().strip()
+    payloads = {name: git('show', revision+':'+name) for name in targets()}
+    for name, data in payloads.items():
+        if (ROOT/name).read_bytes().replace(b'\r\n', b'\n') != data:
+            raise ValueError('uncommitted_runtime_source')
+    identity = json.load(sys.stdin)
+    if identity['username'] != 'u227071417':
+        raise ValueError('unexpected_host_account')
+    import paramiko
+    client = paramiko.SSHClient()
+    client.load_host_keys(str(Path.home()/'.ssh/known_hosts'))
+    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    try:
+        client.connect('147.93.54.40', port=65002, username=identity['username'], password=identity.pop('password'),
+                       look_for_keys=False, allow_agent=False, timeout=25, banner_timeout=45, auth_timeout=30)
+        with client.open_sftp() as sftp:
+            for path in [PRIVATE, PRIVATE+'/shared', PUBLIC, release]:
+                if sftp.normalize(path) != path:
+                    raise ValueError('linked_staging_scope')
+            def read(path):
+                with sftp.open(path, 'rb') as stream:
+                    return stream.read()
+            if json.loads(read(PRIVATE+'/scope.json')) != dict(schema=1, domain=DOMAIN, public_root=PUBLIC):
+                raise ValueError('scope_mismatch')
+            if json.loads(read(release+'/staging-release.json')) != manifest:
+                raise ValueError('release_metadata_changed')
+            active = json.loads(read(PRIVATE+'/shared/active-release.json'))
+            if active['domain'] != DOMAIN or active['release'] != release.split('/')[-1]:
+                raise ValueError('active_release_changed')
+            if hashlib.sha256(read(PUBLIC+'/index.php')).hexdigest() != manifest['front_sha256']:
+                raise ValueError('public_gate_changed')
+            changes = {}
+            for name, after in payloads.items():
+                # New directories are verified through their closest existing ancestor.
+                parent = (release+'/'+name).rsplit('/', 1)[0]
+                while True:
+                    try:
+                        sftp.lstat(parent)
+                        break
+                    except FileNotFoundError:
+                        parent = parent.rsplit('/', 1)[0]
+                if sftp.normalize(parent) != parent:
+                    raise ValueError('linked_source_ancestor')
+                wanted = expected_hash(manifest, name)
+                if wanted is None:
+                    try:
+                        sftp.lstat(release+'/'+name)
+                    except FileNotFoundError:
+                        before = None
+                    else:
+                        raise ValueError('unexpected_new_source')
+                else:
+                    before = inspect(sftp, release+'/'+name, wanted)
+                if before != after:
+                    changes[name] = (before, after)
+            print(json.dumps(dict(preview=True, files=list(changes), database_operations=False, server_writes=False)), flush=True)
+            if not args.apply or not changes:
+                return
+            backup = PRIVATE+'/shared/phase9-code-'+uuid.uuid4().hex
+            sftp.mkdir(backup, mode=0o700)
+            write_new(sftp, backup+'/manifest-before.json', json.dumps(manifest, indent=2).encode(), 0o600)
+            inventory = {}
+            for index, (name, (before, after)) in enumerate(changes.items()):
+                if before is not None:
+                    write_new(sftp, backup+'/'+str(index)+'-before.php', before, 0o600)
+                write_new(sftp, backup+'/'+str(index)+'-next.php', after, 0o600)
+                inventory[name] = dict(index=index, before_sha256=hashlib.sha256(before).hexdigest() if before else None,
+                                       after_sha256=hashlib.sha256(after).hexdigest())
+            write_new(sftp, backup+'/files.json', json.dumps(inventory, indent=2).encode(), 0o600)
+        for index in range(len(changes)):
+            incoming, output, _ = client.exec_command('/opt/alt/php83/usr/bin/php -l '+shlex.quote(backup+'/'+str(index)+'-next.php'))
+            incoming.close()
+            output.channel.set_combine_stderr(True)
+            output.read()
+            if output.channel.recv_exit_status() != 0:
+                raise ValueError('remote_syntax_failed')
+        # Classes/migration first; providers, kernel and routes become visible last.
+        last = ['config/platform_runtime.php', 'config/app.php', 'app/Console/Kernel.php',
+                'routes/platform_api.php', 'routes/api.php', 'config/platform.php']
+        ordered = [name for name in changes if name not in last]+[name for name in last if name in changes]
+        with client.open_sftp() as sftp:
+            if read(release+'/staging-release.json') != json.dumps(manifest, indent=2).encode():
+                # Existing JSON may have different whitespace; compare data instead.
+                if json.loads(read(release+'/staging-release.json')) != manifest:
+                    raise ValueError('metadata_changed_before_promotion')
+            for name in ordered:
+                before, _ = changes[name]
+                path = release+'/'+name
+                missing = []
+                parent = path.rsplit('/', 1)[0]
+                while parent != release:
+                    try:
+                        sftp.lstat(parent)
+                        break
+                    except FileNotFoundError:
+                        missing.append(parent)
+                        parent = parent.rsplit('/', 1)[0]
+                for directory in reversed(missing):
+                    sftp.mkdir(directory, mode=0o700)
+                inspect(sftp, path, hashlib.sha256(before).hexdigest() if before else None)
+                sftp.posix_rename(backup+'/'+str(inventory[name]['index'])+'-next.php', path)
+            patch = dict(revision=revision, purpose='phase9-runtime-foundation', database_operations=False,
+                         files={name: value['after_sha256'] for name, value in inventory.items()})
+            manifest.setdefault('runtime_patches', []).append(patch)
+            write_new(sftp, backup+'/manifest-next.json', json.dumps(manifest, indent=2).encode(), 0o600)
+            sftp.posix_rename(backup+'/manifest-next.json', release+'/staging-release.json')
+            for name, value in inventory.items():
+                inspect(sftp, release+'/'+name, value['after_sha256'])
+        args.release.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+        print(json.dumps(dict(applied=True, files=len(changes), backup=backup, database_operations=False)))
+    finally:
+        client.close()
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as error:
+        # Provider/connection exceptions must never expose credentials.
+        print(json.dumps(dict(error='phase9_code_update_failed', type=type(error).__name__)))
+        sys.exit(3)

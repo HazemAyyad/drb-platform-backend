@@ -5,6 +5,27 @@ empty test databases. Existing hosted applications, database credentials and dat
 are excluded. A GitHub push is unnecessary for this direct SSH/SFTP release.
 
 Assigned domain: `https://retail-platform.dr-bike.shop`.
+
+Phase9 incremental updates use `deploy_runtime.py --release <private-manifest>`
+as a read-only preview and `--apply` for the reviewed28-file update. It checks
+the active release, gate checksum and each file against the base commit plus
+recorded runtime patches. Files and metadata are backed up privately before
+classes, routes and providers are promoted. It never reads or changes env,
+uploads, dependencies or databases. Replaying the same update changes no files.
+
+`runtime_operator.py` uploads a content-addressed PHP operator outside public_html.
+Actions are `preflight`, `migrate`, `health`, `configure-fcm`, `devices` and
+`push-test`. It validates the dedicated staging env, exact central schema/user,
+claim identity and the two synthetic Store UUIDs before database work. Migration
+adds only the Phase9 central migration after a full consistent central snapshot,
+gzip/readback verification and checksum. Partial prior DDL stops for review.
+Health runs require an empty runtime queue and check both shops with one bounded
+worker, one execution each and cleared context. No scheduler or cron is changed.
+FCM configuration accepts only the new doctor-bike-platform project over encrypted
+stdin, enables the two scoped connections and three matching apps, and backs up
+the env before enabling device registration. Global external delivery remains off;
+`push-test --device-id <exact-id>` enables it only inside that one process and
+executes only its exact new test run. Reports exclude credentials and FCM tokens.
 Assigned document root:
 `/home/u227071417/domains/dr-bike.shop/public_html/retail-platform`.
 Private application root: `/home/u227071417/retail-platform-staging`.
