@@ -50,7 +50,9 @@ final class PlatformSupportController extends Controller
         return DB::transaction(function () use ($request, $context, $id, $action) {
             $row = $this->threads()->lockForUpdate()->findOrFail($id);
             if ($action === 'messages') {
-                $request->merge(['message' => trim((string) $request->input('message'))]);
+                if (is_string($request->input('message'))) {
+                    $request->merge(['message' => trim($request->input('message'))]);
+                }
                 $data = $request->validate(['message' => 'required|string|min:1|max:5000', 'client_message_id' => 'required|uuid']);
                 abort_if(array_diff(array_keys($request->all()), array_keys($data)) !== [], 422);
                 $data['client_message_id'] = strtolower($data['client_message_id']);

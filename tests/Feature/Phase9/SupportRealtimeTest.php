@@ -48,6 +48,7 @@ class SupportRealtimeTest extends Phase9RuntimeTestCase
         $this->staff('a', 'GET')->assertOk()->assertJsonCount(1, 'conversations.data');
         $this->staff('b', 'GET')->assertOk()->assertJsonCount(0, 'conversations.data');
         $this->staff('b', 'POST', '/'.$id.'/messages', $data)->assertNotFound();
+        $this->staff('a', 'POST', '/'.$id.'/messages', array_replace($data, ['message' => ['invalid']]))->assertStatus(422);
         $first = $this->staff('a', 'POST', '/'.$id.'/messages', $data)->assertCreated()->assertJsonPath('replayed', false)
             ->assertJsonPath('conversation.support_unread_count', 1);
         $this->staff('a', 'POST', '/'.$id.'/messages', $data)->assertOk()->assertJsonPath('replayed', true)
