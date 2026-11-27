@@ -9,6 +9,8 @@ import sys
 from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
 from deploy_runtime import validate_manifest
 
+PUSHER_STORES = ['11111111-1111-4111-8111-111111111111', '33333333-3333-4333-8333-333333333333']
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -17,6 +19,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--service-account', type=Path)
     parser.add_argument('--pusher-settings', type=Path)
+    parser.add_argument('--store', choices=PUSHER_STORES, default=PUSHER_STORES[0])
     parser.add_argument('--device-id')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
@@ -38,6 +41,7 @@ def main():
         if set(settings) != {'app_id', 'key', 'secret', 'cluster'}:
             raise ValueError('unexpected_pusher_settings')
         payload['pusher_settings'] = settings
+        payload['store_id'] = args.store
     identity = json.load(sys.stdin)
     if identity['username'] != 'u227071417':
         raise ValueError('unexpected_host_account')

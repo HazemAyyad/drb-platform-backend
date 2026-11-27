@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Phase9;
 
+use App\Events\Support\SupportConversationRead;
+use App\Events\Support\SupportMessageCreated;
 use App\Tenancy\Runtime\IntegrationConnections;
 use App\Tenancy\Runtime\RuntimeScope;
 use App\Tenancy\Runtime\SupportRealtime;
 use App\Tenancy\TenantContext;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Tests\Support\Phase8SupportSchema;
 use Tests\Support\Phase9RuntimeTestCase;
@@ -65,6 +68,7 @@ class SupportRealtimeTest extends Phase9RuntimeTestCase
 
     public function test_committed_invalidations_have_no_content_and_only_target_valid_same_shop_sessions(): void
     {
+        Event::fake([SupportMessageCreated::class, SupportConversationRead::class]);
         $token = $this->login();
         $foreign = $this->login('b');
         $sender = new class extends SupportRealtime
@@ -84,6 +88,7 @@ class SupportRealtimeTest extends Phase9RuntimeTestCase
         [$channels, $payload] = $sender->sent[0];
         $this->assertCount(2, $channels); // own customer session + own authorized staff
         foreach ($channels as $channel) {
+            $this->assertStringNotContainsString('private-support.', $channel);
             $this->assertStringContainsString($this->stores['a']->id, $channel);
             $this->assertStringNotContainsString($this->stores['b']->id, $channel);
         }
@@ -98,5 +103,19 @@ class SupportRealtimeTest extends Phase9RuntimeTestCase
         $this->staff('a', 'GET', '', ['source' => 'employee'])->assertForbidden();
         $this->staff('a', 'POST', '/1/typing', [])->assertStatus(503);
         $this->assertFalse(app(TenantContext::class)->active());
+        Event::assertNotDispatched(SupportMessageCreated::class);
+        Event::assertNotDispatched(SupportConversationRead::class);
+    }
+
+    public function test_legacy_admin_paths_and_tokens_do_not_open_platform_chat(): void
+    {
+        $this->flushHeaders();
+        $this->getJson('/api/support/conversations', ['Authorization' => 'Bearer 1|synthetic-old-token'])->assertStatus(503);
+        $this->postJson('/api/broadcasting/auth', ['channel_name' => 'private-support.inbox', 'socket_id' => '1.2'],
+            ['Authorization' => 'Bearer 1|synthetic-old-token'])->assertStatus(503);
+        $this->getJson('/api/platform-support/conversations', ['Authorization' => 'Bearer '.$this->tokens['a']])
+            ->assertOk()->assertJsonPath('store_id', $this->stores['a']->id);
+        $this->getJson('/api/platform-support/conversations', ['Authorization' => 'Bearer 1|synthetic-old-token',
+            'X-Store-ID' => $this->stores['a']->id])->assertUnauthorized();
     }
 }

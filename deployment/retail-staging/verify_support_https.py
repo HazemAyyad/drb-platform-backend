@@ -83,7 +83,7 @@ async def main():
                     checks.append(dict(check='provider_error', code=data.get('code') if isinstance(data, dict) else None))
                     raise ValueError('provider_subscription_failed')
 
-        for index, descriptor in enumerate(descriptors):
+        async def subscribe(index, descriptor, token, auth_path, other_channel):
             key, cluster, channel = [descriptor[k] for k in ('key','cluster','channel')]
             checks.append(dict(check='descriptor_shape_'+str(index),
                 key_valid=bool(re.fullmatch('[a-zA-Z0-9]{3,120}', key)),
@@ -97,15 +97,21 @@ async def main():
                 open_timeout=20, close_timeout=3, ping_interval=None, proxy=None)
             sockets.append(socket)
             _, connection = await asyncio.wait_for(receive(socket, 'pusher:connection_established'), 20)
-            token, auth_path = (customer_token, customer_root+'realtime/auth') if index == 0 else (staff_token, '/api/platform-realtime/auth')
             auth = call('private_authorization_'+str(index), auth_path, store,
                 dict(channel_name=channel, socket_id=connection['socket_id']), token)
             call('other_actor_channel_denied_'+str(index), auth_path, store,
-                dict(channel_name=descriptors[1-index]['channel'], socket_id=connection['socket_id']), token, expected=(403,))
+                dict(channel_name=other_channel, socket_id=connection['socket_id']), token, expected=(403,))
+            if index >= 2:
+                call('foreign_shop_channel_denied_'+str(index), auth_path, store,
+                    dict(channel_name=descriptors[0]['channel'], socket_id=connection['socket_id']), token, expected=(403,))
             await socket.send(json.dumps(dict(event='pusher:subscribe', data=dict(auth=auth['auth'], channel=channel))))
             frame, _ = await asyncio.wait_for(receive(socket, 'pusher_internal:subscription_succeeded'), 20)
             if frame.get('channel') != channel:
                 raise ValueError('subscribed_channel_mismatch')
+
+        for index, descriptor in enumerate(descriptors):
+            token, auth_path = (customer_token, customer_root+'realtime/auth') if index == 0 else (staff_token, '/api/platform-realtime/auth')
+            await subscribe(index, descriptor, token, auth_path, descriptors[1-index]['channel'])
 
         async def invalidations(label, wanted_sockets):
             for index in wanted_sockets:
@@ -121,6 +127,8 @@ async def main():
         conversation = created['conversation']['id']
         await invalidations('customer_create', [0,1])
         call('staff_detail', staff_root+'/'+str(conversation), store, token=staff_token)
+        call('non_text_payload_denied', staff_root+'/'+str(conversation)+'/messages', store,
+            dict(message=['invalid'], client_message_id=str(uuid.uuid4())), staff_token, expected=(422,))
         call('unaudited_typing_denied', staff_root+'/'+str(conversation)+'/typing', store, {}, staff_token, expected=(503,))
         reply = dict(message='Phase9 isolated staff reply '+nonce, client_message_id=str(uuid.uuid4()))
         first = call('staff_reply', staff_root+'/'+str(conversation)+'/messages', store, reply, staff_token, expected=(201,))
@@ -146,25 +154,34 @@ async def main():
             checks.append(dict(check='logged_out_session_excluded_from_publish', passed=True))
         else:
             raise ValueError('logged_out_session_received_event')
-        # A different shop remains usable via authenticated polling without
-        # copying Doctor Bike's provider credentials or legacy channels.
+        # Explicitly approved shared provider, still separate private sessions.
         store = other[2]
         customer_root = '/api/platform/customer/stores/'+other[1]+'/'
         customer_token = call('tamayoz_customer_login', customer_root+'login', store,
             access['customers'][other[0]]['retail'])['token']
         staff_token = call('select_tamayoz_only', '/api/platform/stores/'+store+'/switch', body={}, token=central_token)['store_token']
-        call('tamayoz_customer_realtime_unconfigured', customer_root+'realtime', store, token=customer_token, expected=(503,))
-        call('tamayoz_staff_realtime_unconfigured', '/api/platform-realtime', store, token=staff_token, expected=(503,))
+        descriptors += [call('tamayoz_customer_descriptor', customer_root+'realtime', store, token=customer_token)['realtime'],
+            call('tamayoz_staff_descriptor', '/api/platform-realtime', store, token=staff_token)['realtime']]
+        shared = all(row['key'] == descriptors[0]['key'] and row['cluster'] == descriptors[0]['cluster'] for row in descriptors)
+        checks.append(dict(check='shared_provider_with_distinct_channels', passed=shared and len({row['channel'] for row in descriptors}) == 4))
+        if not checks[-1]['passed']:
+            raise ValueError('shared_provider_or_scopes_mismatch')
+        for index in (2,3):
+            token, auth_path = (customer_token, customer_root+'realtime/auth') if index == 2 else (staff_token, '/api/platform-realtime/auth')
+            await subscribe(index, descriptors[index], token, auth_path, descriptors[5-index]['channel'])
         created = call('tamayoz_customer_create', customer_root+'support', store,
-            dict(context_type='general', message='Phase9 isolated polling QA '+nonce, client_message_id=str(uuid.uuid4())),
+            dict(context_type='general', message='Phase9 shared provider QA '+nonce, client_message_id=str(uuid.uuid4())),
             customer_token, expected=(201,))
         conversation = created['conversation']['id']
-        reply = dict(message='Phase9 isolated polling reply '+nonce, client_message_id=str(uuid.uuid4()))
+        await invalidations('tamayoz_customer_create', [2,3])
+        reply = dict(message='Phase9 shared provider reply '+nonce, client_message_id=str(uuid.uuid4()))
         first = call('tamayoz_staff_reply', staff_root+'/'+str(conversation)+'/messages', store, reply, staff_token, expected=(201,))
+        await invalidations('tamayoz_staff_reply', [2,3])
         thread = call('tamayoz_customer_polls_reply', customer_root+'support/'+str(conversation), store, token=customer_token)
         if not any(row['id'] == first['support_message']['id'] and row['body'] == reply['message'] for row in thread['messages']):
             raise ValueError('polling_reply_not_visible')
         call('close_tamayoz_qa_thread', staff_root+'/'+str(conversation)+'/status', store, dict(status='closed'), staff_token, method='PUT')
+        await invalidations('tamayoz_closed', [2,3])
     finally:
         for socket in sockets:
             await socket.close()
