@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
+require __DIR__.'/inventory-web.php';
+
 /*
 |--------------------------------------------------------------------------
 | Web Routes

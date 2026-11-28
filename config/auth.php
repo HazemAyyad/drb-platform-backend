@@ -40,6 +40,7 @@ return [
             'driver' => 'session',
             'provider' => 'platform_users',
         ],
+        'inventory_web' => ['driver' => 'session', 'provider' => 'users'],
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
