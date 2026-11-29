@@ -703,7 +703,7 @@ class EmployeeDetails extends Controller
     {
         $raw = AppSetting::get(
             AppSetting::KEY_EMPLOYEE_ALLOWED_WIFI_SSIDS,
-            implode(',', config('employee_wifi.allowed_ssids', []))
+            config('platform.mode') === 'platform' ? '' : implode(',', config('employee_wifi.allowed_ssids', []))
         );
 
         return collect(preg_split('/[\r\n,]+/', (string) $raw) ?: [])
@@ -867,6 +867,15 @@ class EmployeeDetails extends Controller
     }
 
     public function updateWifiPresence(Request $request)
+    {
+        if (config('platform.mode') === 'platform') {
+            return app(\App\Services\Platform\EmployeeAttendanceWorkspace::class)->presence($request,
+                fn () => $this->processEmployeeWifiPresence($request));
+        }
+        return $this->processEmployeeWifiPresence($request);
+    }
+
+    private function processEmployeeWifiPresence(Request $request)
     {
         try {
             $data = $request->validate([

@@ -2,6 +2,7 @@
 
 namespace App\Services\Platform;
 
+use App\Models\AttendaceQr;
 use App\Tenancy\TenantAccessDenied;
 use App\Tenancy\TenantContext;
 use Closure;
@@ -10,10 +11,63 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 /** Reuse legacy calculations, bounded by the authenticated tenant employee. */
 final class EmployeeAttendanceWorkspace
 {
+    public function assertAdmin(Request $request): void
+    {
+        $context = app(TenantContext::class);
+        if (! $context->active() || $context->support() || $request->user()?->type !== 'admin'
+            || ! in_array($context->membership()->role, ['owner', 'manager'], true)) {
+            throw new TenantAccessDenied('attendance_admin_required');
+        }
+    }
+
+    public function generateQr(Request $request): JsonResponse
+    {
+        $this->assertQrManager($request);
+        $record = AttendaceQr::create(['code_text' => 'rp:'.app(TenantContext::class)->store()->id.':'.Str::random(32), 'file_name' => '']);
+
+        return response()->json(['status' => 'success', 'code_text' => $record->code_text,
+            'qr_image_url' => null, 'created_at' => $record->created_at->toIso8601String()])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function assertQrManager(Request $request, bool $readOnly = false): void
+    {
+        $context = app(TenantContext::class);
+        if (! $context->active() || $context->support()) {
+            throw new TenantAccessDenied('attendance_admin_required');
+        }
+        $user = $request->user();
+        if ($user?->type === 'admin' && in_array($context->membership()->role, ['owner', 'manager'], true)) {
+            return;
+        }
+        $permissions = $readOnly ? ['Employees Attendance Manage', 'Employees Attendance View'] : ['Employees Attendance Manage'];
+        if ($user?->type === 'employee' && $context->membership()->role === 'employee'
+            && $user->employee?->permissions()->whereHas('permission', fn ($query) => $query->whereIn('name_en', $permissions))->exists()) {
+            return;
+        }
+        throw new TenantAccessDenied('attendance_admin_required');
+    }
+
+    public function presence(Request $request, Closure $process): mixed
+    {
+        $this->assertSelf($request);
+
+        return DB::transaction(function () use ($process) {
+            $response = $process();
+            $payload = json_decode($response->getContent(), true);
+            if (($payload['status'] ?? null) !== 'success') {
+                throw new HttpResponseException($response);
+            }
+
+            return $response;
+        });
+    }
+
     public function assertSelf(Request $request): void
     {
         $context = app(TenantContext::class);

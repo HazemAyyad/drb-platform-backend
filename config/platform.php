@@ -39,6 +39,8 @@ return [
     'tenant_routes' => ['POST api/me', 'GET api/app/settings', 'POST api/update/profile',
         'GET api/employee/home/data',
         'POST api/qr-scan', 'GET api/employee/my/attendance/history',
+        'POST api/employee/wifi-presence', 'GET api/qr-generation', 'GET api/qr-history',
+        'PUT api/app/settings',
         'GET api/admin/ui-preferences', 'PUT api/admin/ui-preferences',
         'GET api/online-store/sales-policy', 'PUT api/online-store/sales-policy',
         'POST api/platform-devices', 'DELETE api/platform-devices',

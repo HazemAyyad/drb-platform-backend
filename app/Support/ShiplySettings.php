@@ -21,6 +21,10 @@ class ShiplySettings
      */
     public static function toArray(): array
     {
+        if (config('platform.mode') === 'platform' && ! self::isEnabled()) {
+            return ['shiply_enabled' => false, 'shiply_mode' => self::MODE_TEST, 'shiply_is_test' => true,
+                'shiply_base_url' => self::baseUrl(self::MODE_TEST), 'shiply_api_configured' => false];
+        }
         $mode = self::mode();
         $enabled = config('platform.mode') === 'platform' ? self::isEnabled() : AppSetting::getBool(AppSetting::KEY_SHIPLY_ENABLED, true);
 

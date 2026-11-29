@@ -67,8 +67,11 @@ class AttendanceController extends Controller
         return $out !== '' ? $out : $pngBytes;
     }
 
-    public function generateQr()
+    public function generateQr(Request $request)
     {
+        if (config('platform.mode') === 'platform') {
+            return app(\App\Services\Platform\EmployeeAttendanceWorkspace::class)->generateQr($request);
+        }
         try {
             $codeText = Str::random(16);
 
@@ -127,7 +130,8 @@ class AttendanceController extends Controller
         try {
             $request->validate(['qr_data' => 'required|string']);
             $scannedCode = $request->input('qr_data');
-            $storedCode = AttendaceQr::query()->latest()->value('code_text');
+            $codes = AttendaceQr::query();
+            $storedCode = (config('platform.mode') === 'platform' ? $codes->orderByDesc('id') : $codes->latest())->value('code_text');
             if ($storedCode === null || $storedCode === '') {
                 return response()->json([
                     'status' => 'error',
@@ -378,6 +382,9 @@ class AttendanceController extends Controller
 
     public function qrHistory(Request $request)
     {
+        if (config('platform.mode') === 'platform') {
+            app(\App\Services\Platform\EmployeeAttendanceWorkspace::class)->assertQrManager($request, true);
+        }
         try {
             $perPage = (int) $request->input('per_page', 20);
             if ($perPage <= 0 || $perPage > 100) {
@@ -397,7 +404,7 @@ class AttendanceController extends Controller
                 return [
                     'id' => (int) $row->id,
                     'code_text' => (string) ($row->code_text ?? ''),
-                    'qr_image_url' => $row->file_name ? 'public/qr/'.$row->file_name : null,
+                    'qr_image_url' => config('platform.mode') !== 'platform' && $row->file_name ? 'public/qr/'.$row->file_name : null,
                     'created_at' => $row->created_at ? $row->created_at->toISOString() : null,
                 ];
             })->values();

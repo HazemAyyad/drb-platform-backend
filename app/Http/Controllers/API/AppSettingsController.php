@@ -33,6 +33,17 @@ class AppSettingsController extends Controller
 
     public function update(Request $request)
     {
+        if (config('platform.mode') === 'platform') {
+            app(\App\Services\Platform\EmployeeAttendanceWorkspace::class)->assertAdmin($request);
+            if (array_diff(array_keys($request->all()), ['employee_allowed_wifi_ssids'])) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['settings' => 'هذا التعديل غير متاح حاليًا.']);
+            }
+            $data = $request->validate(['employee_allowed_wifi_ssids' => ['present', 'nullable', 'string', 'max:2000']]);
+            $value = $this->normalizeWifiSsidsForStorage((string) ($data['employee_allowed_wifi_ssids'] ?? ''));
+            AppSetting::set(AppSetting::KEY_EMPLOYEE_ALLOWED_WIFI_SSIDS, $value);
+            return response()->json(['status' => 'success', 'message' => __('messages.settings_updated'),
+                'settings' => ['employee_allowed_wifi_ssids' => $value]]);
+        }
         try {
             $admin = $request->user();
             if (! $admin || $admin->type !== 'admin') {
@@ -163,7 +174,7 @@ class AppSettingsController extends Controller
             ),
             'employee_allowed_wifi_ssids' => AppSetting::get(
                 AppSetting::KEY_EMPLOYEE_ALLOWED_WIFI_SSIDS,
-                implode(',', config('employee_wifi.allowed_ssids', []))
+                config('platform.mode') === 'platform' ? '' : implode(',', config('employee_wifi.allowed_ssids', []))
             ),
             'password_reset_otp_delivery_method' => AppSetting::get(
                 AppSetting::KEY_PASSWORD_RESET_OTP_DELIVERY_METHOD,

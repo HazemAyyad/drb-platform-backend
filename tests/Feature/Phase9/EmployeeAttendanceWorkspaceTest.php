@@ -192,4 +192,53 @@ class EmployeeAttendanceWorkspaceTest extends Phase8StorefrontTestCase
         $this->scan('a', (string) Str::uuid())->assertStatus(503)->assertJsonPath('code', 'employee_attendance_not_ready');
         $this->assertSame(0, $this->countRows('a', 'employee_attendance_scans'));
     }
+
+    public function test_admin_generates_private_store_qr_without_public_files_and_employees_cannot_rotate_it(): void
+    {
+        $result = $this->getJson('/api/qr-generation', ['Authorization' => 'Bearer '.$this->adminToken])->assertOk()->assertJsonPath('status', 'success')->assertJsonPath('qr_image_url', null);
+        $code = $result->json('code_text');
+        $this->assertStringStartsWith('rp:'.$this->stores['a']->id.':', $code);
+        $this->assertSame('', $this->anchors['a']->query('SELECT file_name FROM attendace_qrs ORDER BY id DESC LIMIT 1')->fetchColumn());
+        $this->getJson('/api/qr-history', ['Authorization' => 'Bearer '.$this->adminToken])->assertJsonPath('history.0.code_text', $code)->assertJsonPath('history.0.qr_image_url', null);
+        $this->getJson('/api/qr-generation', ['Authorization' => 'Bearer '.$this->tokens['a']])->assertForbidden();
+        $this->scan('a', (string) Str::uuid(), $code)->assertJsonPath('scan', 'in');
+        $this->scan('b', (string) Str::uuid(), $code)->assertJsonPath('status', 'error');
+        $this->assertSame(1, $this->countRows('b', 'attendace_qrs'));
+    }
+
+    public function test_wifi_settings_and_presence_are_bound_to_the_store_and_employee(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->adminToken];
+        $this->putJson('/api/app/settings', ['employee_allowed_wifi_ssids' => ' Shop A, Shop A '], $headers)->assertJsonPath('status', 'success');
+        foreach (['a', 'b'] as $key) {
+            $this->postJson('/api/employee/wifi-presence', ['ssid' => 'Shop A', 'connected' => true, 'network_connected' => true, 'connection_type' => 'wifi'],
+                ['Authorization' => 'Bearer '.$this->tokens[$key]])->assertJsonPath('status', 'success');
+            $this->assertSame($key === 'a' ? 1 : 0, (int) $this->anchors[$key]->query('SELECT wifi_connected FROM employee_details WHERE id=1')->fetchColumn());
+            $this->assertSame(1, $this->countRows($key, 'employee_wifi_presence_logs'));
+            $this->assertSame(0, (int) $this->anchors[$key]->query('SELECT COALESCE(wifi_connected,0) FROM employee_details WHERE id=2')->fetchColumn());
+        }
+        $this->postJson('/api/employee/wifi-presence', ['employee_id' => 2, 'ssid' => 'Shop A', 'connected' => true], ['Authorization' => 'Bearer '.$this->tokens['a']])->assertForbidden();
+        $this->putJson('/api/app/settings', ['employee_allowed_wifi_ssids' => 'Foreign'], ['Authorization' => 'Bearer '.$this->tokens['a']])->assertForbidden();
+        $this->putJson('/api/app/settings', ['shiply' => ['shiply_enabled' => true]], $headers)->assertUnprocessable();
+    }
+
+    public function test_missing_shiply_does_not_break_settings_or_inherit_global_wifi_names(): void
+    {
+        config()->set('employee_wifi.allowed_ssids', ['legacy-global-ssid']);
+        $this->getJson('/api/app/settings', ['Authorization' => 'Bearer '.$this->tokens['b']])->assertOk()->assertJsonPath('status', 'success')
+            ->assertJsonPath('settings.shiply.shiply_enabled', false)->assertJsonPath('settings.employee_allowed_wifi_ssids', '');
+        $this->postJson('/api/employee/wifi-presence', ['ssid' => 'legacy-global-ssid', 'connected' => true], ['Authorization' => 'Bearer '.$this->tokens['b']])->assertJsonPath('status', 'success');
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT wifi_connected FROM employee_details WHERE id=1')->fetchColumn());
+    }
+
+    public function test_delegated_attendance_permission_is_preserved_without_granting_other_store_access(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            DB::table('permissions')->insert(['id' => 22, 'name' => 'Attendance', 'name_en' => 'Employees Attendance Manage']);
+            DB::table('employee_permissions')->insert(['employee_id' => 1, 'permission_id' => 22]);
+        });
+        $this->getJson('/api/qr-generation', ['Authorization' => 'Bearer '.$this->tokens['a']])->assertJsonPath('status', 'success');
+        $this->getJson('/api/qr-generation', ['Authorization' => 'Bearer '.$this->tokens['b']])->assertForbidden();
+        $this->assertSame(1, $this->countRows('b', 'attendace_qrs'));
+    }
 }

@@ -16,6 +16,11 @@ class CheckPermission
      public function handle(Request $request, Closure $next, ...$permissions): Response
     {
         $user = $request->user();
+        // Employee bootstrap needs its own store's non-secret app settings.
+        if (config('platform.mode') === 'platform' && $user?->type === 'employee'
+            && $request->isMethod('GET') && $request->path() === 'api/app/settings') {
+            return $next($request);
+        }
 
         // Admins always allowed
         if ($user && $user->type === 'admin') {
@@ -42,7 +47,7 @@ class CheckPermission
         return response()->json([
             'status' => 'error',
             'message' => 'Unauthorized. Requires one of: ' . implode(', ', $permissions),
-        ], 200);
+        ], config('platform.mode') === 'platform' ? 403 : 200);
     }
 
 }
