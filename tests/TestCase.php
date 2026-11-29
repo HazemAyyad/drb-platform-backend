@@ -22,6 +22,11 @@ abstract class TestCase extends BaseTestCase
 
     protected function setUp(): void
     {
+        if (getenv('RETAIL_PHASE8_MEMORY_TESTS') === '1'
+            && ! $this instanceof \Tests\Support\Phase8MemoryTestCase
+            && ! $this instanceof \Tests\Support\OriginalSyncMemoryTestCase) {
+            throw new \LogicException('RAM-only configuration refuses tests without a guarded RAM fixture.');
+        }
         // Export actions may set a request timeout. Do not leak it into the
         // next fixture's bootstrap or disposable-schema setup in the CLI suite.
         if (PHP_SAPI === 'cli') {
