@@ -300,4 +300,23 @@ class BusinessPushOutboxTest extends Phase9RuntimeTestCase
         }
         $this->assertNull($this->anchors['a']->query('SELECT notified_at FROM employee_reminder_occurrences')->fetchColumn());
     }
+
+    public function test_bounded_delivery_can_claim_durable_push_without_growing_the_laravel_queue(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], fn () => app(EmployeeNotificationService::class)
+            ->create(EmployeeDetail::findOrFail(1), 'employee_operational_reminder', 'Synthetic reminder', 'Private'));
+        $this->assertSame(1, app(BusinessPushOutbox::class)->dispatch($this->stores['a'], enqueue: false));
+        $this->assertSame(0, app(BusinessPushOutbox::class)->dispatch($this->stores['a'], enqueue: false));
+        $this->assertSame(0, DB::connection('platform')->table('platform_jobs')->count());
+        $run = DB::connection('platform')->table('platform_task_runs')->sole();
+        $this->assertSame('queued', $run->status);
+        $this->assertNull($run->dispatched_at);
+        $transport = \Mockery::mock(ExternalDelivery::class);
+        $transport->shouldReceive('push')->once()->andReturnNull();
+        $this->app->instance(ExternalDelivery::class, $transport);
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        $this->assertSame('succeeded', DB::connection('platform')->table('platform_task_runs')->value('status'));
+        $this->assertSame(0, DB::connection('platform')->table('platform_jobs')->count());
+    }
 }

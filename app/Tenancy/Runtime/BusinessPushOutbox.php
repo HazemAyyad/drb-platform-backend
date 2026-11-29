@@ -62,9 +62,9 @@ final class BusinessPushOutbox
         return $id;
     }
 
-    public function dispatch(Store $store): int
+    public function dispatch(Store $store, bool $enqueue = true): int
     {
-        return app(StoreOperationLock::class)->run($store->id, fn () => app(RuntimeScope::class)->run($store, function () use ($store) {
+        return app(StoreOperationLock::class)->run($store->id, fn () => app(RuntimeScope::class)->run($store, function () use ($store, $enqueue) {
             app(EmployeeAccountWorkspace::class)->applyPending();
             if (! Schema::hasTable('employee_push_outbox')) {
                 return 0;
@@ -81,7 +81,7 @@ final class BusinessPushOutbox
                 $payload = json_decode(Crypt::decryptString($row->encrypted_payload), true, flags: JSON_THROW_ON_ERROR);
                 $runs = app(TaskRuns::class);
                 $run = $runs->create($store->id, 'runtime.push', 'business-outbox:'.$row->id, $payload);
-                if ($run->status === 'queued' && $run->dispatched_at === null) {
+                if ($enqueue && $run->status === 'queued' && $run->dispatched_at === null) {
                     $runs->enqueue($run);
                 }
                 DB::table('employee_push_outbox')->where('id', $row->id)->update(['dispatched_at' => now()]);
