@@ -24,6 +24,9 @@ use Illuminate\Validation\ValidationException;
 final class EmployeeOperationsWorkspace
 {
     public const ROUTES = [
+        'GET api/admin/notifications' => 'inbox_read',
+        'GET api/admin/notifications/unread-count' => 'inbox_read',
+        'POST api/admin/notifications/mark-all-read' => 'inbox_write',
         'GET api/employee/performance' => 'order_read',
         'GET api/get/attendance/details' => 'order_read',
         'GET api/employee/notifications' => 'order_read',
@@ -72,6 +75,9 @@ final class EmployeeOperationsWorkspace
         $route = $request->method().' '.$request->path();
         if (isset(self::ROUTES[$route])) {
             return self::ROUTES[$route];
+        }
+        if (preg_match('~^(?:POST api/admin/notifications/[1-9][0-9]{0,17}/read|DELETE api/admin/notifications/[1-9][0-9]{0,17})$~D', $route)) {
+            return 'inbox_write';
         }
         if (preg_match('~^GET api/employee/payroll/receipts/[1-9][0-9]{0,17}$~D', $route)) {
             return 'order_read';
@@ -153,6 +159,13 @@ final class EmployeeOperationsWorkspace
     private function authorize(Request $request, string $action): void
     {
         $user = $request->user();
+        if (str_starts_with($action, 'inbox_')) {
+            if ($user->type !== 'admin') {
+                throw new TenantAccessDenied('admin_inbox_required');
+            }
+
+            return;
+        }
         if (str_starts_with($action, 'admin_')) {
             $manager = $user->type === 'admin' || $user->employee?->permissions()
                 ->whereHas('permission', fn ($query) => $query->where('name_en', 'Employees Orders Manage'))->exists();

@@ -107,6 +107,7 @@ final class TaskRuns
                                 $counts['queued']++;
                             }
                         }
+                        $counts['queued'] += app(BusinessPushOutbox::class)->dispatch($store);
                         if (config('platform_runtime.external_delivery_enabled') && DB::connection('platform')->table('platform_integration_connections')
                             ->where(['store_id' => $store->id, 'environment' => config('platform_runtime.environment'), 'provider' => 'smtp', 'enabled' => true])->exists()) {
                             $pending = app(StoreOperationLock::class)->run($store->id, fn () => app(RuntimeScope::class)->run($store,

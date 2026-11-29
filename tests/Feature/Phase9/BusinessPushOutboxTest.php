@@ -1,0 +1,211 @@
+<?php
+
+namespace Tests\Feature\Phase9;
+
+use App\Models\EmployeeDetail;
+use App\Models\Platform\PlatformUser;
+use App\Models\Platform\StoreMembership;
+use App\Models\SupportConversation;
+use App\Models\SupportMessage;
+use App\Models\User;
+use App\Services\AdminNotificationService;
+use App\Services\EmployeeNotificationService;
+use App\Services\Support\SupportMessageManager;
+use App\Tenancy\Operations\TenantExecution;
+use App\Tenancy\Runtime\BusinessPushOutbox;
+use App\Tenancy\Runtime\ExternalDelivery;
+use App\Tenancy\Runtime\IntegrationConnections;
+use App\Tenancy\Runtime\PushRegistry;
+use App\Tenancy\Runtime\TaskRuns;
+use App\Tenancy\StoreTokenIssuer;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Tests\Support\EmployeeWorkspaceSchema;
+use Tests\Support\Phase9RuntimeTestCase;
+
+class BusinessPushOutboxTest extends Phase9RuntimeTestCase
+{
+    private string $employeeToken;
+
+    private PlatformUser $staff;
+
+    private string $customerToken;
+
+    private array $adminDevice;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        foreach ($this->stores as $key => $store) {
+            $this->create($key);
+            EmployeeWorkspaceSchema::create($this->anchors[$key]);
+            app(TenantExecution::class)->run($store, function () {
+                (require database_path('migrations/2026_11_29_000003_create_employee_push_outbox_table.php'))->up();
+                (require database_path('migrations/2026_11_29_000002_create_employee_operation_requests_table.php'))->up();
+                User::forceCreate(['id' => 10, 'name' => 'Owner', 'email' => 'owner@synthetic.test', 'password' => 'unused', 'type' => 'admin', 'is_blocked' => false]);
+                User::forceCreate(['id' => 20, 'name' => 'Employee', 'email' => 'staff@synthetic.test', 'password' => 'unused', 'type' => 'employee', 'is_blocked' => false]);
+                DB::table('employee_details')->insert(['id' => 1, 'user_id' => 20, 'is_suspended' => false]);
+                DB::table('users')->where('id', 20)->update(['fcm_token' => 'original-token-never-send']);
+                DB::table('admin_device_tokens')->insert(['user_id' => 10, 'fcm_token' => 'original-admin-token-never-send']);
+            });
+            $this->memberships[$key]->update(['tenant_user_id' => 10]);
+            $this->tokens[$key] = app(StoreTokenIssuer::class)->issue($this->owner, $this->memberships[$key]);
+        }
+        $this->firebase();
+        app(IntegrationConnections::class)->save($this->stores['b']->id, 'fcm', app(IntegrationConnections::class)->require($this->stores['a']->id, 'fcm'), true);
+        $this->pushApp('a', 'admin');
+        $this->pushApp('a');
+        $this->adminDevice = $this->device('a', ['application_id' => 'com.example.admin']);
+        app(PushRegistry::class)->register($this->stores['a']->id, 'admin', $this->owner->id, substr($this->tokens['a'], 4, 36), $this->adminDevice);
+        app(PushRegistry::class)->register($this->stores['b']->id, 'admin', $this->owner->id, substr($this->tokens['b'], 4, 36), $this->device('b', ['application_id' => 'com.example.admin']));
+        $this->staff = PlatformUser::create(['name' => 'Employee', 'email' => 'employee@synthetic.test', 'password' => 'unused', 'status' => 'active']);
+        $member = StoreMembership::create(['store_id' => $this->stores['a']->id, 'platform_user_id' => $this->staff->id,
+            'tenant_user_id' => 20, 'role' => 'employee', 'status' => 'active']);
+        $this->employeeToken = app(StoreTokenIssuer::class)->issue($this->staff, $member);
+        app(PushRegistry::class)->register($this->stores['a']->id, 'admin', $this->staff->id, substr($this->employeeToken, 4, 36), $this->device('a', ['application_id' => 'com.example.admin']));
+        $this->customerToken = $this->login();
+        app(PushRegistry::class)->register($this->stores['a']->id, 'customer', '1', hash('sha256', $this->customerToken), $this->device());
+    }
+
+    private function countRows(string $table, string $store = 'a'): int
+    {
+        return (int) $this->anchors[$store]->query('SELECT COUNT(*) FROM '.$table)->fetchColumn();
+    }
+
+    public function test_business_rollback_has_no_central_job_and_committed_push_is_encrypted_and_dispatched_once(): void
+    {
+        try {
+            app(TenantExecution::class)->run($this->stores['a'], fn () => DB::transaction(function () {
+                app(AdminNotificationService::class)->create('employee_loan_request', 'Synthetic title', 'Private body');
+                throw new \RuntimeException('rollback');
+            }));
+        } catch (\RuntimeException $e) {
+            $this->assertSame('rollback', $e->getMessage());
+        }
+        $this->assertSame(0, $this->countRows('employee_push_outbox'));
+        $this->assertSame(0, $this->countRows('admin_notifications'));
+        $this->assertSame(0, DB::connection('platform')->table('platform_jobs')->count());
+        app(TenantExecution::class)->run($this->stores['a'], fn () => DB::transaction(fn () => app(AdminNotificationService::class)->create('employee_loan_request', 'Synthetic title', 'Private body')));
+        $this->assertSame(1, $this->countRows('employee_push_outbox'));
+        $this->assertSame(0, $this->countRows('employee_push_outbox', 'b'));
+        $this->assertStringNotContainsString('Private body', $this->anchors['a']->query('SELECT encrypted_payload FROM employee_push_outbox')->fetchColumn());
+        $this->assertSame(0, DB::connection('platform')->table('platform_task_runs')->count());
+        $this->assertSame(1, app(BusinessPushOutbox::class)->dispatch($this->stores['a']));
+        $this->assertSame(0, app(BusinessPushOutbox::class)->dispatch($this->stores['a']));
+        $transport = \Mockery::mock(ExternalDelivery::class);
+        $transport->shouldReceive('push')->once()->withArgs(function ($settings, $token, $payload) {
+            $this->assertSame($this->adminDevice['token'], $token);
+            $this->assertSame($this->owner->id, $payload['actor_id']);
+            $this->assertSame($this->stores['a']->id, $payload['store_id']);
+            $this->assertSame('employee_loan_request', $payload['type']);
+
+            return true;
+        });
+        $this->app->instance(ExternalDelivery::class, $transport);
+        $run = DB::connection('platform')->table('platform_task_runs')->first();
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        $this->assertSame('succeeded', DB::connection('platform')->table('platform_task_runs')->value('status'));
+    }
+
+    public function test_suspended_employee_cannot_receive_a_committed_queued_business_notification(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            app(EmployeeNotificationService::class)->create(EmployeeDetail::findOrFail(1), 'salary_paid', 'Salary', 'Synthetic only');
+        });
+        $this->assertSame(1, $this->countRows('employee_push_outbox'));
+        $this->anchors['a']->exec('UPDATE employee_details SET is_suspended=1 WHERE id=1');
+        app(BusinessPushOutbox::class)->dispatch($this->stores['a']);
+        $transport = \Mockery::mock(ExternalDelivery::class);
+        $transport->shouldNotReceive('push');
+        $this->app->instance(ExternalDelivery::class, $transport);
+        $run = DB::connection('platform')->table('platform_task_runs')->first();
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        $this->assertSame('push_actor_unavailable', DB::connection('platform')->table('platform_task_runs')->value('error_code'));
+    }
+
+    public function test_failed_employee_request_ledger_rolls_back_its_notification_outbox_too(): void
+    {
+        $this->anchors['a']->exec("CREATE TRIGGER reject_business BEFORE INSERT ON employee_operation_requests BEGIN SELECT RAISE(ABORT, 'rollback'); END");
+        $this->postJson('/api/employee/add/loan/order', ['loan_value' => 100], ['Authorization' => 'Bearer '.$this->employeeToken,
+            'X-Operation-ID' => (string) Str::uuid()])->assertStatus(500);
+        $this->assertSame(0, $this->countRows('employee_orders'));
+        $this->assertSame(0, $this->countRows('employee_push_outbox'));
+        $this->assertSame(0, DB::connection('platform')->table('platform_task_runs')->count());
+    }
+
+    public function test_rotation_between_commit_and_dispatch_cannot_receive_the_old_snapshot(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], fn () => app(AdminNotificationService::class)->create('employee_loan_request', 'Title', 'Body'));
+        $this->adminDevice['token'] .= '-rotated';
+        app(PushRegistry::class)->register($this->stores['a']->id, 'admin', $this->owner->id, substr($this->tokens['a'], 4, 36), $this->adminDevice);
+        app(BusinessPushOutbox::class)->dispatch($this->stores['a']);
+        $transport = \Mockery::mock(ExternalDelivery::class);
+        $transport->shouldNotReceive('push');
+        $this->app->instance(ExternalDelivery::class, $transport);
+        $run = DB::connection('platform')->table('platform_task_runs')->first();
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        $this->assertSame('push_actor_or_token_changed', DB::connection('platform')->table('platform_task_runs')->value('error_code'));
+    }
+
+    public function test_scheduler_drains_committed_outbox_and_expires_stale_events_without_duplicates(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            app(AdminNotificationService::class)->create('employee_loan_request', 'Title', 'Body');
+            app(EmployeeNotificationService::class)->create(EmployeeDetail::findOrFail(1), 'salary_paid', 'Salary', 'Old');
+        });
+        // Expire every old event, then add one fresh operation.
+        $this->anchors['a']->exec("UPDATE employee_push_outbox SET expires_at='2000-01-01 00:00:00'");
+        app(TenantExecution::class)->run($this->stores['a'], fn () => app(AdminNotificationService::class)->create('employee_loan_request', 'Fresh', 'Body'));
+        $runs = app(TaskRuns::class);
+        $at = CarbonImmutable::parse('2026-11-24 10:00:00', 'UTC');
+        $this->assertSame(3, $runs->dispatchDue($at)['queued']); // two catalog ticks + one push
+        $this->assertSame(0, $runs->dispatchDue($at)['queued']);
+        $this->assertSame(1, DB::connection('platform')->table('platform_task_runs')->where('task', 'runtime.push')->count());
+    }
+
+    public function test_chat_push_targets_its_authorized_shop_and_customer_and_does_not_repeat_replayed_messages(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            DB::transaction(function () {
+                $thread = SupportConversation::create(['source' => 'online_store', 'requester_user_id' => 1, 'created_by_user_id' => 1,
+                    'subject' => 'Private chat', 'status' => 'open', 'context_type' => 'general', 'support_unread_count' => 0, 'requester_unread_count' => 0]);
+                $id = (string) Str::uuid();
+                $manager = app(SupportMessageManager::class);
+                $manager->create($thread, User::findOrFail(1), SupportMessage::SENDER_STORE_CUSTOMER, 'Private text', [], $id, platformCustomerText: true);
+                $manager->create($thread, User::findOrFail(1), SupportMessage::SENDER_STORE_CUSTOMER, 'Private text', [], $id, platformCustomerText: true);
+                $manager->create($thread, User::findOrFail(10), SupportMessage::SENDER_SUPPORT, 'Private reply', [], (string) Str::uuid(), platformSupportText: true);
+            });
+        });
+        $this->assertSame(2, $this->countRows('employee_push_outbox'));
+        $this->assertSame(0, $this->countRows('employee_push_outbox', 'b'));
+        $this->assertSame(2, app(BusinessPushOutbox::class)->dispatch($this->stores['a']));
+        $transport = \Mockery::mock(ExternalDelivery::class);
+        $transport->shouldReceive('push')->twice()->withArgs(function ($settings, $token, $payload) {
+            $this->assertContains($payload['actor_kind'], ['customer', 'admin']);
+            $this->assertSame($this->stores['a']->id, $payload['store_id']);
+            $this->assertStringNotContainsString('Private text', $payload['body']);
+
+            return true;
+        });
+        $this->app->instance(ExternalDelivery::class, $transport);
+        foreach (DB::connection('platform')->table('platform_task_runs')->get() as $run) {
+            app(TaskRuns::class)->execute($run->store_id, $run->id);
+        }
+        $this->assertSame(2, DB::connection('platform')->table('platform_task_runs')->where('status', 'succeeded')->count());
+    }
+
+    public function test_admin_inbox_keeps_shop_and_role_boundaries_and_read_receipts(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], fn () => app(AdminNotificationService::class)->create('employee_loan_request', 'Title', 'Body'));
+        $headers = ['Authorization' => 'Bearer '.$this->tokens['a']];
+        $this->getJson('/api/admin/notifications', $headers)->assertJsonPath('status', 'success')->assertJsonCount(1, 'notifications.data');
+        $this->getJson('/api/admin/notifications', ['Authorization' => 'Bearer '.$this->tokens['b']])->assertJsonCount(0, 'notifications.data');
+        $this->getJson('/api/admin/notifications', ['Authorization' => 'Bearer '.$this->employeeToken])->assertForbidden();
+        $read = $headers + ['X-Operation-ID' => (string) Str::uuid()];
+        $this->postJson('/api/admin/notifications/1/read', [], $read)->assertJsonPath('status', 'success');
+        $this->postJson('/api/admin/notifications/1/read', [], $read)->assertJsonPath('status', 'success');
+        $this->assertSame(1, $this->countRows('admin_notification_receipts'));
+    }
+}

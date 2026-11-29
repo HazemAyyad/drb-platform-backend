@@ -29,7 +29,7 @@ class PlatformFirebaseService extends FirebaseService
             throw new OperationFailed('push_store_context_required');
         }
 
-        return app(PushRegistry::class)->queueToken($context->store()->id, $token, $title, $body, $data);
+        return app(BusinessPushOutbox::class)->token($token, $title, $body, $data);
     }
 
     public function sendToTokenQuietly(string $token, string $title, string $body, array $data = []): mixed

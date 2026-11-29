@@ -76,6 +76,9 @@ final class SupportMessageManager
         }
 
         $this->touchConversation($conversation, $message, $senderType, preserveRequesterUnread: $platformCustomer, preserveSupportUnread: $platformSupportText);
+        if ($platform && config('platform.mode') === 'platform') {
+            app(\App\Tenancy\Runtime\PlatformSupportPush::class)->created($conversation, $message);
+        }
 
         return $message->fresh($relations);
     }

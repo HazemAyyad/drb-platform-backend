@@ -4,9 +4,13 @@ namespace App\Providers;
 
 use App\Jobs\RunTenantOperation;
 use App\Jobs\RunTenantTask;
+use App\Services\AdminNotificationService;
+use App\Services\EmployeeNotificationService;
 use App\Services\FirebaseService;
 use App\Services\Platform\EmployeePrivateMedia;
 use App\Tenancy\Operations\OperationFailed;
+use App\Tenancy\Runtime\PlatformAdminNotificationService;
+use App\Tenancy\Runtime\PlatformEmployeeNotificationService;
 use App\Tenancy\Runtime\PlatformFirebaseService;
 use App\Tenancy\TenantContext;
 use Illuminate\Queue\Events\JobProcessing;
@@ -21,6 +25,8 @@ class PlatformRuntimeServiceProvider extends ServiceProvider
         if (config('platform.mode') === 'platform') {
             $this->app->singleton(EmployeePrivateMedia::class);
             $this->app->bind(FirebaseService::class, PlatformFirebaseService::class);
+            $this->app->bind(AdminNotificationService::class, PlatformAdminNotificationService::class);
+            $this->app->bind(EmployeeNotificationService::class, PlatformEmployeeNotificationService::class);
         }
     }
 

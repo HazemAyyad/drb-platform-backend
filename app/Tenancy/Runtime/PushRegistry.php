@@ -77,13 +77,18 @@ final class PushRegistry
         if (! $device) {
             throw new OperationFailed('push_registration_required');
         }
-        $payload = ['device_id' => $device->id, 'actor_id' => $device->actor_id, 'actor_kind' => $device->actor_kind,
-            'app_id' => $device->app_id, 'token_hash' => $device->token_hash, 'auth_binding' => $device->auth_binding, 'title' => mb_substr($title, 0, 150),
-            'body' => mb_substr($body, 0, 1000), 'type' => mb_substr((string) ($data['type'] ?? 'update'), 0, 80)];
+        $payload = $this->payload($device, $title, $body, $data);
         $run = app(TaskRuns::class)->create($storeId, 'runtime.push', (string) Str::uuid(), $payload);
         app(TaskRuns::class)->enqueue($run);
 
         return $run->id;
+    }
+
+    public function payload(object $device, string $title, string $body, array $data): array
+    {
+        return ['device_id' => $device->id, 'actor_id' => $device->actor_id, 'actor_kind' => $device->actor_kind,
+            'app_id' => $device->app_id, 'token_hash' => $device->token_hash, 'auth_binding' => $device->auth_binding, 'title' => mb_substr($title, 0, 150),
+            'body' => mb_substr($body, 0, 1000), 'type' => mb_substr((string) ($data['type'] ?? 'update'), 0, 80)];
     }
 
     public function deliver(Store $store, object $run, array $payload): void
@@ -125,7 +130,8 @@ final class PushRegistry
                 }
                 app(StoreResolver::class)->requireMembership($member);
                 $actor = User::find($member->tenant_user_id);
-                if (! $actor || $actor->is_blocked || ! in_array($actor->type, ['admin', 'employee'], true)) {
+                if (! $actor || $actor->is_blocked || ! in_array($actor->type, ['admin', 'employee'], true)
+                    || ($actor->type === 'employee' && (! $actor->employee || $actor->employee->is_suspended))) {
                     throw new OperationFailed('push_actor_unavailable');
                 }
             }

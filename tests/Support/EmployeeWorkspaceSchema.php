@@ -42,6 +42,6 @@ final class EmployeeWorkspaceSchema
         foreach (['employee_tasks', 'employee_task_templates', 'employee_task_occurrences'] as $table) {
             $memory->exec('ALTER TABLE "'.$table.'" ADD COLUMN is_paused INTEGER DEFAULT 0');
         }
-        $memory->exec('CREATE TABLE _retail_platform_identity (store_uuid TEXT, resource_uuid TEXT)');
+        $memory->exec('CREATE TABLE IF NOT EXISTS _retail_platform_identity (store_uuid TEXT, resource_uuid TEXT)');
     }
 }
