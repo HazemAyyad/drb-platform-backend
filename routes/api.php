@@ -11,6 +11,7 @@ use App\Http\Controllers\API\AdminNotificationSettingsController;
 use App\Http\Controllers\API\AdminPasswordResetCodeController;
 use App\Http\Controllers\API\AdminUiPreferencesController;
 use App\Http\Controllers\API\AppSettingsController;
+
 use App\Http\Controllers\API\AppDevelopmentTaskController;
 use App\Http\Controllers\API\AppUpdateController;
 use App\Http\Controllers\API\AppVersionController;
@@ -146,6 +147,8 @@ use App\Http\Controllers\API\SmartSceneController;
 // public routes
 
 Route::match(['post', 'delete'], '/platform-devices', [\App\Http\Controllers\API\PlatformPushController::class, 'handle'])->middleware('auth:sanctum');
+Route::get('/platform-media/{store}/{token}/{path}', [\App\Http\Controllers\Platform\EmployeePrivateMediaController::class, 'show'])
+    ->whereUuid(['store', 'token'])->where('path', '.+');
 Route::get('/platform-realtime', [\App\Http\Controllers\API\PlatformRealtimeController::class, 'handle'])->middleware('auth:sanctum');
 Route::post('/platform-realtime/auth', [\App\Http\Controllers\API\PlatformRealtimeController::class, 'handle'])->middleware('auth:sanctum');
 Route::get('/platform-support/conversations', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->middleware('auth:sanctum');

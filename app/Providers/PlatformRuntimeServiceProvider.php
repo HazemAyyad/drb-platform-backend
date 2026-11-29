@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Jobs\RunTenantOperation;
 use App\Jobs\RunTenantTask;
 use App\Services\FirebaseService;
+use App\Services\Platform\EmployeePrivateMedia;
 use App\Tenancy\Operations\OperationFailed;
 use App\Tenancy\Runtime\PlatformFirebaseService;
 use App\Tenancy\TenantContext;
@@ -18,6 +19,7 @@ class PlatformRuntimeServiceProvider extends ServiceProvider
     public function register(): void
     {
         if (config('platform.mode') === 'platform') {
+            $this->app->singleton(EmployeePrivateMedia::class);
             $this->app->bind(FirebaseService::class, PlatformFirebaseService::class);
         }
     }

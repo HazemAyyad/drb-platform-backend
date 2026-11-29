@@ -298,10 +298,16 @@ class EmployeeSignatureService
         $path = $this->absolutePath($relative);
         File::ensureDirectoryExists(dirname($path));
         File::put($path, $contents);
+        if (config('platform.mode') === 'platform') {
+            app(\App\Services\Platform\EmployeePrivateMedia::class)->remember($path);
+        }
     }
 
     private function absolutePath(string $relative): string
     {
+        if (config('platform.mode') === 'platform') {
+            return app(\App\Services\Platform\EmployeePrivateMedia::class)->path(preg_replace('#^public/#', '', $relative));
+        }
         return public_path(preg_replace('#^public/#', '', $relative));
     }
 

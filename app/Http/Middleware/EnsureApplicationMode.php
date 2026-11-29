@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Platform\EmployeeOperationsWorkspace;
+use App\Services\Platform\EmployeePrivateMedia;
 use App\Support\Platform\PlatformDatabase;
 use App\Tenancy\TenantRuntime;
 use Closure;
@@ -38,6 +40,8 @@ class EnsureApplicationMode
         }
         if (config('platform.mode') === 'platform'
             && (in_array($request->method().' '.$request->path(), config('platform.tenant_routes', []), true)
+                || EmployeeOperationsWorkspace::action($request) !== null
+                || EmployeePrivateMedia::matches($request)
                 || config('platform.storefront_support_enabled') && preg_match('~^(?:GET api/platform-support/conversations(?:/[1-9][0-9]{0,18})?|POST api/platform-support/conversations/[1-9][0-9]{0,18}/(?:messages|read)|PUT api/platform-support/conversations/[1-9][0-9]{0,18}/status)$~D', $request->method().' '.$request->path()))) {
             PlatformDatabase::assertConfigured();
 

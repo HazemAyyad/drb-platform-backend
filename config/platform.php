@@ -44,6 +44,7 @@ return [
         'GET api/admin/ui-preferences', 'PUT api/admin/ui-preferences',
         'GET api/online-store/sales-policy', 'PUT api/online-store/sales-policy',
         'POST api/platform-devices', 'DELETE api/platform-devices',
-        'GET api/platform-realtime', 'POST api/platform-realtime/auth'],
+        'GET api/platform-realtime', 'POST api/platform-realtime/auth',
+        ...array_keys(\App\Services\Platform\EmployeeOperationsWorkspace::ROUTES)],
     'tenant_rate_limit' => 120,
 ];

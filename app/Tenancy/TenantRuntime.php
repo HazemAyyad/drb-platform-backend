@@ -5,6 +5,8 @@ namespace App\Tenancy;
 use App\Models\Platform\Store;
 use App\Models\Platform\StoreAccessToken;
 use App\Models\User;
+use App\Services\Platform\EmployeeOperationsWorkspace;
+use App\Services\Platform\EmployeePrivateMedia;
 use App\Services\Platform\PlatformAudit;
 use App\Services\Platform\SupportAccess;
 use App\Tenancy\Operations\OperationFailed;
@@ -42,10 +44,11 @@ final class TenantRuntime
         $release = null;
         $support = null;
         try {
-            if ($request->allFiles() !== []) {
+            if ($request->allFiles() !== [] && ! in_array($request->method().' '.$request->path(), EmployeePrivateMedia::UPLOAD_ROUTES, true)) {
                 throw new TenantAccessDenied('tenant_uploads_not_available', 503);
             }
-            $token = $this->authenticate($request);
+            $token = EmployeePrivateMedia::matches($request)
+                ? app(EmployeePrivateMedia::class)->authenticate($request) : $this->authenticate($request);
             $release = app(StoreOperationLock::class)->acquire($token->store_id);
             if ($token->support_session_id) {
                 $support = app(SupportAccess::class)->requireSession($token);
@@ -83,7 +86,8 @@ final class TenantRuntime
             Auth::shouldUse('sanctum');
             $request->setUserResolver(fn ($guard = null) => Auth::guard($guard ?: 'sanctum')->user());
             $token->forceFill(['last_used_at' => now()])->save();
-            $response = $next($request);
+            $response = app(EmployeeOperationsWorkspace::class)->handle($request, $next);
+            app(EmployeePrivateMedia::class)->rewrite($response);
             // A delayed callback/stream could run after connection cleanup.
             if ($response instanceof StreamedResponse) {
                 throw new TenantAccessDenied('tenant_streaming_not_available', 503);

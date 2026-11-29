@@ -293,7 +293,7 @@ class SalaryPayrollController extends Controller
                 'amount_paid' => number_format((float) $payment->amount_paid, 2, '.', ''),
                 'receipt_status' => $payment->receipt_status,
                 'received_at' => $payment->received_at?->toIso8601String(),
-                'issuer' => 'Doctor Bike',
+                'issuer' => config('platform.mode') === 'platform' ? app(\App\Tenancy\TenantContext::class)->store()->name : 'Doctor Bike',
             ],
         ]);
     }
@@ -420,8 +420,9 @@ class SalaryPayrollController extends Controller
     private function receiptPayload(SalaryPaymentItem $payment): array
     {
         $payment->loadMissing(['employee.user:id,name', 'salaryPeriod', 'batch.creator:id,name', 'batch.box:id,name,currency']);
+        $company = config('platform.mode') === 'platform' ? app(\App\Tenancy\TenantContext::class)->store()->name : null;
         return array_merge($payment->toArray(), [
-            'company' => ['name' => 'Doctor Bike', 'name_ar' => 'دكتور بايك', 'seal_label' => 'توقيع وختم دكتور بايك'],
+            'company' => $company ? ['name' => $company, 'name_ar' => $company, 'seal_label' => 'توقيع وختم '.$company] : ['name' => 'Doctor Bike', 'name_ar' => 'دكتور بايك', 'seal_label' => 'توقيع وختم دكتور بايك'],
             'verification_code' => $payment->receipt_hash,
             'verification_text' => 'PAYROLL-'.$payment->id.'-'.substr((string) $payment->receipt_hash, 0, 12),
             'verification_url' => url('/api/payroll/verify/'.$payment->receipt_hash),

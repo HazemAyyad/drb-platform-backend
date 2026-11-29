@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Platform\EmployeePrivateMedia;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -60,9 +61,17 @@ class MediaUploadService
         }
 
         $name = Str::uuid().'.'.$extension;
-        $target = public_path(trim($directory, '/\\'));
+        $private = config('platform.mode') === 'platform';
+        if ($private && ($mime === 'image/svg+xml' || $file->getSize() > 52428800)) {
+            throw ValidationException::withMessages(['file' => ['نوع أو حجم المرفق غير مسموح.']]);
+        }
+        $full = $private ? app(EmployeePrivateMedia::class)->path(trim($directory, '/\\').'/'.$name) : null;
+        $target = $private ? dirname($full) : public_path(trim($directory, '/\\'));
         File::ensureDirectoryExists($target);
         $file->move($target, $name);
+        if ($private) {
+            app(EmployeePrivateMedia::class)->remember($full);
+        }
 
         return $name;
     }

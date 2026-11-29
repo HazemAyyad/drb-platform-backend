@@ -1,0 +1,206 @@
+<?php
+
+namespace App\Services\Platform;
+
+use App\Models\Platform\StoreAccessToken;
+use App\Tenancy\Operations\TenantFiles;
+use App\Tenancy\TenantAccessDenied;
+use App\Tenancy\TenantContext;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+
+/** Private compatibility storage; no legacy/public filesystem fallback. */
+final class EmployeePrivateMedia
+{
+    public const UPLOAD_ROUTES = ['POST api/employee/edit/employee/task/images', 'POST api/employee/edit/occurrence/task/images',
+        'POST api/employee/edit/employee/sub/task/images', 'POST api/employee/edit/occurrence/sub/task/images'];
+
+    private array $created = [];
+
+    public const FOLDERS = ['EmployeeImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
+        'EmployeeSubTasks/EmployeeImages', 'EmployeeSubTasks/AdminImages', 'employeeTasksAudio',
+        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures'];
+
+    private const FIELDS = ['employee_image', 'employee_img', 'admin_img', 'image', 'image_url', 'image_path',
+        'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'url', 'path',
+        'original_path', 'processed_path', 'employee_signature_path', 'employee_signature_original_path'];
+
+    public static function matches(Request $request): bool
+    {
+        return in_array($request->method(), ['GET', 'HEAD'], true) && (bool) preg_match('~^api/platform-media/[a-f0-9-]{36}/[a-f0-9-]{36}/.+$~D', $request->path());
+    }
+
+    public function authenticate(Request $request): StoreAccessToken
+    {
+        [$store, $tokenId, $relative] = $this->parts($request);
+        $expires = (string) $request->query('expires', '');
+        $signature = (string) $request->query('signature', '');
+        $token = StoreAccessToken::find($tokenId);
+        if (! ctype_digit($expires) || (int) $expires < now()->timestamp || (int) $expires > now()->timestamp + 900
+            || ! $token || $token->store_id !== $store || ! preg_match('/^[a-f0-9]{64}$/D', $signature)
+            || ! hash_equals($this->signature($store, $token, $relative, (int) $expires), $signature)) {
+            throw new TenantAccessDenied('private_media_unavailable', 404);
+        }
+
+        return $token;
+    }
+
+    private function signature(string $store, StoreAccessToken $token, string $relative, int $expiry): string
+    {
+        $key = (string) config('app.key');
+        if ($key === '') {
+            throw new TenantAccessDenied('private_media_unavailable', 503);
+        }
+
+        return hash_hmac('sha256', $store.'|'.$token->id.'|'.$token->token_hash.'|'.$relative.'|'.$expiry, $key);
+    }
+
+    private function parts(Request $request): array
+    {
+        $path = explode('/', $request->path(), 5);
+        $relative = rawurldecode($path[4] ?? '');
+        $this->assertRelative($relative);
+
+        return [$path[2] ?? '', $path[3] ?? '', $relative];
+    }
+
+    private function assertRelative(string $relative): void
+    {
+        if (! in_array(dirname($relative), self::FOLDERS, true)
+            || ! preg_match('/^[A-Za-z0-9_.-]{1,255}$/D', basename($relative))
+            || in_array(basename($relative), ['.', '..'], true)) {
+            throw new TenantAccessDenied('private_media_unavailable', 404);
+        }
+    }
+
+    public function path(string $relative): string
+    {
+        $this->assertRelative($relative);
+
+        return app(TenantFiles::class)->path('employee-media/'.$relative);
+    }
+
+    public function remember(string $path): void
+    {
+        $this->created[] = $path;
+    }
+
+    public function finish(bool $committed): void
+    {
+        if (! $committed) {
+            foreach ($this->created as $path) {
+                if (is_file($path) && ! is_link($path)) {
+                    @unlink($path);
+                }
+            }
+        }
+        $this->created = [];
+    }
+
+    public function read(Request $request): mixed
+    {
+        if (config('platform.mode') !== 'platform' || ! app(TenantContext::class)->active()) {
+            abort(404);
+        }
+        [, , $relative] = $this->parts($request);
+        $path = $this->path($relative);
+        if (! is_file($path) || is_link($path)) {
+            throw new TenantAccessDenied('private_media_unavailable', 404);
+        }
+        $mime = mime_content_type($path);
+        $inline = in_array($mime, ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp',
+            'video/mp4', 'video/quicktime', 'video/webm', 'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav'], true);
+        if (! $inline && $mime !== 'application/pdf') {
+            throw new TenantAccessDenied('private_media_unavailable', 404);
+        }
+
+        $response = response()->file($path, ['Content-Type' => $mime, 'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff', 'Content-Security-Policy' => "default-src 'none'; sandbox",
+            'Content-Disposition' => ($inline ? 'inline' : 'attachment').'; filename="'.basename($path).'"']);
+        $response->setPrivate();
+
+        return $response;
+    }
+
+    public function rewrite(mixed $response): void
+    {
+        if (! $response instanceof Response && ! $response instanceof JsonResponse) {
+            return;
+        }
+        if ($response->getStatusCode() !== 200 || ! str_contains((string) $response->headers->get('Content-Type'), 'application/json')) {
+            return;
+        }
+        $context = app(TenantContext::class);
+        $data = $response instanceof JsonResponse ? $response->getData(true) : json_decode($response->getContent(), true);
+        if (! $context->active() || ! is_array($data)) {
+            return;
+        }
+        $token = $context->token();
+        $walk = function ($value, string $field = '', string $container = '') use (&$walk, $context, $token) {
+            if (is_array($value)) {
+                $result = [];
+                foreach ($value as $key => $item) {
+                    $result[$key] = $walk($item, is_string($key) ? $key : $field, is_string($key) ? $field : $container);
+                }
+
+                return $result;
+            }
+            if (! is_string($value) || ! in_array($field, self::FIELDS, true)) {
+                return $value;
+            }
+            $relative = $this->relativeReference($value, $field, $container);
+            if ($relative === null) {
+                return $value;
+            }
+            $expiry = min(now()->timestamp + 900, $token->expires_at->timestamp);
+            $store = $context->store()->id;
+            $url = rtrim((string) config('app.url'), '/').'/api/platform-media/'.$store.'/'.$token->id.'/'.
+                implode('/', array_map('rawurlencode', explode('/', $relative)));
+
+            return $url.'?expires='.$expiry.'&signature='.$this->signature($store, $token, $relative, $expiry);
+        };
+        $data = $walk($data);
+        if ($response instanceof JsonResponse) {
+            $response->setData($data);
+        } else {
+            $response->setContent(json_encode($data, JSON_THROW_ON_ERROR));
+        }
+        $response->headers->set('Cache-Control', 'private, no-store');
+    }
+
+    private function relativeReference(string $value, string $field, string $container): ?string
+    {
+        $path = parse_url($value, PHP_URL_PATH);
+        if (! is_string($path)) {
+            return null;
+        }
+        $path = ltrim(rawurldecode($path), '/');
+        if (str_starts_with($path, 'public/')) {
+            $path = substr($path, 7);
+        }
+        foreach (self::FOLDERS as $folder) {
+            if (str_starts_with($path, $folder.'/') && dirname($path) === $folder) {
+                $this->assertRelative($path);
+
+                return $path;
+            }
+        }
+        if (! str_contains($path, '/') && preg_match('/^[a-f0-9-]{36}\.(?:png|jpg|jpeg|webp|gif|mp4|mov|webm|mp3|m4a|aac|wav)$/Di', $path)) {
+            $folder = $field === 'admin_img' ? 'AdminEmployeeTasksImages' : 'EmployeeTasksImages';
+            if ($field === 'audio') {
+                $folder = 'employeeTasksAudio';
+            }
+            if ($field === 'employee_img' && in_array($container, ['employee', 'employee_details', 'employees', 'user'], true)) {
+                $folder = 'EmployeeImages';
+            }
+            if (str_contains($container, 'sub')) {
+                $folder = 'EmployeeSubTasks/'.($field === 'admin_img' ? 'AdminImages' : 'EmployeeImages');
+            }
+
+            return $folder.'/'.$path;
+        }
+
+        return null;
+    }
+}

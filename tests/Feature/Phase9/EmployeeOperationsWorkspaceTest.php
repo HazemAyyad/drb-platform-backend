@@ -1,0 +1,257 @@
+<?php
+
+namespace Tests\Feature\Phase9;
+
+use App\Models\Platform\PlatformUser;
+use App\Models\Platform\StoreMembership;
+use App\Models\User;
+use App\Tenancy\Operations\TenantExecution;
+use App\Tenancy\StoreTokenIssuer;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Tests\Support\EmployeeWorkspaceSchema;
+use Tests\Support\Phase8StorefrontTestCase;
+
+class EmployeeOperationsWorkspaceTest extends Phase8StorefrontTestCase
+{
+    private string $adminToken;
+
+    private string $mediaRoot;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->mediaRoot = 'F:/retail-platform-build-cache/employee-private-media-tests/'.Str::uuid();
+        config()->set('tenant_operations.files_root', $this->mediaRoot.'/files');
+        config()->set('tenant_operations.backup_root', $this->mediaRoot.'/backups');
+        config()->set('app.url', 'https://platform.example');
+        foreach ($this->stores as $key => $store) {
+            EmployeeWorkspaceSchema::create($this->anchors[$key]);
+            app(TenantExecution::class)->run($store, function () use ($key) {
+                (require database_path('migrations/2026_11_29_000002_create_employee_operation_requests_table.php'))->up();
+                User::forceCreate(['id' => 1, 'name' => 'Admin '.$key, 'email' => 'admin-'.$key.'@example.test', 'type' => 'admin', 'password' => Hash::make('synthetic-only')]);
+                foreach ([2, 3] as $id) {
+                    User::forceCreate(['id' => $id, 'name' => 'Staff '.$key.$id, 'email' => 'staff-'.$key.$id.'@example.test', 'type' => 'employee', 'password' => Hash::make('synthetic-only')]);
+                    DB::table('employee_details')->insert(['id' => $id - 1, 'user_id' => $id, 'is_suspended' => false, 'salary' => 2000, 'debts' => 0,
+                        'number_of_work_hours' => 8, 'hour_work_price' => 20, 'weekly_days_off' => '["friday"]']);
+                }
+                foreach ([[1, 1, false], [2, 2, false], [3, 1, true]] as [$id, $employee, $paused]) {
+                    DB::table('employee_tasks')->insert(['id' => $id, 'employee_id' => $employee, 'name' => 'Task '.$key.$id,
+                        'status' => 'pending', 'is_paused' => $paused, 'is_canceled' => false, 'task_recurrence' => 'noRepeat',
+                        'requires_admin_review' => true, 'is_forced_to_upload_img' => false, 'points' => 5,
+                        'start_time' => now()->subHour(), 'end_time' => now()->addHour(), 'created_at' => now(), 'updated_at' => now()]);
+                }
+            });
+            $this->memberships[$key]->update(['tenant_user_id' => 2, 'role' => 'employee']);
+            $this->tokens[$key] = app(StoreTokenIssuer::class)->issue($this->owner, $this->memberships[$key]);
+        }
+        $admin = PlatformUser::create(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'synthetic-only', 'status' => 'active']);
+        $member = StoreMembership::create(['store_id' => $this->stores['a']->id, 'platform_user_id' => $admin->id,
+            'tenant_user_id' => 1, 'role' => 'owner', 'status' => 'active']);
+        $this->adminToken = app(StoreTokenIssuer::class)->issue($admin, $member);
+    }
+
+    private function operation(string $path, array $body, ?string $id = null, string $store = 'a', bool $admin = false)
+    {
+        return $this->postJson('/api/'.$path, $body, ['Authorization' => 'Bearer '.($admin ? $this->adminToken : $this->tokens[$store]),
+            'X-Store-ID' => $this->stores[$store]->id, 'X-Operation-ID' => $id ?? (string) Str::uuid()]);
+    }
+
+    private function rows(string $store, string $table): int
+    {
+        return (int) $this->anchors[$store]->query('SELECT COUNT(*) FROM '.$table)->fetchColumn();
+    }
+
+    public function test_own_task_start_submit_and_admin_review_reuse_the_original_state_machine_once(): void
+    {
+        $id = (string) Str::uuid();
+        $this->operation('employee/task/start', ['employee_task_id' => 1], $id)->assertJsonPath('status', 'success');
+        $this->operation('employee/task/start', ['employee_task_id' => 1], $id)->assertJsonPath('status', 'success');
+        $this->assertSame(1, $this->rows('a', 'employee_task_timeline'));
+        $this->operation('employee/task/submit', ['employee_task_id' => 1, 'employee_notes' => 'Submitted by staff'])->assertJsonPath('status', 'success');
+        $this->assertSame('waiting_review', $this->anchors['a']->query('SELECT status FROM employee_tasks WHERE id=1')->fetchColumn());
+        $approval = (string) Str::uuid();
+        $this->operation('employee/task/approve', ['employee_task_id' => 1], $approval, admin: true)->assertJsonPath('status', 'success');
+        $count = $this->rows('a', 'employee_points_logs');
+        $this->assertGreaterThan(0, $count);
+        $this->operation('employee/task/approve', ['employee_task_id' => 1], $approval, admin: true)->assertJsonPath('status', 'success');
+        $this->assertSame($count, $this->rows('a', 'employee_points_logs'));
+        $this->assertSame('completed', $this->anchors['a']->query('SELECT status FROM employee_tasks WHERE id=1')->fetchColumn());
+        $this->assertSame('pending', $this->anchors['b']->query('SELECT status FROM employee_tasks WHERE id=1')->fetchColumn());
+    }
+
+    public function test_foreign_and_paused_tasks_review_escalation_and_reused_keys_are_denied(): void
+    {
+        foreach ([2, 3] as $id) {
+            $this->operation('employee/task/start', ['employee_task_id' => $id])->assertForbidden();
+        }
+        $this->operation('employee/task/approve', ['employee_task_id' => 1])->assertForbidden();
+        $this->operation('show/employee/task', ['employee_task_id' => 2])->assertForbidden();
+        $nonce = (string) Str::uuid();
+        $this->operation('employee/task/start', ['employee_task_id' => 1], $nonce)->assertJsonPath('status', 'success');
+        $this->operation('employee/add/loan/order', ['loan_value' => 100], $nonce)->assertStatus(409);
+        $this->assertSame(0, $this->rows('a', 'employee_orders'));
+    }
+
+    public function test_loan_requests_are_pending_idempotent_and_never_change_salary_or_other_employees(): void
+    {
+        $id = (string) Str::uuid();
+        $this->operation('employee/add/loan/order', ['loan_value' => 100], $id)->assertJsonPath('status', 'success');
+        $this->operation('employee/add/loan/order', ['loan_value' => 100], $id)->assertJsonPath('status', 'success');
+        $this->assertSame(1, $this->rows('a', 'employee_orders'));
+        $this->assertSame(0, $this->rows('b', 'employee_orders'));
+        $this->assertSame(0, (int) $this->anchors['a']->query('SELECT debts FROM employee_details WHERE id=1')->fetchColumn());
+        $this->assertSame('2000', (string) $this->anchors['a']->query('SELECT salary FROM employee_details WHERE id=1')->fetchColumn());
+        $this->getJson('/api/employee/orders', ['Authorization' => 'Bearer '.$this->tokens['a']])->assertJsonCount(1, 'orders')->assertJsonPath('orders.0.type', 'loan')->assertJsonPath('orders.0.status', 'pending');
+        $this->operation('employee/add/loan/order', ['loan_value' => 200, 'employee_id' => 2])->assertForbidden();
+        $this->operation('employee/add/overtime/order', ['overtime_value' => 2])->assertJsonPath('status', 'success');
+    }
+
+    public function test_request_ledger_failure_rolls_back_task_and_order_changes(): void
+    {
+        $this->anchors['a']->exec("CREATE TRIGGER reject_operation BEFORE INSERT ON employee_operation_requests BEGIN SELECT RAISE(ABORT, 'synthetic-ledger-failure'); END");
+        $this->operation('employee/task/start', ['employee_task_id' => 1])->assertStatus(500)->assertDontSee('synthetic-ledger-failure');
+        $this->assertSame('pending', $this->anchors['a']->query('SELECT status FROM employee_tasks WHERE id=1')->fetchColumn());
+        $this->assertSame(0, $this->rows('a', 'employee_task_timeline'));
+        $this->operation('employee/add/loan/order', ['loan_value' => 100])->assertStatus(500);
+        $this->assertSame(0, $this->rows('a', 'employee_orders'));
+    }
+
+    public function test_approved_advance_debits_its_tenant_box_and_debt_exactly_once(): void
+    {
+        $this->operation('employee/add/loan/order', ['loan_value' => 100])->assertJsonPath('status', 'success');
+        $this->anchors['a']->exec("INSERT INTO boxes(id,name,type,total,is_shown,currency,user_id) VALUES(1,'Synthetic cash','main',1000,1,'شيكل',1)");
+        $this->operation('approve/employee/loan/order', ['employee_order_id' => 1, 'loan_value' => 100, 'box_id' => 1])->assertForbidden();
+        $id = (string) Str::uuid();
+        $body = ['employee_order_id' => 1, 'loan_value' => 100, 'box_id' => 1];
+        $this->operation('approve/employee/loan/order', $body, $id, admin: true)->assertJsonPath('status', 'success');
+        $this->operation('approve/employee/loan/order', $body, $id, admin: true)->assertJsonPath('status', 'success');
+        $this->operation('approve/employee/loan/order', $body, admin: true)->assertJsonPath('status', 'error');
+        $this->assertSame(900, (int) $this->anchors['a']->query('SELECT total FROM boxes WHERE id=1')->fetchColumn());
+        $this->assertSame(100, (int) $this->anchors['a']->query('SELECT debts FROM employee_details WHERE id=1')->fetchColumn());
+        $this->assertSame(1, $this->rows('a', 'box_logs'));
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT debts FROM employee_details WHERE id=1')->fetchColumn());
+    }
+
+    public function test_coassigned_task_can_start_but_another_store_gets_no_assignment(): void
+    {
+        $this->anchors['a']->exec('INSERT INTO employee_task_assignees(employee_task_id,employee_id) VALUES(2,1)');
+        $this->operation('employee/task/start', ['employee_task_id' => 2])->assertJsonPath('status', 'success');
+        $this->operation('employee/task/start', ['employee_task_id' => 2], store: 'b')->assertForbidden();
+    }
+
+    public function test_occurrence_and_subtask_routes_keep_the_original_workflow_and_ownership(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            DB::table('employee_task_templates')->insert(['id' => 1, 'employee_id' => 1, 'name' => 'Recurring', 'is_active' => true, 'requires_admin_review' => true]);
+            DB::table('employee_task_occurrences')->insert(['id' => 1, 'template_id' => 1, 'employee_id' => 1, 'name' => 'Occurrence',
+                'status' => 'pending', 'requires_admin_review' => true, 'is_forced_to_upload_img' => false, 'scheduled_date' => now()->toDateString(), 'created_at' => now()]);
+            DB::table('sub_employee_tasks')->insert(['id' => 1, 'employee_task_id' => 1, 'name' => 'Part', 'status' => 'pending', 'is_forced_to_upload_img' => false, 'bonus_points' => 2, 'created_at' => now()]);
+        });
+        $this->operation('employee/task/start', ['occurrence_id' => 1])->assertJsonPath('status', 'success');
+        $this->operation('employee/task/submit', ['occurrence_id' => 1])->assertJsonPath('status', 'success');
+        $this->operation('employee/task/approve', ['occurrence_id' => 1], admin: true)->assertJsonPath('status', 'success');
+        $this->assertSame('completed', $this->anchors['a']->query('SELECT status FROM employee_task_occurrences WHERE id=1')->fetchColumn());
+        $this->operation('change/sub/employee/task/to/completed', ['sub_task_id' => 1])->assertJsonPath('status', 'success');
+        $this->assertSame('completed', $this->anchors['a']->query('SELECT status FROM sub_employee_tasks WHERE id=1')->fetchColumn());
+        $this->operation('employee/task/start', ['employee_task_id' => 2, 'occurrence_id' => 1])->assertStatus(422);
+    }
+
+    private function proof(?string $nonce = null)
+    {
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS2sAAAAASUVORK5CYII=');
+
+        return $this->post('/api/employee/edit/employee/task/images', ['employee_task_id' => 1,
+            'employee_img' => [UploadedFile::fake()->createWithContent('proof.png', $png)]],
+            ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Operation-ID' => $nonce ?? (string) Str::uuid(), 'Accept' => 'application/json']);
+    }
+
+    public function test_proof_upload_is_private_and_signed_reads_recheck_session_and_store(): void
+    {
+        $this->proof()->assertJsonPath('status', 'success');
+        $name = json_decode($this->anchors['a']->query('SELECT employee_img FROM employee_tasks WHERE id=1')->fetchColumn(), true)[0];
+        $path = $this->mediaRoot.'/files/tenants/'.$this->stores['a']->id.'/employee-media/EmployeeTasksImages/'.$name;
+        $this->assertFileExists($path);
+        $this->assertFileDoesNotExist(public_path('EmployeeTasksImages/'.$name));
+        $details = $this->operation('show/employee/task', ['employee_task_id' => 1])->assertJsonPath('status', 'success')->json();
+        $links = array_values(array_filter(Arr::flatten($details), fn ($value) => is_string($value) && str_starts_with($value, 'https://platform.example/api/platform-media/')));
+        $this->assertNotEmpty($links, json_encode($details));
+        $url = $links[0];
+        $this->get($url)->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff')->assertHeader('Cache-Control', 'no-store, private');
+        $this->get(str_replace($this->stores['a']->id, $this->stores['b']->id, $url))->assertNotFound();
+        $this->get(strtok($url, '?'))->assertNotFound();
+        $this->get($url.'&expires=1')->assertNotFound();
+        $this->get(preg_replace('/signature=[a-f0-9]+/', 'signature='.str_repeat('0', 64), $url))->assertNotFound();
+        $this->memberships['a']->update(['status' => 'suspended']);
+        $this->get($url)->assertUnauthorized();
+    }
+
+    public function test_failed_proof_transaction_removes_only_its_new_private_upload(): void
+    {
+        $this->anchors['a']->exec("CREATE TRIGGER reject_proof BEFORE INSERT ON employee_operation_requests BEGIN SELECT RAISE(ABORT, 'synthetic-proof-failure'); END");
+        $this->proof()->assertStatus(500);
+        $this->assertNull($this->anchors['a']->query('SELECT employee_img FROM employee_tasks WHERE id=1')->fetchColumn());
+        $root = $this->mediaRoot.'/files/tenants/'.$this->stores['a']->id.'/employee-media';
+        $this->assertSame([], is_dir($root) ? File::allFiles($root) : []);
+    }
+
+    private function signatureData(): string
+    {
+        $image = imagecreatetruecolor(160, 80);
+        imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
+        imagesetthickness($image, 4);
+        $ink = imagecolorallocate($image, 15, 15, 25);
+        imageline($image, 15, 60, 70, 20, $ink);
+        imageline($image, 70, 20, 110, 60, $ink);
+        imageline($image, 110, 60, 145, 25, $ink);
+        ob_start();
+        imagepng($image);
+        $png = ob_get_clean();
+        imagedestroy($image);
+
+        return 'data:image/png;base64,'.base64_encode($png);
+    }
+
+    public function test_signature_and_payroll_receipt_are_private_owned_and_replay_safe(): void
+    {
+        $nonce = (string) Str::uuid();
+        $body = ['name' => 'My signature', 'source' => 'manual', 'signature' => $this->signatureData()];
+        $created = $this->operation('employee/signatures', $body, $nonce)->assertJsonPath('status', 'success');
+        $this->operation('employee/signatures', $body, $nonce)->assertJsonPath('status', 'success');
+        $this->assertSame(1, $this->rows('a', 'employee_signatures'));
+        $this->assertSame(0, $this->rows('b', 'employee_signatures'));
+        $this->get($created->json('signature.processed_path'))->assertOk();
+        $this->anchors['a']->exec("INSERT INTO salary_payment_items(id,employee_id,amount_paid,receipt_status,receipt_hash) VALUES(1,1,500,'pending','synthetic-hash'),(2,2,600,'pending','other-hash')");
+        $headers = ['Authorization' => 'Bearer '.$this->tokens['a']];
+        $this->getJson('/api/employee/payroll/receipts', $headers)->assertJsonCount(1, 'receipts.data');
+        $this->getJson('/api/employee/payroll/receipts/2', $headers)->assertNotFound();
+        $this->getJson('/api/employee/payroll/receipts/1', $headers)->assertJsonPath('receipt.company.name', $this->stores['a']->name);
+        $id = (string) Str::uuid();
+        $ack = ['signature_id' => $created->json('signature.id')];
+        $result = $this->operation('employee/payroll/receipts/1/acknowledge', $ack, $id)->assertJsonPath('status', 'success')->assertJsonPath('receipt.receipt_status', 'received');
+        $hash = $result->json('receipt.receipt_hash');
+        $this->operation('employee/payroll/receipts/1/acknowledge', $ack, $id)->assertJsonPath('receipt.receipt_hash', $hash);
+        $this->get($result->json('receipt.employee_signature_path'))->assertOk();
+        $this->assertSame(1, $this->rows('a', 'admin_notifications'));
+        $this->operation('employee/payroll/receipts/1/dispute', ['reason' => 'Too late'])->assertStatus(422);
+        $this->assertSame('pending', $this->anchors['a']->query('SELECT receipt_status FROM salary_payment_items WHERE id=2')->fetchColumn());
+        $this->assertSame(0, $this->rows('a', 'box_logs'));
+    }
+
+    public function test_inbox_filters_ownership_and_requires_operation_identity_for_mutations(): void
+    {
+        $this->anchors['a']->exec("INSERT INTO employee_notifications(id,employee_id,title,body,type,is_read) VALUES(1,1,'Own','Message','test',0),(2,2,'Other','Private','test',0)");
+        $headers = ['Authorization' => 'Bearer '.$this->tokens['a']];
+        $this->getJson('/api/employee/notifications', $headers)->assertJsonCount(1, 'notifications.data');
+        $this->getJson('/api/employee/notifications/unread-count', $headers)->assertJsonPath('unread_count', 1);
+        $this->postJson('/api/employee/notifications/1/read', [], $headers)->assertStatus(422);
+        $this->operation('employee/notifications/1/read', [])->assertJsonPath('status', 'success');
+        $this->operation('employee/notifications/2/read', [])->assertJsonPath('status', 'error');
+        $this->assertSame(0, (int) $this->anchors['a']->query('SELECT is_read FROM employee_notifications WHERE id=2')->fetchColumn());
+        $this->getJson('/api/employee/notifications?employee_id=2', $headers)->assertForbidden();
+    }
+}

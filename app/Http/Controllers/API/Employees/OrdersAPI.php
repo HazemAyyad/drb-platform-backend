@@ -25,6 +25,7 @@ public function createOverTimeOrder(Request $request){
         $user = $request->user();
         EmployeeOrder::create([
             'employee_id' => $user->employee->id,
+            'status' => 'pending',
             'type' => 'overtime',
             'overtime_value' => $request->overtime_value,
             
@@ -73,6 +74,7 @@ public function createLoanOrder(Request $request){
         $user = $request->user();
         $order = EmployeeOrder::create([
             'employee_id' => $user->employee->id,
+            'status' => 'pending',
             'type' => 'loan',
             'loan_value' => $request->loan_value,
             

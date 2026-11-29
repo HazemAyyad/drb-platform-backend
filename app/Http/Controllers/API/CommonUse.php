@@ -24,7 +24,7 @@ class CommonUse extends Controller
     $requestItems = $request->input($field, []);
     foreach ($requestItems as $item) {
         if (is_string($item)) {
-            $filename = basename($item); // extract filename if it's a URL
+            $filename = basename(config('platform.mode') === 'platform' ? (parse_url($item, PHP_URL_PATH) ?? '') : $item);
             if (in_array($filename, $currentFiles)) {
                 $keepFiles[] = $filename;
             }
@@ -48,6 +48,9 @@ class CommonUse extends Controller
     // 3. Delete removed files from filesystem
     $removedFiles = array_diff($currentFiles, $keepFiles);
     foreach ($removedFiles as $oldFile) {
+        // Copies/recurrences can share a proof. Private retention removes only
+        // unreferenced files later, after the database transaction commits.
+        if (config('platform.mode') === 'platform') continue;
         $filePath = public_path($path . '/' . $oldFile);
         if (file_exists($filePath)) {
             unlink($filePath);

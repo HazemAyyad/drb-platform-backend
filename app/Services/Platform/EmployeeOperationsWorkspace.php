@@ -1,0 +1,246 @@
+<?php
+
+namespace App\Services\Platform;
+
+use App\Models\EmployeeOrder;
+use App\Models\EmployeeSubTask;
+use App\Models\EmployeeTask;
+use App\Models\EmployeeTaskOccurrence;
+use App\Models\EmployeeTaskOccurrenceSubtask;
+use App\Services\EmployeeTasks\EmployeeTaskAssigneeService;
+use App\Tenancy\TenantAccessDenied;
+use App\Tenancy\TenantContext;
+use Closure;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+/** Explicit operational surface; existing calculations/controllers stay authoritative. */
+final class EmployeeOperationsWorkspace
+{
+    public const ROUTES = [
+        'GET api/employee/performance' => 'order_read',
+        'GET api/get/attendance/details' => 'order_read',
+        'GET api/employee/notifications' => 'order_read',
+        'GET api/employee/notifications/unread-count' => 'order_read',
+        'POST api/employee/notifications/mark-all-read' => 'order_write',
+        'GET api/employee/payroll/receipts/pending' => 'order_read',
+        'GET api/employee/payroll/receipts' => 'order_read',
+        'GET api/employee/signatures' => 'order_read',
+        'POST api/employee/signatures' => 'order_write',
+        'POST api/employee/task/start' => 'task_self',
+        'POST api/employee/task/submit' => 'task_self',
+        'POST api/show/employee/task' => 'task_read',
+        'POST api/change/employee/task/to/completed' => 'task_complete',
+        'POST api/employee/task/approve' => 'task_review',
+        'POST api/employee/task/reject' => 'task_review',
+        'POST api/employee/task/reopen' => 'task_review',
+        'POST api/employee/task/timeline' => 'task_read',
+        'POST api/change/sub/employee/task/to/completed' => 'sub_self',
+        'POST api/change/sub/employee/occurrence/task/to/completed' => 'sub_occurrence_self',
+        'POST api/change/sub/employee/task/to/pending' => 'sub_undo',
+        'POST api/change/sub/employee/occurrence/task/to/pending' => 'sub_occurrence_undo',
+        'POST api/change/sub/employee/task/to/rejected' => 'sub_review',
+        'POST api/change/sub/employee/occurrence/task/to/rejected' => 'sub_occurrence_review',
+        'POST api/admin/change/sub/employee/task/to/rejected' => 'sub_review',
+        'POST api/admin/change/sub/employee/occurrence/task/to/rejected' => 'sub_occurrence_review',
+        'GET api/employee/orders' => 'orders_read',
+        'POST api/employee/add/loan/order' => 'order_write',
+        'POST api/employee/add/overtime/order' => 'order_write',
+        'GET api/employee/loan/orders' => 'admin_orders_read',
+        'GET api/employee/overtime/orders' => 'admin_orders_read',
+        'POST api/show/employee/loan/order' => 'admin_order_read',
+        'POST api/show/employee/overtime/order' => 'admin_order_read',
+        'POST api/approve/employee/loan/order' => 'admin_loan_write',
+        'POST api/approve/employee/overtime/order' => 'admin_overtime_write',
+        'POST api/reject/employee/order' => 'admin_order_write',
+        'POST api/cancel/employee/loan/order' => 'admin_loan_write',
+        'POST api/edit/employee/loan/order' => 'admin_loan_write',
+        'POST api/employee/edit/employee/task/images' => 'task_self',
+        'POST api/employee/edit/occurrence/task/images' => 'task_self',
+        'POST api/employee/edit/employee/sub/task/images' => 'sub_self',
+        'POST api/employee/edit/occurrence/sub/task/images' => 'sub_occurrence_self',
+    ];
+
+    public static function action(Request $request): ?string
+    {
+        $route = $request->method().' '.$request->path();
+        if (isset(self::ROUTES[$route])) {
+            return self::ROUTES[$route];
+        }
+        if (preg_match('~^GET api/employee/payroll/receipts/[1-9][0-9]{0,17}$~D', $route)) {
+            return 'order_read';
+        }
+        if (preg_match('~^(?:POST api/employee/payroll/receipts/[1-9][0-9]{0,17}/(?:acknowledge|dispute)|(?:PATCH|DELETE) api/employee/signatures/[1-9][0-9]{0,17}|POST api/employee/notifications/[1-9][0-9]{0,17}/read|DELETE api/employee/notifications/[1-9][0-9]{0,17})$~D', $route)) {
+            return 'order_write';
+        }
+
+        return null;
+    }
+
+    public function handle(Request $request, Closure $next): mixed
+    {
+        $route = $request->method().' '.$request->path();
+        $action = self::action($request);
+        if ($action === null) {
+            return $next($request);
+        }
+        $context = app(TenantContext::class);
+        if ($context->support()) {
+            throw new TenantAccessDenied('employee_operation_support_not_available');
+        }
+        $this->authorize($request, $action);
+        if (str_ends_with($action, '_read')) {
+            return $next($request);
+        }
+        if (! Schema::hasTable('employee_operation_requests')) {
+            throw new TenantAccessDenied('employee_operations_not_ready', 503);
+        }
+        $files = Arr::flatten($request->allFiles());
+        if (count($files) > 20 || array_sum(array_map(fn ($file) => $file->getSize(), $files)) > 104857600) {
+            throw ValidationException::withMessages(['file' => 'عدد أو حجم المرفقات أكبر من المسموح.']);
+        }
+        $request->validate(['employee_notes' => ['nullable', 'string', 'max:10000']]);
+        $id = strtolower((string) $request->header('X-Operation-ID'));
+        if (! Str::isUuid($id)) {
+            throw ValidationException::withMessages(['operation' => 'معرف العملية مطلوب.']);
+        }
+        $hash = hash('sha256', $route.'\n'.json_encode($this->canonical($request->all()), JSON_THROW_ON_ERROR));
+        $user = $request->user();
+        $committed = false;
+        try {
+            $result = DB::transaction(function () use ($request, $next, $id, $hash, $user) {
+                $table = DB::table('employee_operation_requests');
+                $previous = (clone $table)->where('id', $id)->lockForUpdate()->first();
+                if ($previous) {
+                    if ((int) $previous->user_id !== (int) $user->id
+                        || (int) $previous->employee_id !== (int) ($user->employee?->id ?? 0) || ! hash_equals($previous->request_hash, $hash)) {
+                        throw new TenantAccessDenied('employee_operation_conflict', 409);
+                    }
+
+                    return response()->json(json_decode($previous->response_data, true, flags: JSON_THROW_ON_ERROR))->header('X-Operation-ID', $id);
+                }
+                $response = $next($request);
+                $data = json_decode($response->getContent(), true);
+                if ($response->getStatusCode() !== 200 || ($data['status'] ?? null) !== 'success') {
+                    if (is_array($data)) {
+                        unset($data['error']);
+                        if (preg_match('~SQLSTATE|Connection:|(?:[A-Z]:[\\\\/])|/home/|password=~i', (string) ($data['message'] ?? ''))) {
+                            $data['message'] = 'تعذر تنفيذ العملية.';
+                        }
+                        $response = response()->json($data, $response->getStatusCode());
+                    }
+                    throw new HttpResponseException($response);
+                }
+                $table->insert(['id' => $id, 'user_id' => $user->id, 'employee_id' => $user->employee?->id, 'request_hash' => $hash,
+                    'response_data' => json_encode($data, JSON_THROW_ON_ERROR), 'created_at' => now()]);
+
+                return $response->header('X-Operation-ID', $id);
+            });
+            $committed = true;
+
+            return $result;
+        } finally {
+            app(EmployeePrivateMedia::class)->finish($committed);
+        }
+    }
+
+    private function authorize(Request $request, string $action): void
+    {
+        $user = $request->user();
+        if (str_starts_with($action, 'admin_')) {
+            $manager = $user->type === 'admin' || $user->employee?->permissions()
+                ->whereHas('permission', fn ($query) => $query->where('name_en', 'Employees Orders Manage'))->exists();
+            if (! $manager) {
+                throw new TenantAccessDenied('employee_orders_management_required');
+            }
+            if ($action !== 'admin_orders_read') {
+                $request->validate(['employee_order_id' => ['required', 'integer', 'exists:employee_orders,id']]);
+                $order = EmployeeOrder::findOrFail($request->integer('employee_order_id'));
+                $type = str_contains($action, '_loan_') ? 'loan' : (str_contains($action, '_overtime_') ? 'overtime' : null);
+                if ($type && $order->type !== $type) {
+                    throw ValidationException::withMessages(['employee_order_id' => 'نوع الطلب غير مطابق.']);
+                }
+            }
+
+            return;
+        }
+        if (str_starts_with($action, 'order')) {
+            app(EmployeeAttendanceWorkspace::class)->assertSelf($request);
+
+            return;
+        }
+        foreach (['user_id', 'userId', 'UserId', 'employee_id', 'employeeId', 'tenant_user_id'] as $key) {
+            if ($request->exists($key)) {
+                throw new TenantAccessDenied('employee_selector_forbidden');
+            }
+        }
+        $manager = $user->type === 'admin' || $user->employee?->permissions()
+            ->whereHas('permission', fn ($query) => $query->where('name_en', 'Employee Tasks'))->exists();
+        $review = str_ends_with($action, 'review');
+        if ($review && ! $manager) {
+            throw new TenantAccessDenied('employee_task_review_required');
+        }
+        $task = null;
+        $occurrence = null;
+        if (str_starts_with($action, 'sub')) {
+            $subtable = str_contains($action, 'occurrence') ? 'employee_task_occurrence_subtasks' : 'sub_employee_tasks';
+            $request->validate(['sub_task_id' => ['required', 'integer', 'min:1', 'exists:'.$subtable.',id']]);
+            if (str_contains($action, 'occurrence')) {
+                $occurrence = EmployeeTaskOccurrenceSubtask::findOrFail($request->integer('sub_task_id'))->occurrence;
+            } else {
+                $task = EmployeeSubTask::findOrFail($request->integer('sub_task_id'))->employeeTask;
+            }
+        } else {
+            $request->validate(['employee_task_id' => ['nullable', 'integer', 'min:1', 'exists:employee_tasks,id'], 'occurrence_id' => ['nullable', 'integer', 'min:1', 'exists:employee_task_occurrences,id']]);
+            if ($request->filled('occurrence_id')) {
+                $occurrence = EmployeeTaskOccurrence::findOrFail($request->integer('occurrence_id'));
+            }
+            if ($request->filled('employee_task_id')) {
+                $task = EmployeeTask::findOrFail($request->integer('employee_task_id'));
+            }
+            if ($task && $occurrence && (int) $occurrence->legacy_task_id !== (int) $task->id) {
+                throw ValidationException::withMessages(['occurrence_id' => 'المهمة لا تطابق النسخة المطلوبة.']);
+            }
+        }
+        if (! $task && ! $occurrence) {
+            throw ValidationException::withMessages(['employee_task_id' => 'المهمة مطلوبة.']);
+        }
+        if ($manager && $action !== 'task_self' && ! str_ends_with($action, '_self')) {
+            return;
+        }
+        $employeeId = (int) ($user->employee?->id ?? 0);
+        $assignees = app(EmployeeTaskAssigneeService::class);
+        if ($employeeId < 1 || ($task && ! $assignees->isAssignee($task, $employeeId))
+            || ($occurrence && ! $assignees->canAccessOccurrence($occurrence, $employeeId))) {
+            throw new TenantAccessDenied('employee_task_not_assigned');
+        }
+    }
+
+    private function canonical(mixed $value): mixed
+    {
+        if ($value instanceof UploadedFile) {
+            if (! $value->isValid()) {
+                throw ValidationException::withMessages(['file' => 'تعذر قراءة المرفق.']);
+            }
+
+            return ['sha256' => hash_file('sha256', $value->getPathname()), 'size' => $value->getSize(), 'mime' => $value->getMimeType()];
+        }
+        if (! is_array($value)) {
+            return $value;
+        }
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+        foreach ($value as $key => $item) {
+            $value[$key] = $this->canonical($item);
+        }
+
+        return $value;
+    }
+}
