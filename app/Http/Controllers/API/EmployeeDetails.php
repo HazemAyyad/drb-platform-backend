@@ -2486,6 +2486,18 @@ private function getEmployeeMonthlyFinancialData($employeeId, ?string $monthValu
      */
     public function employeeMyAttendanceHistory(Request $request)
     {
+        if (config('platform.mode') === 'platform') {
+            app(\App\Services\Platform\EmployeeAttendanceWorkspace::class)->assertSelf($request);
+            $request->validate([
+                'from_date' => ['nullable', 'date_format:Y-m-d'],
+                'to_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from_date'],
+            ]);
+            $from = $request->filled('from_date') ? Carbon::parse($request->from_date) : now()->subDays(30);
+            $to = $request->filled('to_date') ? Carbon::parse($request->to_date) : now();
+            if ($to->lt($from) || $from->diffInDays($to, true) > 366) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['from_date' => 'فترة سجل الدوام لا تتجاوز سنة.']);
+            }
+        }
         try {
             $request->validate([
                 'from_date' => 'nullable|date',

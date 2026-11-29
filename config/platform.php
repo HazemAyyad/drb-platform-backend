@@ -38,6 +38,7 @@ return [
     // side-effect tests. Customer APIs, uploads, jobs and integrations stay shut.
     'tenant_routes' => ['POST api/me', 'GET api/app/settings', 'POST api/update/profile',
         'GET api/employee/home/data',
+        'POST api/qr-scan', 'GET api/employee/my/attendance/history',
         'GET api/admin/ui-preferences', 'PUT api/admin/ui-preferences',
         'GET api/online-store/sales-policy', 'PUT api/online-store/sales-policy',
         'POST api/platform-devices', 'DELETE api/platform-devices',

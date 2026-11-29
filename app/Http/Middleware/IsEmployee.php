@@ -21,7 +21,7 @@ class IsEmployee
             return response()->json([
                 'status' => 'error',
                 'message' => 'Unauthorized. Employees only.',
-            ], 200);
+            ], config('platform.mode') === 'platform' ? 403 : 200);
         }
 
         return $next($request);

@@ -115,6 +115,15 @@ class AttendanceController extends Controller
 
     public function scanQr(Request $request)
     {
+        if (config('platform.mode') === 'platform') {
+            return app(\App\Services\Platform\EmployeeAttendanceWorkspace::class)->scan($request,
+                fn () => $this->processEmployeeQr($request));
+        }
+        return $this->processEmployeeQr($request);
+    }
+
+    private function processEmployeeQr(Request $request)
+    {
         try {
             $request->validate(['qr_data' => 'required|string']);
             $scannedCode = $request->input('qr_data');
