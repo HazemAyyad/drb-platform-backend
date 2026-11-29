@@ -46,7 +46,9 @@ final class EmployeePrivateMedia
             && hash_equals($this->signature($store, $token, $relative, (int) $expires), $signature);
         if (! $expiryValid || ! $storeValid || ! $signatureValid) {
             Log::warning('tenant.private_media_denied', ['phase' => 'authentication', 'expiry_valid' => $expiryValid,
-                'store_valid' => (bool) $storeValid, 'signature_valid' => (bool) $signatureValid]);
+                'store_valid' => (bool) $storeValid, 'signature_valid' => (bool) $signatureValid,
+                'expiry_length' => strlen($expires), 'signature_length' => strlen($signature),
+                'raw_query_present' => (string) $request->server('QUERY_STRING', '') !== '']);
             throw new TenantAccessDenied('private_media_unavailable', 404);
         }
 
