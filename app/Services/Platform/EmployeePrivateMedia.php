@@ -36,9 +36,7 @@ final class EmployeePrivateMedia
 
     public function authenticate(Request $request): StoreAccessToken
     {
-        [$store, $tokenId, $relative] = $this->parts($request);
-        $expires = (string) $request->query('expires', '');
-        $signature = (string) $request->query('signature', '');
+        [$store, $tokenId, $relative, $expires, $signature] = $this->parts($request);
         $token = StoreAccessToken::find($tokenId);
         $expiryValid = ctype_digit($expires) && (int) $expires >= now()->timestamp && (int) $expires <= now()->timestamp + 900;
         $storeValid = $token && $token->store_id === $store;
@@ -69,9 +67,18 @@ final class EmployeePrivateMedia
     {
         $path = explode('/', $request->path(), 5);
         $relative = rawurldecode($path[4] ?? '');
+        $expires = (string) $request->query('expires', '');
+        $signature = (string) $request->query('signature', '');
+        // Some hosting layers discard query strings on image-extension requests.
+        // Keep the capability in the path while accepting unexpired older links.
+        $capability = explode('/', $relative, 3);
+        if (count($capability) === 3 && ctype_digit($capability[0])
+            && preg_match('/^[a-f0-9]{64}$/D', $capability[1])) {
+            [$expires, $signature, $relative] = $capability;
+        }
         $this->assertRelative($relative);
 
-        return [$path[2] ?? '', $path[3] ?? '', $relative];
+        return [$path[2] ?? '', $path[3] ?? '', $relative, $expires, $signature];
     }
 
     private function assertRelative(string $relative): void
@@ -172,10 +179,9 @@ final class EmployeePrivateMedia
             }
             $expiry = min(now()->timestamp + 900, $token->expires_at->timestamp);
             $store = $context->store()->id;
-            $url = rtrim((string) config('app.url'), '/').'/api/platform-media/'.$store.'/'.$token->id.'/'.
+            return rtrim((string) config('app.url'), '/').'/api/platform-media/'.$store.'/'.$token->id.'/'.$expiry.'/'.
+                $this->signature($store, $token, $relative, $expiry).'/'.
                 implode('/', array_map('rawurlencode', explode('/', $relative)));
-
-            return $url.'?expires='.$expiry.'&signature='.$this->signature($store, $token, $relative, $expiry);
         };
         $data = $walk($data);
         if ($response instanceof JsonResponse) {

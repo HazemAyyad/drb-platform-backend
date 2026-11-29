@@ -165,9 +165,16 @@ class EmployeeOperationsWorkspaceTest extends Phase8StorefrontTestCase
     {
         $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS2sAAAAASUVORK5CYII=');
 
-        return $this->post('/api/employee/edit/employee/task/images', ['employee_task_id' => 1,
-            'employee_img' => [UploadedFile::fake()->createWithContent('proof.png', $png)]],
-            ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Operation-ID' => $nonce ?? (string) Str::uuid(), 'Accept' => 'application/json']);
+        $file = UploadedFile::fake()->createWithContent('proof.png', $png);
+        try {
+            return $this->post('/api/employee/edit/employee/task/images', ['employee_task_id' => 1,
+                'employee_img' => [$file]],
+                ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Operation-ID' => $nonce ?? (string) Str::uuid(), 'Accept' => 'application/json']);
+        } finally {
+            // Real HTTP uploads have no fake tmpfile handle; Windows defers unlink
+            // until the test factory's handle is closed at the request boundary.
+            fclose($file->tempFile);
+        }
     }
 
     public function test_proof_upload_is_private_and_signed_reads_recheck_session_and_store(): void
@@ -181,11 +188,20 @@ class EmployeeOperationsWorkspaceTest extends Phase8StorefrontTestCase
         $links = array_values(array_filter(Arr::flatten($details), fn ($value) => is_string($value) && str_starts_with($value, 'https://platform.example/api/platform-media/')));
         $this->assertNotEmpty($links, json_encode($details));
         $url = $links[0];
+        $this->assertNull(parse_url($url, PHP_URL_QUERY));
+        $segments = explode('/', parse_url($url, PHP_URL_PATH), 8);
+        $this->assertTrue(ctype_digit($segments[5]));
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $segments[6]);
+        $legacy = implode('/', array_slice($segments, 0, 5)).'/'.$segments[7].'?expires='.$segments[5].'&signature='.$segments[6];
         $this->get($url)->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff')->assertHeader('Cache-Control', 'no-store, private');
+        $this->get($legacy)->assertOk();
         $this->get(str_replace($this->stores['a']->id, $this->stores['b']->id, $url))->assertNotFound();
-        $this->get(strtok($url, '?'))->assertNotFound();
-        $this->get($url.'&expires=1')->assertNotFound();
-        $this->get(preg_replace('/signature=[a-f0-9]+/', 'signature='.str_repeat('0', 64), $url))->assertNotFound();
+        $this->get(strtok($legacy, '?'))->assertNotFound();
+        $this->get($legacy.'&expires=1')->assertNotFound();
+        $this->get(str_replace('/'.$segments[5].'/', '/1/', $url))->assertNotFound();
+        $this->get(str_replace($segments[6], str_repeat('0', 64), $url))->assertNotFound();
+        $this->get(str_replace($segments[6], str_repeat('0', 64), $url).'?expires='.$segments[5].'&signature='.$segments[6])->assertNotFound();
+        $this->get(preg_replace('/signature=[a-f0-9]+/', 'signature='.str_repeat('0', 64), $legacy))->assertNotFound();
         $this->memberships['a']->update(['status' => 'suspended']);
         $this->get($url)->assertUnauthorized();
     }
