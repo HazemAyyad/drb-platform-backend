@@ -270,4 +270,60 @@ class EmployeeOperationsWorkspaceTest extends Phase8StorefrontTestCase
         $this->assertSame(0, (int) $this->anchors['a']->query('SELECT is_read FROM employee_notifications WHERE id=2')->fetchColumn());
         $this->getJson('/api/employee/notifications?employee_id=2', $headers)->assertForbidden();
     }
+
+    public function test_reminder_creation_replays_201_and_own_completion_cannot_cross_assignment(): void
+    {
+        $body = ['employee_ids' => [1, 2], 'title' => 'Synthetic work reminder', 'scheduled_at' => now()->addHour()->toDateTimeString()];
+        $id = (string) Str::uuid();
+        $created = $this->operation('employee-reminders', $body, $id, admin: true)->assertCreated()->assertJsonPath('status', 'success');
+        $this->operation('employee-reminders', $body, $id, admin: true)->assertCreated()->assertExactJson($created->json());
+        $this->assertSame(2, $this->rows('a', 'employee_reminders'));
+        $this->assertSame(0, $this->rows('b', 'employee_reminders'));
+        $headers = ['Authorization' => 'Bearer '.$this->tokens['a']];
+        $this->getJson('/api/employee/reminders', $headers)->assertJsonCount(1, 'reminders.data');
+        $this->getJson('/api/employee-reminders', $headers)->assertForbidden();
+        $this->operation('employee/reminders/2/done', [])->assertForbidden();
+        $this->operation('employee/reminders/1/snooze', ['minutes' => 30])->assertJsonPath('occurrence.status', 'snoozed');
+        $nonce = (string) Str::uuid();
+        $this->operation('employee/reminders/1/done', [], $nonce)->assertJsonPath('occurrence.status', 'done');
+        $history = $this->rows('a', 'employee_reminder_histories');
+        $this->operation('employee/reminders/1/done', [], $nonce)->assertJsonPath('occurrence.status', 'done');
+        $this->assertSame($history, $this->rows('a', 'employee_reminder_histories'));
+        $this->anchors['a']->exec('UPDATE employee_reminder_occurrences SET employee_id=2 WHERE id=1');
+        $this->operation('employee/reminders/1/done', [], $nonce)->assertForbidden();
+    }
+
+    public function test_suggestions_keep_anonymity_ownership_review_and_creation_replay(): void
+    {
+        $body = ['title' => 'Synthetic idea', 'message' => 'Synthetic proposal', 'is_anonymous' => true];
+        $id = (string) Str::uuid();
+        $created = $this->operation('employee/suggestions', $body, $id)->assertCreated()->assertJsonPath('status', 'success');
+        $this->operation('employee/suggestions', $body, $id)->assertCreated()->assertExactJson($created->json());
+        $this->assertSame(1, $this->rows('a', 'employee_suggestions'));
+        $this->assertSame(0, $this->rows('b', 'employee_suggestions'));
+        $staff = ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Operation-ID' => (string) Str::uuid()];
+        $admin = ['Authorization' => 'Bearer '.$this->adminToken, 'X-Operation-ID' => (string) Str::uuid()];
+        $this->getJson('/api/admin/employee-suggestions', $staff)->assertForbidden();
+        $this->getJson('/api/admin/employee-suggestions', $admin)->assertJsonPath('suggestions.data.0.employee_id', null)->assertJsonPath('suggestions.data.0.employee_name', 'مخفي');
+        $this->putJson('/api/admin/employee-suggestions/1', ['status' => 'reviewed', 'admin_note' => 'Reviewed'], $staff)->assertForbidden();
+        $this->putJson('/api/admin/employee-suggestions/1', ['status' => 'reviewed', 'admin_note' => 'Reviewed'], $admin)->assertJsonPath('suggestion.status', 'reviewed');
+        $this->getJson('/api/employee/suggestions', $staff)->assertJsonPath('suggestions.data.0.admin_note', 'Reviewed');
+        $this->putJson('/api/employee/suggestions/1', ['message' => 'Updated'], $staff)->assertJsonPath('suggestion.status', 'new')->assertJsonPath('suggestion.admin_note', null);
+        $this->anchors['a']->exec('UPDATE employee_suggestions SET employee_id=2 WHERE id=1');
+        $this->putJson('/api/employee/suggestions/1', ['message' => 'Foreign edit'], $staff)->assertForbidden();
+        $this->deleteJson('/api/employee/suggestions/1', [], $staff)->assertForbidden();
+        $this->getJson('/api/employee/suggestions', $staff)->assertJsonCount(0, 'suggestions.data');
+        $this->operation('employee/suggestions', $body, $id)->assertCreated();
+    }
+
+    public function test_communication_creation_failure_rolls_back_all_history_and_records(): void
+    {
+        $this->anchors['a']->exec("CREATE TRIGGER reject_communication BEFORE INSERT ON employee_operation_requests BEGIN SELECT RAISE(ABORT, 'synthetic-communication-failure'); END");
+        $this->operation('employee/suggestions', ['message' => 'Rollback'])->assertStatus(500);
+        $this->assertSame(0, $this->rows('a', 'employee_suggestions'));
+        $this->operation('employee-reminders', ['employee_ids' => [1], 'title' => 'Rollback', 'scheduled_at' => now()->addHour()->toDateTimeString()], admin: true)->assertStatus(500);
+        foreach (['employee_reminders', 'employee_reminder_occurrences', 'employee_reminder_histories'] as $table) {
+            $this->assertSame(0, $this->rows('a', $table));
+        }
+    }
 }

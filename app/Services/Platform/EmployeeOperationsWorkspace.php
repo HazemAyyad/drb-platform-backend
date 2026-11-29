@@ -3,6 +3,8 @@
 namespace App\Services\Platform;
 
 use App\Models\EmployeeOrder;
+use App\Models\EmployeeReminderOccurrence;
+use App\Models\EmployeeSuggestion;
 use App\Models\EmployeeSubTask;
 use App\Models\EmployeeTask;
 use App\Models\EmployeeTaskOccurrence;
@@ -24,6 +26,9 @@ use Illuminate\Validation\ValidationException;
 final class EmployeeOperationsWorkspace
 {
     public const ROUTES = [
+        'GET api/employee/reminders' => 'order_read',
+        'GET api/employee/suggestions' => 'order_read',
+        'POST api/employee/suggestions' => 'order_write',
         'GET api/admin/notifications' => 'inbox_read',
         'GET api/admin/notifications/unread-count' => 'inbox_read',
         'POST api/admin/notifications/mark-all-read' => 'inbox_write',
@@ -75,6 +80,12 @@ final class EmployeeOperationsWorkspace
         $route = $request->method().' '.$request->path();
         if (isset(self::ROUTES[$route])) {
             return self::ROUTES[$route];
+        }
+        if (preg_match('~^POST api/employee/reminders/[1-9][0-9]{0,17}/(?:done|snooze)$~D', $route)) {
+            return 'reminder_self';
+        }
+        if (preg_match('~^(?:PUT|DELETE) api/employee/suggestions/[1-9][0-9]{0,17}$~D', $route)) {
+            return 'suggestion_self';
         }
         if ($definition = EmployeeManagementWorkspace::definition($request)) {
             return $definition['write'] ? 'management_write' : 'management_read';
@@ -132,12 +143,16 @@ final class EmployeeOperationsWorkspace
                         throw new TenantAccessDenied('employee_operation_conflict', 409);
                     }
 
-                    return response()->json(json_decode($previous->response_data, true, flags: JSON_THROW_ON_ERROR))->header('X-Operation-ID', $id);
+                    $saved = json_decode($previous->response_data, true, flags: JSON_THROW_ON_ERROR);
+                    $createdResponse = ($saved['__platform_operation_response'] ?? null) === 1;
+
+                    return response()->json($createdResponse ? $saved['payload'] : $saved, $createdResponse ? $saved['status_code'] : 200)
+                        ->header('X-Operation-ID', $id);
                 }
                 $identity = app(EmployeeAccountWorkspace::class)->plan($request);
                 $response = $next($request);
                 $data = json_decode($response->getContent(), true);
-                if ($response->getStatusCode() !== 200 || ($data['status'] ?? null) !== 'success') {
+                if (! in_array($response->getStatusCode(), [200, 201], true) || ($data['status'] ?? null) !== 'success') {
                     if (is_array($data)) {
                         unset($data['error']);
                         if (preg_match('~SQLSTATE|Connection:|(?:[A-Z]:[\\\\/])|/home/|password=~i', (string) ($data['message'] ?? ''))) {
@@ -147,8 +162,10 @@ final class EmployeeOperationsWorkspace
                     }
                     throw new HttpResponseException($response);
                 }
+                $stored = $response->getStatusCode() === 201
+                    ? ['__platform_operation_response' => 1, 'status_code' => 201, 'payload' => $data] : $data;
                 $table->insert(['id' => $id, 'user_id' => $user->id, 'employee_id' => $user->employee?->id, 'request_hash' => $hash,
-                    'response_data' => json_encode($data, JSON_THROW_ON_ERROR), 'created_at' => now()]);
+                    'response_data' => json_encode($stored, JSON_THROW_ON_ERROR), 'created_at' => now()]);
                 app(EmployeeAccountWorkspace::class)->record($identity, $data, $id);
 
                 return $response->header('X-Operation-ID', $id);
@@ -172,6 +189,17 @@ final class EmployeeOperationsWorkspace
     private function authorize(Request $request, string $action): void
     {
         $user = $request->user();
+        if (in_array($action, ['reminder_self', 'suggestion_self'], true)) {
+            app(EmployeeAttendanceWorkspace::class)->assertSelf($request);
+            preg_match('~/([1-9][0-9]{0,17})(?:/(?:done|snooze))?$~D', $request->path(), $parts);
+            $record = $action === 'reminder_self' ? EmployeeReminderOccurrence::findOrFail((int) $parts[1])
+                : EmployeeSuggestion::findOrFail((int) $parts[1]);
+            if ((int) $record->employee_id !== (int) $user->employee->id) {
+                throw new TenantAccessDenied('employee_record_not_owned');
+            }
+
+            return;
+        }
         if (str_starts_with($action, 'management_')) {
             app(EmployeeManagementWorkspace::class)->authorize($request);
 

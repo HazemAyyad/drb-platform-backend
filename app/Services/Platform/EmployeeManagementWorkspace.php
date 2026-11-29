@@ -12,6 +12,8 @@ use Illuminate\Http\Request;
 final class EmployeeManagementWorkspace
 {
     public const READS = [
+        'GET api/employee-reminders' => ['Employee Tasks'],
+        'GET api/admin/employee-suggestions' => ['Projects and Purchases Management'],
         'GET api/employees' => ['Employees View', 'Employees Create', 'Employee Tasks'],
         'GET api/employees/suspended' => ['Employees View', 'Employees Delete'],
         'GET api/all/permissions' => ['Employees View', 'Employees Create', 'Employees Permissions View', 'Employees Permissions Manage'],
@@ -36,6 +38,7 @@ final class EmployeeManagementWorkspace
     ];
 
     public const WRITES = [
+        'POST api/employee-reminders' => ['Employee Tasks'],
         'POST api/permissions/grant-policy' => [],
         'POST api/create/employee' => ['Employees Create'],
         'POST api/edit/employee' => ['Employees Edit Basic'],
@@ -64,6 +67,7 @@ final class EmployeeManagementWorkspace
             return ['write' => true, 'permissions' => self::WRITES[$route]];
         }
         $reads = [
+            '~^GET api/employee-reminders/[1-9][0-9]{0,17}/history$~D' => ['Employee Tasks'],
             '~^GET api/payroll/(?:periods|batches|receipts)/[1-9][0-9]{0,17}$~D' => ['Employees Financial View', 'Employees Salary Pay'],
             '~^GET api/employees/[1-9][0-9]{0,17}/activity-logs$~D' => ['Employees Logs View', 'Employees View'],
             '~^GET api/employees/[1-9][0-9]{0,17}/advances$~D' => ['Employees Financial View', 'Employees Orders Manage'],
@@ -74,6 +78,12 @@ final class EmployeeManagementWorkspace
             if (preg_match($pattern, $route)) {
                 return ['write' => false, 'permissions' => $permissions];
             }
+        }
+        if (preg_match('~^(?:PUT|DELETE) api/employee-reminders/[1-9][0-9]{0,17}$~D', $route)) {
+            return ['write' => true, 'permissions' => ['Employee Tasks']];
+        }
+        if (preg_match('~^PUT api/admin/employee-suggestions/[1-9][0-9]{0,17}$~D', $route)) {
+            return ['write' => true, 'permissions' => ['Projects and Purchases Management']];
         }
         if (preg_match('~^POST api/employees/[1-9][0-9]{0,17}/advances$~D', $route)) {
             return ['write' => true, 'permissions' => ['Employees Orders Manage']];

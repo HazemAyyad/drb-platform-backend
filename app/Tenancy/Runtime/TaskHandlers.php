@@ -3,6 +3,7 @@
 namespace App\Tenancy\Runtime;
 
 use App\Models\Platform\Store;
+use App\Services\EmployeeReminderService;
 use App\Tenancy\Operations\OperationFailed;
 use App\Tenancy\Operations\TenantOperations;
 use Illuminate\Support\Facades\Artisan;
@@ -40,6 +41,18 @@ class TaskHandlers
         $spec = app(TaskCatalog::class)->get($run->task);
         foreach ($spec['requires'] ?? [] as $provider) {
             app(IntegrationConnections::class)->require($store->id, $provider);
+        }
+        if ($run->task === 'employees:dispatch-operational-reminders') {
+            app(RuntimeScope::class)->run($store, fn ($db) => $db->transaction(function () {
+                $stats = app(EmployeeReminderService::class)->sendDueNotifications();
+                if ($stats['failed'] > 0) {
+                    // The platform sender writes only to the tenant outbox. Keep
+                    // occurrence/history/inbox/push committed together on retry.
+                    throw new OperationFailed('runtime_command_failed');
+                }
+            }));
+
+            return;
         }
         if (($spec['handler'] ?? null) === 'backup') {
             $operation = app(TenantOperations::class)->request('backup', $store->id, 'runtime-'.$run->id);

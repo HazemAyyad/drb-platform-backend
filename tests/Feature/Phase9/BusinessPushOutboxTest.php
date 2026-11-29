@@ -241,4 +241,63 @@ class BusinessPushOutboxTest extends Phase9RuntimeTestCase
         app(TaskRuns::class)->execute($run->store_id, $run->id);
         $this->assertSame('push_identity_sync_pending', DB::connection('platform')->table('platform_task_runs')->value('error_code'));
     }
+
+    private function dueReminderRun(string $dedupe): object
+    {
+        $store = $this->stores['a'];
+        $task = 'employees:dispatch-operational-reminders';
+        DB::connection('platform')->table('platform_runtime_stores')->updateOrInsert(['store_id' => $store->id],
+            ['enabled' => true, 'tasks' => json_encode([$task]), 'created_at' => now(), 'updated_at' => now()]);
+
+        return app(TaskRuns::class)->create($store->id, $task, $dedupe);
+    }
+
+    private function seedDueReminder(): void
+    {
+        foreach ($this->stores as $store) {
+            app(TenantExecution::class)->run($store, function () {
+                DB::table('employee_reminders')->insert(['id' => 1, 'employee_id' => 1, 'title' => 'Synthetic reminder',
+                    'scheduled_at' => now()->subMinute(), 'repeat_type' => 'once', 'is_active' => true]);
+                DB::table('employee_reminder_occurrences')->insert(['id' => 1, 'reminder_id' => 1, 'employee_id' => 1,
+                    'scheduled_at' => now()->subMinute(), 'status' => 'pending']);
+            });
+        }
+    }
+
+    public function test_operational_reminder_worker_commits_once_only_for_its_store_without_legacy_delivery(): void
+    {
+        $this->seedDueReminder();
+        $transport = \Mockery::mock(ExternalDelivery::class);
+        $transport->shouldNotReceive('push');
+        $this->app->instance(ExternalDelivery::class, $transport);
+        $run = $this->dueReminderRun('reminder-tick-1');
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        $next = $this->dueReminderRun('reminder-tick-2');
+        app(TaskRuns::class)->execute($next->store_id, $next->id);
+        $this->assertSame(2, DB::connection('platform')->table('platform_task_runs')->where('status', 'succeeded')->count());
+        $this->assertSame(1, $this->countRows('employee_notifications'));
+        $this->assertSame(1, $this->countRows('employee_push_outbox'));
+        $this->assertSame(1, $this->countRows('employee_reminder_histories'));
+        $this->assertSame(0, $this->countRows('employee_notifications', 'b'));
+        $this->assertNotNull($this->anchors['a']->query('SELECT notified_at FROM employee_reminder_occurrences')->fetchColumn());
+        $this->assertNull($this->anchors['b']->query('SELECT notified_at FROM employee_reminder_occurrences')->fetchColumn());
+    }
+
+    public function test_operational_reminder_outbox_failure_rolls_back_all_effects_and_is_not_retried_blindly(): void
+    {
+        $this->seedDueReminder();
+        $this->anchors['a']->exec("CREATE TRIGGER reject_reminder_push BEFORE INSERT ON employee_push_outbox BEGIN SELECT RAISE(ABORT, 'synthetic-reminder-outbox-failure'); END");
+        $run = $this->dueReminderRun('reminder-failure');
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        $state = DB::connection('platform')->table('platform_task_runs')->where('id', $run->id)->first();
+        $this->assertSame('unknown', $state->status);
+        $this->assertSame('runtime_command_failed', $state->error_code);
+        $this->assertSame(1, (int) $state->attempts);
+        foreach (['employee_notifications', 'employee_push_outbox', 'employee_reminder_histories'] as $table) {
+            $this->assertSame(0, $this->countRows($table));
+        }
+        $this->assertNull($this->anchors['a']->query('SELECT notified_at FROM employee_reminder_occurrences')->fetchColumn());
+    }
 }
