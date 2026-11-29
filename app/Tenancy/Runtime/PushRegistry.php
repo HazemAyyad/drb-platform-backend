@@ -87,8 +87,9 @@ final class PushRegistry
     public function payload(object $device, string $title, string $body, array $data): array
     {
         return ['device_id' => $device->id, 'actor_id' => $device->actor_id, 'actor_kind' => $device->actor_kind,
-            'app_id' => $device->app_id, 'token_hash' => $device->token_hash, 'auth_binding' => $device->auth_binding, 'title' => mb_substr($title, 0, 150),
-            'body' => mb_substr($body, 0, 1000), 'type' => mb_substr((string) ($data['type'] ?? 'update'), 0, 80)];
+            'app_id' => $device->app_id, 'token_hash' => $device->token_hash, 'auth_binding' => $device->auth_binding,
+            'title' => mb_substr((string) ($data['notification_safe_title'] ?? $title), 0, 150),
+            'body' => mb_substr((string) ($data['notification_safe_body'] ?? $body), 0, 1000), 'type' => mb_substr((string) ($data['type'] ?? 'update'), 0, 80)];
     }
 
     public function deliver(Store $store, object $run, array $payload): void

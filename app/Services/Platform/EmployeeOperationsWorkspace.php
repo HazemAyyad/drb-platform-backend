@@ -76,6 +76,9 @@ final class EmployeeOperationsWorkspace
         if (isset(self::ROUTES[$route])) {
             return self::ROUTES[$route];
         }
+        if ($definition = EmployeeManagementWorkspace::definition($request)) {
+            return $definition['write'] ? 'management_write' : 'management_read';
+        }
         if (preg_match('~^(?:POST api/admin/notifications/[1-9][0-9]{0,17}/read|DELETE api/admin/notifications/[1-9][0-9]{0,17})$~D', $route)) {
             return 'inbox_write';
         }
@@ -108,7 +111,7 @@ final class EmployeeOperationsWorkspace
             throw new TenantAccessDenied('employee_operations_not_ready', 503);
         }
         $files = Arr::flatten($request->allFiles());
-        if (count($files) > 20 || array_sum(array_map(fn ($file) => $file->getSize(), $files)) > 104857600) {
+        if (count($files) > 20 || array_sum(array_map(fn ($file) => $file->getSize(), $files)) > 209715200) {
             throw ValidationException::withMessages(['file' => 'عدد أو حجم المرفقات أكبر من المسموح.']);
         }
         $request->validate(['employee_notes' => ['nullable', 'string', 'max:10000']]);
@@ -159,6 +162,11 @@ final class EmployeeOperationsWorkspace
     private function authorize(Request $request, string $action): void
     {
         $user = $request->user();
+        if (str_starts_with($action, 'management_')) {
+            app(EmployeeManagementWorkspace::class)->authorize($request);
+
+            return;
+        }
         if (str_starts_with($action, 'inbox_')) {
             if ($user->type !== 'admin') {
                 throw new TenantAccessDenied('admin_inbox_required');

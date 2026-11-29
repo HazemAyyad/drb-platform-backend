@@ -14,16 +14,17 @@ use Illuminate\Http\Response;
 final class EmployeePrivateMedia
 {
     public const UPLOAD_ROUTES = ['POST api/employee/edit/employee/task/images', 'POST api/employee/edit/occurrence/task/images',
-        'POST api/employee/edit/employee/sub/task/images', 'POST api/employee/edit/occurrence/sub/task/images'];
+        'POST api/employee/edit/employee/sub/task/images', 'POST api/employee/edit/occurrence/sub/task/images',
+        'POST api/create/employee/task', 'POST api/create/employee/task/v2', 'POST api/edit/employee/task'];
 
     private array $created = [];
 
-    public const FOLDERS = ['EmployeeImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
+    public const FOLDERS = ['EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
         'EmployeeSubTasks/EmployeeImages', 'EmployeeSubTasks/AdminImages', 'employeeTasksAudio',
         'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures'];
 
     private const FIELDS = ['employee_image', 'employee_img', 'admin_img', 'image', 'image_url', 'image_path',
-        'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'url', 'path',
+        'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'document_img', 'document_image', 'url', 'path',
         'original_path', 'processed_path', 'employee_signature_path', 'employee_signature_original_path'];
 
     public static function matches(Request $request): bool
@@ -110,7 +111,9 @@ final class EmployeePrivateMedia
         }
         $mime = mime_content_type($path);
         $inline = in_array($mime, ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp',
-            'video/mp4', 'video/quicktime', 'video/webm', 'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav'], true);
+            'image/tiff', 'image/x-ms-bmp', 'image/heic', 'image/heif',
+            'video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo', 'video/x-matroska', 'video/x-ms-wmv', 'video/3gpp',
+            'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/x-m4a', 'audio/aac', 'audio/x-hx-aac'], true);
         if (! $inline && $mime !== 'application/pdf') {
             throw new TenantAccessDenied('private_media_unavailable', 404);
         }
@@ -141,6 +144,9 @@ final class EmployeePrivateMedia
             if (is_array($value)) {
                 $result = [];
                 foreach ($value as $key => $item) {
+                    if ($key === 'fcm_token') {
+                        continue;
+                    }
                     $result[$key] = $walk($item, is_string($key) ? $key : $field, is_string($key) ? $field : $container);
                 }
 
@@ -190,6 +196,9 @@ final class EmployeePrivateMedia
             $folder = $field === 'admin_img' ? 'AdminEmployeeTasksImages' : 'EmployeeTasksImages';
             if ($field === 'audio') {
                 $folder = 'employeeTasksAudio';
+            }
+            if (in_array($field, ['document_img', 'document_image'], true)) {
+                $folder = 'EmployeeDocumetImages';
             }
             if ($field === 'employee_img' && in_array($container, ['employee', 'employee_details', 'employees', 'user'], true)) {
                 $folder = 'EmployeeImages';

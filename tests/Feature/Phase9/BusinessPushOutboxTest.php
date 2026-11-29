@@ -3,6 +3,7 @@
 namespace Tests\Feature\Phase9;
 
 use App\Models\EmployeeDetail;
+use App\Models\NotificationPolicy;
 use App\Models\Platform\PlatformUser;
 use App\Models\Platform\StoreMembership;
 use App\Models\SupportConversation;
@@ -19,6 +20,7 @@ use App\Tenancy\Runtime\PushRegistry;
 use App\Tenancy\Runtime\TaskRuns;
 use App\Tenancy\StoreTokenIssuer;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\EmployeeWorkspaceSchema;
@@ -207,5 +209,19 @@ class BusinessPushOutboxTest extends Phase9RuntimeTestCase
         $this->postJson('/api/admin/notifications/1/read', [], $read)->assertJsonPath('status', 'success');
         $this->postJson('/api/admin/notifications/1/read', [], $read)->assertJsonPath('status', 'success');
         $this->assertSame(1, $this->countRows('admin_notification_receipts'));
+    }
+
+    public function test_lock_screen_privacy_policy_keeps_sensitive_text_only_in_the_inbox(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            NotificationPolicy::create(['notification_type' => 'employee_loan_request', 'is_enabled' => true,
+                'in_app_enabled' => true, 'push_enabled' => true, 'show_on_lock_screen' => false, 'audience' => 'all_admins']);
+            app(AdminNotificationService::class)->create('employee_loan_request', 'Sensitive title', 'Sensitive body');
+        });
+        $this->assertSame(1, $this->countRows('employee_push_outbox'));
+        $payload = json_decode(Crypt::decryptString($this->anchors['a']->query('SELECT encrypted_payload FROM employee_push_outbox')->fetchColumn()), true);
+        $this->assertNotSame('Sensitive title', $payload['title']);
+        $this->assertNotSame('Sensitive body', $payload['body']);
+        $this->assertSame('Sensitive body', $this->anchors['a']->query('SELECT body FROM admin_notifications')->fetchColumn());
     }
 }

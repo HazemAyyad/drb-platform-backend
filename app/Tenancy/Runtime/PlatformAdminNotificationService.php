@@ -22,13 +22,13 @@ class PlatformAdminNotificationService extends AdminNotificationService
             $query->whereIn('development_role', $policy->recipient_roles ?: []);
         }
         $ids = $query->get()->filter(fn (User $user) => $user->isFullAdmin())->modelKeys();
-        $queued = app(BusinessPushOutbox::class)->users('admin', $ids, $notification->title, $notification->body, ['type' => $notification->type]);
+        $queued = app(BusinessPushOutbox::class)->users('admin', $ids, $notification->title, $notification->body, $this->buildFcmDataPayload($notification));
 
         return ['sent' => 0, 'failed' => 0, 'token_count' => $queued, 'queued' => $queued];
     }
 
     public function pushToStoreUser(AdminNotification $notification, User $recipient): bool
     {
-        return app(BusinessPushOutbox::class)->users('customer', [(int) $recipient->id], $notification->title, $notification->body, ['type' => $notification->type]) > 0;
+        return app(BusinessPushOutbox::class)->users('customer', [(int) $recipient->id], $notification->title, $notification->body, $this->buildFcmDataPayload($notification)) > 0;
     }
 }

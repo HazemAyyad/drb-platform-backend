@@ -62,7 +62,7 @@ class MediaUploadService
 
         $name = Str::uuid().'.'.$extension;
         $private = config('platform.mode') === 'platform';
-        if ($private && ($mime === 'image/svg+xml' || $file->getSize() > 52428800)) {
+        if ($private && ($mime === 'image/svg+xml' || $file->getSize() > 104857600)) {
             throw ValidationException::withMessages(['file' => ['نوع أو حجم المرفق غير مسموح.']]);
         }
         $full = $private ? app(EmployeePrivateMedia::class)->path(trim($directory, '/\\').'/'.$name) : null;

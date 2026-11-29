@@ -31,7 +31,7 @@ class RuntimeTasksTest extends Phase9RuntimeTestCase
         $catalog->get('queue:work');
     }
 
-    public function test_dispatch_is_deduplicated_and_never_opens_a_tenant_connection(): void
+    public function test_dispatch_is_deduplicated_and_leaves_no_active_tenant_context(): void
     {
         $runs = app(TaskRuns::class);
         $at = CarbonImmutable::parse('2026-11-24 10:00:00', 'UTC');
