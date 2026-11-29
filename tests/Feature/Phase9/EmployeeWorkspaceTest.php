@@ -1,0 +1,183 @@
+<?php
+
+namespace Tests\Feature\Phase9;
+
+use App\Models\Platform\PlatformUser;
+use App\Models\Platform\StoreMembership;
+use App\Models\User;
+use App\Services\Platform\ExistingEmployeeIdentity;
+use App\Tenancy\Operations\TenantExecution;
+use App\Tenancy\TenantAccessDenied;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Tests\Support\EmployeeWorkspaceSchema;
+use Tests\Support\Phase8StorefrontTestCase;
+
+class EmployeeWorkspaceTest extends Phase8StorefrontTestCase
+{
+    protected array $passwords = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        foreach ($this->stores as $key => $store) {
+            EmployeeWorkspaceSchema::create($this->anchors[$key]);
+            $statement = $this->anchors[$key]->prepare('INSERT INTO _retail_platform_identity VALUES(?,?)');
+            $statement->execute([$store->id, 'synthetic-resource-'.$key]);
+            app(TenantExecution::class)->run($store, function () use ($key) {
+                User::forceCreate(['id' => 1, 'name' => 'Owner '.$key, 'email' => 'owner-'.$key.'@example.test', 'type' => 'admin', 'password' => Hash::make('owner-test-password'), 'is_blocked' => false]);
+                $this->passwords[$key] = Hash::make('employee-'.$key.'-password');
+                User::forceCreate(['id' => 2, 'name' => 'Employee '.$key, 'email' => 'staff-'.$key.'@example.test', 'type' => 'employee', 'password' => $this->passwords[$key], 'is_blocked' => false,
+                    'ui_preferences' => ['admin_dashboard' => ['button_order_keys' => ['tasks-'.$key], 'hidden_button_keys' => []]]]);
+                User::forceCreate(['id' => 3, 'name' => 'Other employee', 'email' => 'other-'.$key.'@example.test', 'type' => 'employee', 'password' => Hash::make('other-test-password'), 'is_blocked' => false]);
+                DB::table('employee_details')->insert([
+                    ['id' => 1, 'user_id' => 2, 'is_suspended' => false, 'salary' => $key === 'a' ? 2000 : 3000, 'debts' => 10, 'number_of_work_hours' => 8, 'hour_work_price' => 20, 'weekly_days_off' => '["friday"]', 'can_delegate_permissions' => false],
+                    ['id' => 2, 'user_id' => 3, 'is_suspended' => false, 'salary' => 9999, 'debts' => 0, 'number_of_work_hours' => 8, 'hour_work_price' => 50, 'weekly_days_off' => '["friday"]', 'can_delegate_permissions' => false],
+                ]);
+                DB::table('permissions')->insert(['id' => 7, 'name' => 'Permission '.$key, 'name_en' => $key === 'a' ? 'Stock' : 'Sales']);
+                DB::table('employee_permissions')->insert(['id' => 1, 'employee_id' => 1, 'permission_id' => 7]);
+                DB::table('employee_points_logs')->insert(['employee_id' => 1, 'points' => $key === 'a' ? 11 : 22, 'operation_type' => 'add']);
+                foreach ([[1, 1, false], [2, 2, false], [3, 1, true]] as [$taskId, $employeeId, $paused]) {
+                    DB::table('employee_tasks')->insert(['id' => $taskId, 'employee_id' => $employeeId,
+                        'name' => 'Task '.$key.' '.$taskId, 'status' => 'pending', 'is_canceled' => false,
+                        'is_paused' => $paused, 'not_shown_for_employee' => false, 'task_recurrence' => 'noRepeat',
+                        'start_time' => now(), 'end_time' => now()->addHour(), 'created_at' => now(), 'updated_at' => now()]);
+                }
+            });
+        }
+    }
+
+    private function enroll(string $key): void
+    {
+        app(ExistingEmployeeIdentity::class)->link($this->stores[$key]->id, 2, 'staff-'.$key.'@example.test', true);
+    }
+
+    private function loginEmployee(string $key): string
+    {
+        $this->flushHeaders();
+
+        return $this->postJson('/api/platform/auth/login', ['email' => 'staff-'.$key.'@example.test', 'password' => 'employee-'.$key.'-password'])
+            ->assertOk()->json('platform_token');
+    }
+
+    private function switchEmployee(string $key, string $central): string
+    {
+        $this->flushHeaders();
+
+        return $this->postJson('/api/platform/stores/'.$this->stores[$key]->id.'/switch', [], ['Authorization' => 'Bearer '.$central])
+            ->assertOk()->json('store_token');
+    }
+
+    public function test_preview_and_apply_preserve_existing_employee_credentials_and_local_permissions(): void
+    {
+        $before = $this->anchors['a']->query('SELECT * FROM users ORDER BY id')->fetchAll();
+        $members = StoreMembership::count();
+        $plan = app(ExistingEmployeeIdentity::class)->link($this->stores['a']->id, 2, 'staff-a@example.test');
+        $this->assertFalse($plan['applied']);
+        $this->assertSame($members, StoreMembership::count());
+        $this->assertNull(PlatformUser::where('email', 'staff-a@example.test')->first());
+        $this->enroll('a');
+        $this->assertSame($members + 1, StoreMembership::count());
+        $this->assertSame($this->passwords['a'], PlatformUser::where('email', 'staff-a@example.test')->sole()->password);
+        $this->enroll('a');
+        $this->assertSame($members + 1, StoreMembership::count());
+        $this->assertSame($before, $this->anchors['a']->query('SELECT * FROM users ORDER BY id')->fetchAll());
+        $central = $this->loginEmployee('a');
+        $this->flushHeaders();
+        $this->getJson('/api/platform/stores', ['Authorization' => 'Bearer '.$central])->assertOk()
+            ->assertJsonCount(1, 'stores')->assertJsonPath('stores.0.role', 'employee');
+        $token = $this->switchEmployee('a', $central);
+        $this->flushHeaders();
+        $this->postJson('/api/me', [], ['Authorization' => 'Bearer '.$token, 'X-Store-ID' => $this->stores['a']->id])->assertOk()
+            ->assertJsonPath('status', 'success')->assertJsonPath('user.type', 'employee')->assertJsonPath('user.employee.id', 1)
+            ->assertJsonPath('employee_permissions.0.permission_name_en', 'Stock');
+    }
+
+    public function test_home_and_preferences_use_the_logged_in_employee_and_selected_shop(): void
+    {
+        foreach (['a', 'b', 'a'] as $key) {
+            $this->enroll($key);
+            $token = $this->switchEmployee($key, $this->loginEmployee($key));
+            $headers = ['Authorization' => 'Bearer '.$token, 'X-Store-ID' => $this->stores[$key]->id];
+            $this->flushHeaders();
+            $this->getJson('/api/employee/home/data', $headers)->assertOk()->assertJsonPath('status', 'success')
+                ->assertJsonPath('employee_details.user.name', 'Employee '.$key)
+                ->assertJsonPath('employee_details.salary', $key === 'a' ? 2000 : 3000)
+                ->assertJsonPath('employee_details.points', $key === 'a' ? 11 : 22)
+                ->assertJsonCount(1, 'employee_details.tasks')->assertJsonPath('employee_details.tasks.0.name', 'Task '.$key.' 1');
+            $this->getJson('/api/admin/ui-preferences', $headers)->assertOk()->assertJsonPath('data.admin_dashboard.button_order_keys.0', 'tasks-'.$key);
+            $this->getJson('/api/employee/home/data?employee_id=2', $headers)->assertForbidden()->assertJsonPath('code', 'employee_selector_forbidden');
+            $other = $key === 'a' ? 'b' : 'a';
+            $this->getJson('/api/employee/home/data', [...$headers, 'X-Store-ID' => $this->stores[$other]->id])->assertForbidden();
+            $this->getJson('/api/online-store/sales-policy', $headers)->assertForbidden();
+        }
+    }
+
+    public function test_conflicting_central_identity_is_not_overwritten_and_blocked_employee_is_not_enrolled(): void
+    {
+        $central = PlatformUser::create(['name' => 'Unrelated', 'email' => 'staff-a@example.test', 'password' => 'different-password', 'status' => 'active']);
+        try {
+            $this->enroll('a');
+            $this->fail('Conflicting central identity was reused.');
+        } catch (TenantAccessDenied $error) {
+            $this->assertSame('central_employee_identity_requires_review', $error->getResponse()->getData(true)['code']);
+        }
+        $this->assertTrue(Hash::check('different-password', $central->fresh()->password));
+        $this->anchors['b']->exec('UPDATE employee_details SET is_suspended=1 WHERE id=1');
+        try {
+            $this->enroll('b');
+            $this->fail('Suspended employee was enrolled.');
+        } catch (TenantAccessDenied $error) {
+            $this->assertSame(409, $error->getResponse()->getStatusCode());
+        }
+        $this->assertNull(PlatformUser::where('email', 'staff-b@example.test')->first());
+    }
+
+    public function test_membership_revocation_and_local_suspension_stop_existing_employee_sessions(): void
+    {
+        $this->enroll('a');
+        $token = $this->switchEmployee('a', $this->loginEmployee('a'));
+        $headers = ['Authorization' => 'Bearer '.$token, 'X-Store-ID' => $this->stores['a']->id];
+        $this->anchors['a']->exec('UPDATE employee_details SET is_suspended=1 WHERE id=1');
+        $this->flushHeaders();
+        $this->getJson('/api/employee/home/data', $headers)->assertForbidden()->assertJsonPath('code', 'tenant_user_unavailable');
+        $this->anchors['a']->exec('UPDATE employee_details SET is_suspended=0 WHERE id=1');
+        $central = PlatformUser::where('email', 'staff-a@example.test')->sole();
+        StoreMembership::where('platform_user_id', $central->id)->where('store_id', $this->stores['a']->id)->firstOrFail()->update(['status' => 'suspended']);
+        $this->getJson('/api/employee/home/data', $headers)->assertUnauthorized();
+    }
+
+    public function test_personal_dashboard_order_does_not_edit_another_employee_or_grant_permissions(): void
+    {
+        $this->enroll('a');
+        $token = $this->switchEmployee('a', $this->loginEmployee('a'));
+        $headers = ['Authorization' => 'Bearer '.$token, 'X-Store-ID' => $this->stores['a']->id];
+        $this->flushHeaders();
+        $this->putJson('/api/admin/ui-preferences', ['user_id' => 3, 'admin_dashboard' => ['button_order_keys' => ['own-order']]], $headers)
+            ->assertOk()->assertJsonPath('data.admin_dashboard.button_order_keys.0', 'own-order');
+        $this->assertNull($this->anchors['a']->query('SELECT ui_preferences FROM users WHERE id=3')->fetchColumn());
+        $this->assertSame('Stock', $this->anchors['a']->query('SELECT name_en FROM permissions WHERE id=7')->fetchColumn());
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM employee_permissions')->fetchColumn());
+        $this->postJson('/api/me', [], $headers)->assertOk()->assertJsonPath('employee_permissions.0.permission_name_en', 'Stock');
+    }
+
+    public function test_wrong_tenant_marker_and_admin_or_mismatched_email_never_create_an_employee_link(): void
+    {
+        foreach ([[1, 'owner-a@example.test'], [2, 'someone-else@example.test']] as [$id,$email]) {
+            try {
+                app(ExistingEmployeeIdentity::class)->link($this->stores['a']->id, $id, $email, true);
+                $this->fail('Unrelated local identity was linked.');
+            } catch (TenantAccessDenied $error) {
+                $this->assertSame(409, $error->getResponse()->getStatusCode());
+            }
+        }
+        $this->anchors['a']->exec("UPDATE _retail_platform_identity SET store_uuid='unrelated-store'");
+        try {
+            $this->enroll('a');
+            $this->fail('Mismatched database identity was accepted.');
+        } catch (TenantAccessDenied $error) {
+            $this->assertSame('employee_link_database_identity_mismatch', $error->getResponse()->getData(true)['code']);
+        }
+        $this->assertNull(PlatformUser::where('email', 'staff-a@example.test')->first());
+    }
+}

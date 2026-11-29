@@ -9,6 +9,7 @@ use App\Services\Goals\GoalNotificationService;
 use App\Support\DashboardSectionBadges;
 use App\Support\EmployeeVisibleTasks;
 use App\Support\EmployeeWorkingDays;
+use App\Tenancy\TenantAccessDenied;
 use ArPHP\I18N\Arabic;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -19,6 +20,21 @@ use Illuminate\Http\Request;
 class EmployeeData extends Controller
 {
     public function getEmployeeData(Request $request){
+        if (config('platform.mode') === 'platform') {
+            if ($request->user()?->type !== 'employee') {
+                throw new TenantAccessDenied('employee_workspace_required');
+            }
+            foreach (['id', 'user_id', 'UserId', 'employee_id', 'employeeId', 'tenant_user_id'] as $selector) {
+                if ($request->exists($selector)) {
+                    throw new TenantAccessDenied('employee_selector_forbidden');
+                }
+            }
+            foreach (['X-Employee-ID', 'X-User-ID'] as $selector) {
+                if ($request->hasHeader($selector)) {
+                    throw new TenantAccessDenied('employee_selector_forbidden');
+                }
+            }
+        }
         try{
 
             $user = $request->user();
