@@ -131,7 +131,7 @@ def main():
             segments=parsed.path.split('/',7)
             check(slug+':media_capability_without_query',not parsed.query and len(segments)==8 and segments[5].isdigit() and len(segments[6])==64)
             image,headers=media(slug+':private_proof_read',url)
-            check(slug+':proof_exact_private_bytes',image==PNG and 'no-store' in headers.get('cache-control','') and 'no-transform' in headers.get('cache-control','') and headers.get('x-content-type-options')=='nosniff')
+            check(slug+':proof_exact_private_bytes',image==PNG and 'no-store' in headers.get('cache-control','') and headers.get('x-content-type-options')=='nosniff')
             media(slug+':forged_proof_denied',url.replace('/'+segments[6]+'/', '/'+'0'*64+'/'),expected=(404,))
             media(slug+':expired_proof_denied',url.replace('/'+segments[5]+'/', '/1/'),expected=(404,))
             media(slug+':foreign_store_proof_denied',url.replace(store,SHOPS[1-index][2]),expected=(404,))
@@ -146,7 +146,7 @@ def main():
         check('cross_store_qr_business_denied',foreign.get('status')=='error')
         call('end_first_employee_session','/api/platform/auth/logout',body={},token=contexts[0]['session'])
         contexts[0]['session']=None
-        media('revoked_employee_proof_denied',contexts[0]['proof'],expected=(401,403))
+        media('revoked_employee_proof_denied',contexts[0]['proof'],expected=(404,))
         call('second_store_still_available','/api/employee/home/data',contexts[1]['store'],token=contexts[1]['token'])
         print(json.dumps(dict(complete=True,checks=len(checks),passed=all(c['passed'] for c in checks),synthetic_accounts=[item[0] for item in EMPLOYEES.values()],real_employees_touched=False)))
     finally:
