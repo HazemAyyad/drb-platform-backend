@@ -3,6 +3,8 @@
 namespace App\Services\Platform;
 
 use App\Http\Middleware\CheckPermission;
+use App\Models\EmployeeDetail;
+use App\Services\EmployeePermissionDelegationService;
 use App\Tenancy\TenantAccessDenied;
 use Illuminate\Http\Request;
 
@@ -34,6 +36,13 @@ final class EmployeeManagementWorkspace
     ];
 
     public const WRITES = [
+        'POST api/permissions/grant-policy' => [],
+        'POST api/create/employee' => ['Employees Create'],
+        'POST api/edit/employee' => ['Employees Edit Basic'],
+        'POST api/employee/change-password' => ['Employees Password Manage'],
+        'POST api/delete/employee' => ['Employees Delete'],
+        'POST api/suspend/employee' => ['Employees Delete'],
+        'POST api/restore/suspended/employee' => ['Employees Delete'],
         'POST api/create/employee/task' => ['Employee Tasks'],
         'POST api/create/employee/task/v2' => ['Employee Tasks'],
         'POST api/edit/employee/task' => ['Employee Tasks'],
@@ -58,6 +67,7 @@ final class EmployeeManagementWorkspace
             '~^GET api/payroll/(?:periods|batches|receipts)/[1-9][0-9]{0,17}$~D' => ['Employees Financial View', 'Employees Salary Pay'],
             '~^GET api/employees/[1-9][0-9]{0,17}/activity-logs$~D' => ['Employees Logs View', 'Employees View'],
             '~^GET api/employees/[1-9][0-9]{0,17}/advances$~D' => ['Employees Financial View', 'Employees Orders Manage'],
+            '~^GET api/employees/[1-9][0-9]{0,17}/permission-context$~D' => [],
             '~^GET api/payroll/verify/[a-f0-9]{64}$~D' => [], // original controller checks own receipt or financial permission
         ];
         foreach ($reads as $pattern => $permissions) {
@@ -68,6 +78,9 @@ final class EmployeeManagementWorkspace
         if (preg_match('~^POST api/employees/[1-9][0-9]{0,17}/advances$~D', $route)) {
             return ['write' => true, 'permissions' => ['Employees Orders Manage']];
         }
+        if (preg_match('~^PATCH api/(?:employees/[1-9][0-9]{0,17}/permissions|admin/employees/[1-9][0-9]{0,17}/permission-delegation)$~D', $route)) {
+            return ['write' => true, 'permissions' => []];
+        }
 
         return null;
     }
@@ -77,6 +90,17 @@ final class EmployeeManagementWorkspace
         $definition = self::definition($request);
         if ($definition === null) {
             throw new TenantAccessDenied('employee_management_route_required');
+        }
+        if ($request->path() === 'api/permissions/grant-policy' || str_ends_with($request->path(), '/permission-delegation')) {
+            if ($request->user()->type !== 'admin') {
+                throw new TenantAccessDenied('employee_permissions_admin_required');
+            }
+        } elseif (preg_match('~^api/employees/([1-9][0-9]{0,17})/(?:permission-context|permissions)$~D', $request->path(), $parts)) {
+            $target = EmployeeDetail::findOrFail((int) $parts[1]);
+            $service = app(EmployeePermissionDelegationService::class);
+            if (! $service->actorCanDelegate($request->user()) || ! $service->actorCanAccessTarget($request->user(), $target)) {
+                throw new TenantAccessDenied('employee_permissions_delegation_required');
+            }
         }
         $permissions = $definition['permissions'];
         $this->check($request, $permissions);

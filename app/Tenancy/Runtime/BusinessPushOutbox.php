@@ -4,6 +4,7 @@ namespace App\Tenancy\Runtime;
 
 use App\Models\Platform\Store;
 use App\Models\Platform\StoreMembership;
+use App\Services\Platform\EmployeeAccountWorkspace;
 use App\Tenancy\Operations\OperationFailed;
 use App\Tenancy\Operations\StoreOperationLock;
 use App\Tenancy\TenantContext;
@@ -64,6 +65,7 @@ final class BusinessPushOutbox
     public function dispatch(Store $store): int
     {
         return app(StoreOperationLock::class)->run($store->id, fn () => app(RuntimeScope::class)->run($store, function () use ($store) {
+            app(EmployeeAccountWorkspace::class)->applyPending();
             if (! Schema::hasTable('employee_push_outbox')) {
                 return 0;
             }

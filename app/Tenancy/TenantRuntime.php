@@ -5,6 +5,7 @@ namespace App\Tenancy;
 use App\Models\Platform\Store;
 use App\Models\Platform\StoreAccessToken;
 use App\Models\User;
+use App\Services\Platform\EmployeeAccountWorkspace;
 use App\Services\Platform\EmployeeOperationsWorkspace;
 use App\Services\Platform\EmployeePrivateMedia;
 use App\Services\Platform\PlatformAudit;
@@ -79,6 +80,9 @@ final class TenantRuntime
                 || (! $support && ($membership->role === 'employee' ? $localUser->type !== 'employee' : $localUser->type !== 'admin'))
                 || ($localUser->type === 'employee' && (! $localUser->employee || $localUser->employee->is_suspended))) {
                 throw new TenantAccessDenied('tenant_user_unavailable');
+            }
+            if ($localUser->type === 'employee' && EmployeeAccountWorkspace::pending((int) $localUser->id)) {
+                throw new TenantAccessDenied('employee_identity_sync_pending', 503);
             }
             Log::shareContext(['tenant_user_id' => $localUser->id]);
             $localUser->withAccessToken($token);

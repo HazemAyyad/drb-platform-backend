@@ -134,6 +134,7 @@ final class EmployeeOperationsWorkspace
 
                     return response()->json(json_decode($previous->response_data, true, flags: JSON_THROW_ON_ERROR))->header('X-Operation-ID', $id);
                 }
+                $identity = app(EmployeeAccountWorkspace::class)->plan($request);
                 $response = $next($request);
                 $data = json_decode($response->getContent(), true);
                 if ($response->getStatusCode() !== 200 || ($data['status'] ?? null) !== 'success') {
@@ -148,10 +149,19 @@ final class EmployeeOperationsWorkspace
                 }
                 $table->insert(['id' => $id, 'user_id' => $user->id, 'employee_id' => $user->employee?->id, 'request_hash' => $hash,
                     'response_data' => json_encode($data, JSON_THROW_ON_ERROR), 'created_at' => now()]);
+                app(EmployeeAccountWorkspace::class)->record($identity, $data, $id);
 
                 return $response->header('X-Operation-ID', $id);
             });
             $committed = true;
+            try {
+                app(EmployeeAccountWorkspace::class)->applyPending($id);
+            } catch (TenantAccessDenied $error) {
+                throw $error;
+            } catch (\Throwable) {
+                throw new HttpResponseException(response()->json(['status' => 'error', 'code' => 'employee_identity_sync_pending',
+                    'message' => 'تعذر إكمال تحديث الحساب الآن. أعد المحاولة.'], 503));
+            }
 
             return $result;
         } finally {

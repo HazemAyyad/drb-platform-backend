@@ -15,7 +15,8 @@ final class EmployeePrivateMedia
 {
     public const UPLOAD_ROUTES = ['POST api/employee/edit/employee/task/images', 'POST api/employee/edit/occurrence/task/images',
         'POST api/employee/edit/employee/sub/task/images', 'POST api/employee/edit/occurrence/sub/task/images',
-        'POST api/create/employee/task', 'POST api/create/employee/task/v2', 'POST api/edit/employee/task'];
+        'POST api/create/employee/task', 'POST api/create/employee/task/v2', 'POST api/edit/employee/task',
+        'POST api/create/employee', 'POST api/edit/employee'];
 
     private array $created = [];
 

@@ -224,4 +224,21 @@ class BusinessPushOutboxTest extends Phase9RuntimeTestCase
         $this->assertNotSame('Sensitive body', $payload['body']);
         $this->assertSame('Sensitive body', $this->anchors['a']->query('SELECT body FROM admin_notifications')->fetchColumn());
     }
+
+    public function test_pending_credential_sync_blocks_employee_push_until_the_identity_is_consistent(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], fn () => app(EmployeeNotificationService::class)->create(EmployeeDetail::findOrFail(1), 'salary_paid', 'Salary', 'Synthetic'));
+        app(BusinessPushOutbox::class)->dispatch($this->stores['a']);
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            (require database_path('migrations/2026_11_29_000004_create_employee_identity_outbox_table.php'))->up();
+            DB::table('employee_identity_outbox')->insert(['id' => (string) Str::uuid(), 'tenant_user_id' => 20,
+                'encrypted_plan' => Crypt::encryptString('{}'), 'created_at' => now()]);
+        });
+        $transport = \Mockery::mock(ExternalDelivery::class);
+        $transport->shouldNotReceive('push');
+        $this->app->instance(ExternalDelivery::class, $transport);
+        $run = DB::connection('platform')->table('platform_task_runs')->first();
+        app(TaskRuns::class)->execute($run->store_id, $run->id);
+        $this->assertSame('push_identity_sync_pending', DB::connection('platform')->table('platform_task_runs')->value('error_code'));
+    }
 }

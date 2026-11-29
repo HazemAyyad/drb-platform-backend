@@ -6,6 +6,7 @@ use App\Models\Platform\Store;
 use App\Models\Platform\StoreAccessToken;
 use App\Models\Platform\StoreMembership;
 use App\Models\User;
+use App\Services\Platform\EmployeeAccountWorkspace;
 use App\Services\Storefront\CustomerSessions;
 use App\Tenancy\Operations\OperationFailed;
 use App\Tenancy\StoreResolver;
@@ -134,6 +135,9 @@ final class PushRegistry
                 if (! $actor || $actor->is_blocked || ! in_array($actor->type, ['admin', 'employee'], true)
                     || ($actor->type === 'employee' && (! $actor->employee || $actor->employee->is_suspended))) {
                     throw new OperationFailed('push_actor_unavailable');
+                }
+                if ($actor->type === 'employee' && EmployeeAccountWorkspace::pending((int) $actor->id)) {
+                    throw new OperationFailed('push_identity_sync_pending');
                 }
             }
             $settings = app(IntegrationConnections::class)->require($store->id, 'fcm');

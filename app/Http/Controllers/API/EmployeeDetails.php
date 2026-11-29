@@ -1602,7 +1602,9 @@ private function getEmployeeMonthlyFinancialData($employeeId, ?string $monthValu
 
         ]);
 
-        Mail::to($user->email)->send(new NewEmployeeAccountMail($user->email, $data['password']));
+        if (config('platform.mode') !== 'platform') {
+            Mail::to($user->email)->send(new NewEmployeeAccountMail($user->email, $data['password']));
+        }
 
         $employeeImage = $this->uploadImages($request, 'employee_img' , 'EmployeeImages');
         $documentImage =  $this->uploadImages($request, 'document_img' , 'EmployeeDocumetImages');
