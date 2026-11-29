@@ -24,6 +24,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--access',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--communications-only',action='store_true',help='Exercise reminders/suggestions without attendance, loans or tasks')
     args=parser.parse_args()
     access=json.loads(args.access.read_text(encoding='utf-8-sig'))
     if access['domain']!=DOMAIN: raise ValueError('access_scope_mismatch')
@@ -58,8 +59,8 @@ def main():
         if binary: return data,meta
         try: return json.loads(data)
         except (ValueError,UnicodeError): raise ValueError('non_json:'+label) from None
-    def write(label,path,store,body,token,nonce=None):
-        result=call(label,path,store,body,token,operation=nonce or str(uuid.uuid4()))
+    def write(label,path,store,body,token,nonce=None,method=None):
+        result=call(label,path,store,body,token,operation=nonce or str(uuid.uuid4()),method=method,expected=(200,201))
         check(label+':business_success',result.get('status')=='success')
         return result
     def media(label,url,expected=(200,)):
@@ -98,6 +99,38 @@ def main():
             call(slug+':foreign_employee_selector_denied','/api/employee/home/data?employee_id=999',store,token=token,expected=(403,))
             call(slug+':payroll_privilege_denied','/api/payroll/employees',store,token=token,expected=(403,))
             call(slug+':foreign_store_header_denied','/api/employee/home/data',SHOPS[1-index][2],token=token,expected=(401,403))
+            if args.communications_only:
+                context['token']=token
+                marker='QA '+slug+' communications '+run
+                body=dict(employee_ids=[employee_id],title=marker,scheduled_at=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat())
+                nonce=str(uuid.uuid4())
+                created=write(slug+':create_reminder','/api/employee-reminders',store,body,owner,nonce)
+                replay=write(slug+':replay_reminder','/api/employee-reminders',store,body,owner,nonce)
+                check(slug+':one_reminder_after_replay',created==replay and len(created['reminders'])==1)
+                reminder=created['reminders'][0]
+                occurrence=reminder['occurrences'][0]['id']
+                own=call(slug+':own_reminders','/api/employee/reminders',store,token=token)
+                check(slug+':own_reminder_present',any(row['id']==occurrence and row['employee_id']==employee_id for row in own['reminders']['data']))
+                call(slug+':reminder_management_denied','/api/employee-reminders',store,token=token,expected=(403,))
+                write(slug+':snooze_reminder','/api/employee/reminders/'+str(occurrence)+'/snooze',store,dict(minutes=15),token)
+                nonce=str(uuid.uuid4())
+                write(slug+':finish_reminder','/api/employee/reminders/'+str(occurrence)+'/done',store,{},token,nonce)
+                write(slug+':replay_finish_reminder','/api/employee/reminders/'+str(occurrence)+'/done',store,{},token,nonce)
+                body=dict(title=marker,message='Synthetic employee proposal',is_anonymous=True)
+                nonce=str(uuid.uuid4())
+                idea=write(slug+':create_suggestion','/api/employee/suggestions',store,body,token,nonce)
+                replay=write(slug+':replay_suggestion','/api/employee/suggestions',store,body,token,nonce)
+                check(slug+':one_suggestion_after_replay',idea==replay)
+                suggestion=idea['suggestion']['id']
+                inbox=call(slug+':admin_suggestions','/api/admin/employee-suggestions?search='+urllib.parse.quote(marker),store,token=owner)
+                rows=inbox['suggestions']['data']
+                check(slug+':anonymous_identity_hidden',len(rows)==1 and rows[0]['id']==suggestion and rows[0]['employee_id'] is None and rows[0]['employee_name']=='مخفي')
+                call(slug+':suggestion_management_denied','/api/admin/employee-suggestions',store,token=token,expected=(403,))
+                write(slug+':review_suggestion','/api/admin/employee-suggestions/'+str(suggestion),store,dict(status='reviewed',admin_note='QA reviewed'),owner,method='PUT')
+                own=call(slug+':own_suggestions','/api/employee/suggestions',store,token=token)
+                check(slug+':review_visible_to_author',any(row['id']==suggestion and row['admin_note']=='QA reviewed' for row in own['suggestions']['data']))
+                call(slug+':suggestion_selector_denied','/api/employee/suggestions?employee_id=999',store,token=token,expected=(403,))
+                continue
             settings=call(slug+':own_bootstrap_settings','/api/app/settings',store,token=token)
             check(slug+':settings_available',settings.get('status')=='success')
             qr=call(slug+':generate_private_qr','/api/qr-generation',store,token=owner)
@@ -142,6 +175,9 @@ def main():
             write(slug+':owner_review_replay','/api/employee/task/approve',store,dict(employee_task_id=task_id),owner,nonce)
             call(slug+':private_inbox','/api/employee/notifications',store,token=token)
             context.update(token=token,proof=url,qr=code)
+        if args.communications_only:
+            print(json.dumps(dict(complete=True,mode='communications',checks=len(checks),passed=all(c['passed'] for c in checks),real_employees_touched=False)))
+            return
         foreign=call('cross_store_qr_denied','/api/qr-scan',contexts[1]['store'],dict(qr_data=contexts[0]['qr'],request_id=str(uuid.uuid4())),contexts[1]['token'])
         check('cross_store_qr_business_denied',foreign.get('status')=='error')
         call('end_first_employee_session','/api/platform/auth/logout',body={},token=contexts[0]['session'])
