@@ -44,7 +44,7 @@ def targets():
     return sorted({name for name in names if name.startswith(('app/', 'config/', 'routes/', 'database/platform-migrations/'))} | SUPPORT_TARGETS)
 
 
-def completion_targets(manifest, revision):
+def completion_targets(manifest, revision, limited=None):
     """Compare committed runtime source to the complete deployed patch chain."""
     if git('diff', '--name-only', manifest['source_revision'], revision, '--', 'composer.json', 'composer.lock').strip():
         raise ValueError('dependency_update_requires_separate_release')
@@ -52,6 +52,8 @@ def completion_targets(manifest, revision):
                 'app', 'bootstrap', 'config', 'routes', 'resources/views', 'database/migrations', 'database/platform-migrations').decode().splitlines()
     result = []
     for name in sorted(set(names)):
+        if limited is not None and name not in limited:
+            continue
         if (not re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*', name)
                 or '..' in name.split('/') or not name.endswith('.php')
                 or not (name.startswith(('app/', 'config/', 'routes/', 'resources/views/', 'database/migrations/', 'database/platform-migrations/'))
@@ -119,16 +121,17 @@ def main():
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--employee-completion', action='store_true', help='Deploy reviewed committed compatibility changes from the recorded staging baseline')
     parser.add_argument('--only-migrations', action='store_true', help='Stage the six additive schema files before activating dependent APIs')
+    parser.add_argument('--employee-media-only', action='store_true', help='Promote only the reviewed private employee media service')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     release = validate_manifest(manifest)
     revision = git('rev-parse', 'HEAD').decode().strip()
-    selected = completion_targets(manifest, revision) if args.employee_completion else targets()
-    if args.only_migrations:
-        if not args.employee_completion:
-            raise ValueError('completion_scope_required')
-        allowed = {'database/migrations/'+name+'.php' for name in EMPLOYEE_MIGRATIONS}
-        selected = [name for name in selected if name in allowed]
+    limited = None
+    if args.only_migrations or args.employee_media_only:
+        if not args.employee_completion or args.only_migrations and args.employee_media_only:
+            raise ValueError('single_completion_scope_required')
+        limited = {'database/migrations/'+name+'.php' for name in EMPLOYEE_MIGRATIONS} if args.only_migrations else {'app/Services/Platform/EmployeePrivateMedia.php'}
+    selected = completion_targets(manifest, revision, limited) if args.employee_completion else targets()
     payloads = {name: git('show', revision+':'+name) for name in selected}
     for name, data in payloads.items():
         if (ROOT/name).read_bytes().replace(b'\r\n', b'\n') != data:

@@ -67,5 +67,13 @@ class RuntimeDeploymentTest(unittest.TestCase):
         with patch.object(deploy,'git',side_effect=command), self.assertRaisesRegex(ValueError,'source_deletion_requires_review'):
             deploy.completion_targets(dict(source_revision='a'*40),'b'*40)
 
+    def test_focused_promotion_does_not_read_or_ship_other_runtime_files(self):
+        chosen='app/Services/Platform/EmployeePrivateMedia.php'
+        def command(*args):
+            if args[0]=='diff': return b'' if 'composer.json' in args else (chosen+'\napp/Other.php\n').encode()
+            self.assertEqual('b'*40+':'+chosen,args[-1]); return b'new'
+        with patch.object(deploy,'git',side_effect=command),patch.object(deploy,'expected_hash',return_value=None):
+            self.assertEqual([chosen],deploy.completion_targets(dict(source_revision='a'*40),'b'*40,{chosen}))
+
 
 if __name__ == '__main__':unittest.main()
