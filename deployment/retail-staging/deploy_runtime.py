@@ -25,6 +25,14 @@ SUPPORT_TARGETS = {
     'app/Services/Support/SupportMessageManager.php',
     'app/Tenancy/Runtime/SupportRealtime.php',
 }
+EMPLOYEE_MIGRATIONS = (
+    '2026_11_20_100000_create_inventory_web_portal',
+    '2026_11_28_000001_add_is_paused_to_employee_tasks',
+    '2026_11_29_000001_create_employee_attendance_requests_table',
+    '2026_11_29_000002_create_employee_operation_requests_table',
+    '2026_11_29_000003_create_employee_push_outbox_table',
+    '2026_11_29_000004_create_employee_identity_outbox_table',
+)
 
 
 def git(*args):
@@ -34,6 +42,38 @@ def git(*args):
 def targets():
     names = git('diff-tree', '--no-commit-id', '--name-only', '-r', RUNTIME_REVISION).decode().splitlines()
     return sorted({name for name in names if name.startswith(('app/', 'config/', 'routes/', 'database/platform-migrations/'))} | SUPPORT_TARGETS)
+
+
+def completion_targets(manifest, revision):
+    """Compare committed runtime source to the complete deployed patch chain."""
+    if git('diff', '--name-only', manifest['source_revision'], revision, '--', 'composer.json', 'composer.lock').strip():
+        raise ValueError('dependency_update_requires_separate_release')
+    names = git('diff', '--name-only', manifest['source_revision'], revision, '--',
+                'app', 'bootstrap', 'config', 'routes', 'resources/views', 'database/migrations', 'database/platform-migrations').decode().splitlines()
+    result = []
+    for name in sorted(set(names)):
+        if (not re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*', name)
+                or '..' in name.split('/') or not name.endswith('.php')
+                or not (name.startswith(('app/', 'config/', 'routes/', 'resources/views/', 'database/migrations/', 'database/platform-migrations/'))
+                        or name in ['bootstrap/app.php', 'bootstrap/providers.php'])):
+            raise ValueError('unexpected_completion_source')
+        try:
+            after = git('show', revision+':'+name)
+        except subprocess.CalledProcessError:
+            raise ValueError('source_deletion_requires_review') from None
+        if hashlib.sha256(after).hexdigest() != expected_hash(manifest, name):
+            result.append(name)
+    return result
+
+
+def promotion_order(changes):
+    last = ['app/Providers/AppServiceProvider.php', 'app/Providers/PlatformRuntimeServiceProvider.php',
+            'app/Tenancy/TenantRuntime.php', 'app/Http/Kernel.php', 'app/Http/Middleware/EnsureApplicationMode.php',
+            'config/platform_runtime.php', 'config/app.php', 'app/Console/Kernel.php',
+            'routes/platform_api.php', 'routes/api.php', 'config/platform.php']
+    fresh = [name for name, (before, _) in changes.items() if before is None and name not in last]
+    existing = [name for name in changes if name not in last and name not in fresh]
+    return fresh+existing+[name for name in last if name in changes]
 
 
 def expected_hash(manifest, name):
@@ -77,11 +117,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release', required=True, type=Path)
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--employee-completion', action='store_true', help='Deploy reviewed committed compatibility changes from the recorded staging baseline')
+    parser.add_argument('--only-migrations', action='store_true', help='Stage the six additive schema files before activating dependent APIs')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     release = validate_manifest(manifest)
     revision = git('rev-parse', 'HEAD').decode().strip()
-    payloads = {name: git('show', revision+':'+name) for name in targets()}
+    selected = completion_targets(manifest, revision) if args.employee_completion else targets()
+    if args.only_migrations:
+        if not args.employee_completion:
+            raise ValueError('completion_scope_required')
+        allowed = {'database/migrations/'+name+'.php' for name in EMPLOYEE_MIGRATIONS}
+        selected = [name for name in selected if name in allowed]
+    payloads = {name: git('show', revision+':'+name) for name in selected}
     for name, data in payloads.items():
         if (ROOT/name).read_bytes().replace(b'\r\n', b'\n') != data:
             raise ValueError('uncommitted_runtime_source')
@@ -157,9 +205,7 @@ def main():
             if output.channel.recv_exit_status() != 0:
                 raise ValueError('remote_syntax_failed')
         # Classes/migration first; providers, kernel and routes become visible last.
-        last = ['config/platform_runtime.php', 'config/app.php', 'app/Console/Kernel.php',
-                'routes/platform_api.php', 'routes/api.php', 'config/platform.php']
-        ordered = [name for name in changes if name not in last]+[name for name in last if name in changes]
+        ordered = promotion_order(changes)
         with client.open_sftp() as sftp:
             if read(release+'/staging-release.json') != json.dumps(manifest, indent=2).encode():
                 # Existing JSON may have different whitespace; compare data instead.
@@ -181,7 +227,7 @@ def main():
                     sftp.mkdir(directory, mode=0o700)
                 inspect(sftp, path, hashlib.sha256(before).hexdigest() if before else None)
                 sftp.posix_rename(backup+'/'+str(inventory[name]['index'])+'-next.php', path)
-            patch = dict(revision=revision, purpose='phase9-runtime-foundation', database_operations=False,
+            patch = dict(revision=revision, purpose='employee-completion' if args.employee_completion else 'phase9-runtime-foundation', database_operations=False,
                          files={name: value['after_sha256'] for name, value in inventory.items()})
             manifest.setdefault('runtime_patches', []).append(patch)
             write_new(sftp, backup+'/manifest-next.json', json.dumps(manifest, indent=2).encode(), 0o600)

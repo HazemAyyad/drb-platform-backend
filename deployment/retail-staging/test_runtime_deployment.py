@@ -33,5 +33,39 @@ class RuntimeDeploymentTest(unittest.TestCase):
             self.assertEqual('second',deploy.expected_hash(manifest,'routes/api.php'))
             self.assertEqual(hashlib.sha256(b'baseline').hexdigest(),deploy.expected_hash(manifest,'config/app.php'))
 
+    def test_completion_sources_exclude_dependencies_and_preserve_the_latest_remote_baseline(self):
+        manifest = dict(source_revision='a'*40)
+        def command(*args):
+            if args[:2] == ('diff', '--name-only'):
+                return b'' if 'composer.json' in args else b'app/New.php\nroutes/api.php\n'
+            return b'new' if args[-1].endswith('app/New.php') else b'already-deployed'
+        with patch.object(deploy, 'git', side_effect=command), patch.object(deploy, 'expected_hash', side_effect=lambda m,n: None if n=='app/New.php' else hashlib.sha256(b'already-deployed').hexdigest()):
+            self.assertEqual(['app/New.php'], deploy.completion_targets(manifest,'b'*40))
+        with patch.object(deploy, 'git', return_value=b'composer.lock\n'), self.assertRaises(ValueError):
+            deploy.completion_targets(manifest,'b'*40)
+
+    def test_completion_rejects_unexpected_and_deleted_paths_before_connecting(self):
+        for name in ['app/../.env', 'bootstrap/cache/config.php', 'resources/views/file.js', '/app/Outside.php']:
+            def command(*args):
+                return b'' if 'composer.json' in args else name.encode()
+            with self.subTest(path=name), patch.object(deploy,'git',side_effect=command), self.assertRaises(ValueError):
+                deploy.completion_targets(dict(source_revision='a'*40),'b'*40)
+
+    def test_new_dependencies_are_promoted_before_active_routes_and_providers(self):
+        changes={'routes/api.php':(b'old',b'new'), 'app/Http/Controllers/API/New.php':(b'old',b'new'),
+                 'app/Services/New.php':(None,b'new'), 'app/Providers/AppServiceProvider.php':(b'old',b'new')}
+        order=deploy.promotion_order(changes)
+        self.assertEqual('app/Services/New.php',order[0])
+        self.assertLess(order.index('app/Http/Controllers/API/New.php'),order.index('app/Providers/AppServiceProvider.php'))
+        self.assertEqual('routes/api.php',order[-1])
+
+    def test_deleted_committed_source_requires_review(self):
+        def command(*args):
+            if args[0] == 'diff':
+                return b'' if 'composer.json' in args else b'app/Removed.php\n'
+            raise deploy.subprocess.CalledProcessError(128,args)
+        with patch.object(deploy,'git',side_effect=command), self.assertRaisesRegex(ValueError,'source_deletion_requires_review'):
+            deploy.completion_targets(dict(source_revision='a'*40),'b'*40)
+
 
 if __name__ == '__main__':unittest.main()
