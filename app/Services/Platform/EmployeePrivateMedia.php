@@ -45,7 +45,7 @@ final class EmployeePrivateMedia
         $signatureValid = $storeValid && preg_match('/^[a-f0-9]{64}$/D', $signature)
             && hash_equals($this->signature($store, $token, $relative, (int) $expires), $signature);
         if (! $expiryValid || ! $storeValid || ! $signatureValid) {
-            Log::notice('tenant.private_media_denied', ['phase' => 'authentication', 'expiry_valid' => $expiryValid,
+            Log::warning('tenant.private_media_denied', ['phase' => 'authentication', 'expiry_valid' => $expiryValid,
                 'store_valid' => (bool) $storeValid, 'signature_valid' => (bool) $signatureValid]);
             throw new TenantAccessDenied('private_media_unavailable', 404);
         }
@@ -77,6 +77,7 @@ final class EmployeePrivateMedia
         if (! in_array(dirname($relative), self::FOLDERS, true)
             || ! preg_match('/^[A-Za-z0-9_.-]{1,255}$/D', basename($relative))
             || in_array(basename($relative), ['.', '..'], true)) {
+            Log::warning('tenant.private_media_denied', ['phase' => 'path']);
             throw new TenantAccessDenied('private_media_unavailable', 404);
         }
     }
@@ -113,7 +114,7 @@ final class EmployeePrivateMedia
         [, , $relative] = $this->parts($request);
         $path = $this->path($relative);
         if (! is_file($path) || is_link($path)) {
-            Log::notice('tenant.private_media_denied', ['phase' => 'file', 'exists' => is_file($path), 'linked' => is_link($path)]);
+            Log::warning('tenant.private_media_denied', ['phase' => 'file', 'exists' => is_file($path), 'linked' => is_link($path)]);
             throw new TenantAccessDenied('private_media_unavailable', 404);
         }
         $mime = mime_content_type($path);
@@ -122,7 +123,7 @@ final class EmployeePrivateMedia
             'video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo', 'video/x-matroska', 'video/x-ms-wmv', 'video/3gpp',
             'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/x-m4a', 'audio/aac', 'audio/x-hx-aac'], true);
         if (! $inline && $mime !== 'application/pdf') {
-            Log::notice('tenant.private_media_denied', ['phase' => 'media_type']);
+            Log::warning('tenant.private_media_denied', ['phase' => 'media_type']);
             throw new TenantAccessDenied('private_media_unavailable', 404);
         }
 
