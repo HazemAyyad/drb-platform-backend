@@ -193,7 +193,7 @@ class EmployeeOperationsWorkspaceTest extends Phase8StorefrontTestCase
         $this->assertTrue(ctype_digit($segments[5]));
         $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $segments[6]);
         $legacy = implode('/', array_slice($segments, 0, 5)).'/'.$segments[7].'?expires='.$segments[5].'&signature='.$segments[6];
-        $this->get($url)->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff')->assertHeader('Cache-Control', 'no-store, private');
+        $this->get($url)->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff')->assertHeader('Cache-Control', 'no-store, no-transform, private');
         $this->get($legacy)->assertOk();
         $this->get(str_replace($this->stores['a']->id, $this->stores['b']->id, $url))->assertNotFound();
         $this->get(strtok($legacy, '?'))->assertNotFound();

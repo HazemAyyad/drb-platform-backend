@@ -52,7 +52,7 @@ def main():
         try: response=opener.open(request,timeout=40)
         except urllib.error.HTTPError as error: response=error
         with response:
-            status=response.status; data=response.read(2*1024*1024); meta=dict(response.headers)
+            status=response.status; data=response.read(2*1024*1024); meta={key.lower():value for key,value in response.headers.items()}
         checks.append(dict(check=label,status=status,passed=status in expected)); save()
         if status not in expected: raise ValueError('unexpected_status:'+label)
         if binary: return data,meta
@@ -131,7 +131,7 @@ def main():
             segments=parsed.path.split('/',7)
             check(slug+':media_capability_without_query',not parsed.query and len(segments)==8 and segments[5].isdigit() and len(segments[6])==64)
             image,headers=media(slug+':private_proof_read',url)
-            check(slug+':proof_exact_private_bytes',image==PNG and 'no-store' in headers.get('Cache-Control','') and headers.get('X-Content-Type-Options')=='nosniff')
+            check(slug+':proof_exact_private_bytes',image==PNG and 'no-store' in headers.get('cache-control','') and 'no-transform' in headers.get('cache-control','') and headers.get('x-content-type-options')=='nosniff')
             media(slug+':forged_proof_denied',url.replace('/'+segments[6]+'/', '/'+'0'*64+'/'),expected=(404,))
             media(slug+':expired_proof_denied',url.replace('/'+segments[5]+'/', '/1/'),expected=(404,))
             media(slug+':foreign_store_proof_denied',url.replace(store,SHOPS[1-index][2]),expected=(404,))

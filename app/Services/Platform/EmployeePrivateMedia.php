@@ -136,7 +136,7 @@ final class EmployeePrivateMedia
             throw new TenantAccessDenied('private_media_unavailable', 404);
         }
 
-        $response = response()->file($path, ['Content-Type' => $mime, 'Cache-Control' => 'private, no-store',
+        $response = response()->file($path, ['Content-Type' => $mime, 'Cache-Control' => 'private, no-store, no-transform',
             'X-Content-Type-Options' => 'nosniff', 'Content-Security-Policy' => "default-src 'none'; sandbox",
             'Content-Disposition' => ($inline ? 'inline' : 'attachment').'; filename="'.basename($path).'"']);
         $response->setPrivate();
