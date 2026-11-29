@@ -118,17 +118,19 @@ try {
         $stage='schema_apply';
         foreach(EP_STORES as $role=>$id) {
             $store=Store::findOrFail($id);
-            app(StoreOperationLock::class)->run($id,fn()=>app(TenantExecution::class)->run($store,function() use($role,$pdo,$claim,$release,&$report) {
+                app(StoreOperationLock::class)->run($id,fn()=>app(TenantExecution::class)->run($store,function() use($role,$pdo,$claim,$release) {
                 epIdentity(DB::connection()->getPdo(),$claim,$role);
                 $batch=(int)DB::table('migrations')->max('batch')+1;
                 foreach(EP_MIGRATIONS as $name=>$spec) {
                     if(epStatus($pdo[$role],$name,$spec)==='applied') continue;
                     (require $release.'/database/migrations/'.$name.'.php')->up();
                     DB::table('migrations')->insert(['migration'=>$name,'batch'=>$batch]);
-                    $report['status'][$role][$name]=epStatus($pdo[$role],$name,$spec);
+                    epAssert(epStatus($pdo[$role],$name,$spec)==='applied','migration_after_check_failed');
                 }
             }));
         }
+        // Read again outside the callbacks; arrow closures capture report arrays by value.
+        foreach(EP_STORES as $role=>$id) foreach(EP_MIGRATIONS as $name=>$spec) $report['status'][$role][$name]=epStatus($pdo[$role],$name,$spec);
         epSave($directory.'/applied.json',json_encode($report,JSON_PRETTY_PRINT|JSON_THROW_ON_ERROR));
     }
     ob_end_clean(); echo json_encode($report,JSON_THROW_ON_ERROR);
