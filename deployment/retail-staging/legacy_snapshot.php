@@ -7,6 +7,29 @@ ini_set('log_errors', '0');
 umask(0077);
 const LS_ROOT = '/home/u227071417/retail-platform-staging';
 const LS_DATABASE = 'u227071417_rp_drbike_new';
+const LS_MIGRATIONS = [
+    '2026_11_20_000001_complete_tenant_baseline_columns',
+    '2026_11_22_000001_create_online_store_customer_sessions',
+    '2026_11_22_000002_create_online_store_customer_cart_lines',
+    '2026_11_22_000003_create_online_store_customer_checkout_quotes',
+    '2026_11_22_000004_create_online_store_customer_support_requests',
+    '2026_11_22_000005_create_online_store_customer_address_requests',
+    '2026_11_22_000006_create_online_store_customer_recovery',
+    '2026_11_22_000007_create_online_store_customer_cancellations',
+    '2026_11_23_000001_create_online_store_customer_review_requests',
+    '2026_11_23_000002_add_storefront_public_information',
+    '2026_11_23_000003_add_minimum_sale_quantity_to_store_listings',
+    '2026_11_23_000004_create_storefront_cart_merge_receipts',
+    '2026_11_23_000005_add_storefront_sale_policy',
+    '2026_11_23_000006_add_coupon_pricing_snapshot',
+    '2026_11_23_000007_add_partner_address_shiply_mode',
+    '2026_11_23_000008_create_online_store_customer_images',
+    '2026_11_23_000009_create_storefront_engagement_receipts',
+    '2026_11_29_000001_create_employee_attendance_requests_table',
+    '2026_11_29_000002_create_employee_operation_requests_table',
+    '2026_11_29_000003_create_employee_push_outbox_table',
+    '2026_11_29_000004_create_employee_identity_outbox_table',
+];
 function lsAssert(bool $ok, string $code): void { if (!$ok) throw new RuntimeException($code); }
 function lsSave(string $path, array $value): void {
     lsAssert(!file_exists($path) && !is_link($path), 'new_private_file_required');
@@ -20,16 +43,22 @@ function lsConnect(array $profile): PDO {
         LS_DATABASE,$profile['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_TIMEOUT=>15]);
 }
-function lsCounts(PDO $db, array $manifest): array {
+function lsCounts(PDO $db, array $manifest, bool $adapted=false): array {
     $names=array_column($db->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM),0);
     $expected=array_keys($manifest['tables']); sort($names); sort($expected);
-    lsAssert($names===$expected,'restored_table_set_mismatch');
+    lsAssert($adapted ? array_diff($expected,$names)===[] : $names===$expected,'restored_table_set_mismatch');
     $counts=[];
     foreach($manifest['tables'] as $table=>$spec) {
+        if($adapted && $table==='migrations') continue;
         $GLOBALS['lsVerificationTable']=$table;
         lsAssert(preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D',$table)===1,'invalid_table_name');
         $columns=$db->query('SHOW COLUMNS FROM `'.$table.'`')->fetchAll(PDO::FETCH_COLUMN);
-        lsAssert($columns===$spec['columns'],'restored_columns_mismatch');
+        $originalColumns=$spec['columns'];
+        if($adapted) foreach(['maintenance'=>['reciept_time','receipt_time'],'pictures'=>['img','file']] as $name=>[$old,$current]) {
+            if($table===$name && !in_array($old,$columns,true) && in_array($old,$originalColumns,true))
+                $originalColumns=array_map(fn($column)=>$column===$old?$current:$column,$originalColumns);
+        }
+        lsAssert($adapted ? array_diff($originalColumns,$columns)===[] : $columns===$originalColumns,'restored_columns_mismatch');
         $count=(int)$db->query('SELECT COUNT(*) FROM `'.$table.'`')->fetchColumn();
         lsAssert($count===$spec['rows'],'restored_row_count_mismatch');
         if($spec['numeric_sums']??[]) {
@@ -48,7 +77,7 @@ function lsCounts(PDO $db, array $manifest): array {
         $indexes=$db->query('SHOW INDEX FROM `'.$table.'`')->fetchAll(PDO::FETCH_ASSOC);
         $indexNames=array_values(array_unique(array_column($indexes,'Key_name')));sort($indexNames);
         $expectedIndexes=$spec['index_names'];sort($expectedIndexes);
-        lsAssert($indexNames===$expectedIndexes,'restored_index_set_mismatch');
+        lsAssert($adapted ? array_diff($expectedIndexes,$indexNames)===[] : $indexNames===$expectedIndexes,'restored_index_set_mismatch');
         $query=$db->prepare('SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=? AND TABLE_NAME=?');
         $query->execute([LS_DATABASE,$table]);$foreignKeys=$query->fetchAll(PDO::FETCH_COLUMN);sort($foreignKeys);
         $expectedForeigns=$spec['foreign_key_names'];sort($expectedForeigns);
@@ -56,11 +85,65 @@ function lsCounts(PDO $db, array $manifest): array {
     }
     return $counts;
 }
+function lsSchema(PDO $db, array $manifest, array $input, string $directory): array {
+    $release=$input['release']['private_release']??'';
+    lsAssert(preg_match('~^'.preg_quote(LS_ROOT,'~').'/releases/[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}-[a-f0-9]{8}$~D',$release)===1
+        && realpath($release)===$release,'claimed_release_required');
+    lsAssert(json_decode(file_get_contents($release.'/staging-release.json'),true,64,JSON_THROW_ON_ERROR)===$input['release'],'release_manifest_mismatch');
+    $active=json_decode(file_get_contents(LS_ROOT.'/shared/active-release.json'),true,16,JSON_THROW_ON_ERROR);
+    lsAssert(($active['release']??'')===basename($release),'active_release_changed');
+    lsAssert(array_keys($input['migrations']??[])===LS_MIGRATIONS,'additional_migration_scope');
+    foreach($input['migrations'] as $name=>$digest) {
+        $path=$release.'/database/migrations/'.$name.'.php';
+        lsAssert(is_file($path) && !is_link($path) && hash_file('sha256',$path)===$digest,'migration_source_mismatch');
+    }
+    $ran=$db->query('SELECT migration FROM migrations ORDER BY migration')->fetchAll(PDO::FETCH_COLUMN);
+    lsAssert(count(array_diff($manifest['migrations'],$ran))===0,'source_migration_history_lost');
+    $pending=array_values(array_diff(LS_MIGRATIONS,$ran));
+    $report=['pending_migrations'=>$pending,'additional_migration_count'=>count(LS_MIGRATIONS),
+        'original_migration_history_preserved'=>true,'application_bound'=>false,'legacy_jobs_executed'=>false];
+    if($input['action']==='schema-plan') return $report;
+    if($input['action']==='schema-verify' || is_file($directory.'/schema-complete.json')) {
+        lsAssert($pending===[],'additional_schema_incomplete');
+        $counts=lsCounts($db,$manifest,true);
+        return $report+['original_business_counts_verified'=>true,'original_numeric_totals_verified'=>true,
+            'original_schema_keys_preserved'=>true,'business_rows'=>array_sum($counts),'table_count'=>(int)$db->query('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()')->fetchColumn()];
+    }
+    lsAssert($pending===LS_MIGRATIONS,'unexpected_partial_migration_state');
+    lsAssert(!file_exists($directory.'/schema-started.json'),'partial_schema_attempt_requires_review');
+    lsCounts($db,$manifest);
+    // The pinned SQL archive and finalized raw-copy report remain immutable
+    // recovery artifacts before any DDL. No application configuration is loaded.
+    lsSave($directory.'/schema-started.json',['database'=>LS_DATABASE,'source_sha256'=>$manifest['source_sha256'],
+        'migrations'=>$input['migrations'],'started_at'=>gmdate(DATE_ATOM)]);
+    require $release.'/vendor/autoload.php';
+    $container=new Illuminate\Container\Container;
+    Illuminate\Support\Facades\Facade::setFacadeApplication($container);
+    $connection=new Illuminate\Database\MySqlConnection($db,LS_DATABASE,'',['name'=>'quarantine','driver'=>'mysql']);
+    $schema=$connection->getSchemaBuilder();
+    $schema->blueprintResolver(fn($connection,$table,$callback)=>new Illuminate\Database\Schema\Blueprint($connection,$table,$callback));
+    Illuminate\Support\Facades\Schema::swap($schema);
+    Illuminate\Support\Facades\DB::swap($connection);
+    $batch=(int)$db->query('SELECT MAX(batch) FROM migrations')->fetchColumn()+1;
+    foreach(LS_MIGRATIONS as $name) {
+        $GLOBALS['lsVerificationTable']=$name;
+        (require $release.'/database/migrations/'.$name.'.php')->up();
+        $query=$db->prepare('INSERT INTO migrations (migration,batch) VALUES (?,?)');$query->execute([$name,$batch]);
+    }
+    $counts=lsCounts($db,$manifest,true);
+    $report=array_replace($report,['pending_migrations'=>[],'applied_migrations'=>LS_MIGRATIONS,
+        'original_business_counts_verified'=>true,'original_numeric_totals_verified'=>true,
+        'original_schema_keys_preserved'=>true,'business_rows'=>array_sum($counts),
+        'table_count'=>(int)$db->query('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()')->fetchColumn(),
+        'completed_at'=>gmdate(DATE_ATOM)]);
+    lsSave($directory.'/schema-complete.json',$report);
+    return $report;
+}
 $stage='input';
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
     $action=$input['action']??'';
-    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize'],true), 'action_rejected');
+    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify'],true), 'action_rejected');
     lsAssert(realpath(LS_ROOT.'/shared') === LS_ROOT.'/shared', 'private_root_required');
     $scope = json_decode(file_get_contents(LS_ROOT.'/scope.json'), true, 16, JSON_THROW_ON_ERROR);
     lsAssert($scope === ['schema'=>1, 'domain'=>'retail-platform.dr-bike.shop',
@@ -102,6 +185,15 @@ try {
     lsAssert(realpath($directory)===$directory,'private_snapshot_directory_required');
     $claim=$directory.'/database-claim.json';
     $complete=$directory.'/import-complete.json';
+    if(str_starts_with($action,'schema-')) {
+        lsAssert(is_file($claim) && !is_link($claim) && is_file($complete) && !is_link($complete),'completed_import_required');
+        $saved=json_decode(file_get_contents($complete),true,64,JSON_THROW_ON_ERROR);
+        lsAssert($saved['database']===LS_DATABASE && $saved['source_sha256']===$source
+            && $saved['canonical_sha256']===$manifest['canonical_sha256'],'completed_snapshot_mismatch');
+        $stage=$action;
+        $result=lsSchema($db,$manifest,$input,$directory);
+        echo json_encode(array_replace($report,$result,['read_only'=>$action!=='schema-apply']),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
+    }
     if(in_array($action,['inspect','finalize'],true)) {
         lsAssert(is_file($claim) && !is_link($claim),'snapshot_claim_required');
         $saved=json_decode(file_get_contents($claim),true,64,JSON_THROW_ON_ERROR);

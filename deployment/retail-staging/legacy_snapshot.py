@@ -11,16 +11,33 @@ import sys
 import stat
 
 from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
+from deploy_runtime import git, validate_manifest, expected_hash
 
 DATABASE = 'u227071417_rp_drbike_new'
 
 
+def schema_payload(snapshot, release):
+    validate_manifest(release)
+    paths=git('ls-tree','-r','--name-only','HEAD','database/migrations').decode().splitlines()
+    pending=sorted(path for path in paths if Path(path).stem not in snapshot['migrations'])
+    if len(pending)!=21:
+        raise ValueError('review_exact_additional_migrations')
+    result={}
+    for path in pending:
+        digest=hashlib.sha256(git('show','HEAD:'+path)).hexdigest()
+        if expected_hash(release,path)!=digest:
+            raise ValueError('deploy_exact_additional_migration_first')
+        result[Path(path).stem]=digest
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preflight','import','verify','inspect','finalize'])
+    parser.add_argument('action', choices=['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify'])
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--snapshot', type=Path)
     parser.add_argument('--archive', type=Path)
+    parser.add_argument('--release', type=Path)
     args = parser.parse_args()
     payload=dict(action=args.action)
     if args.action!='preflight':
@@ -34,6 +51,11 @@ def main():
                 or args.archive.stat().st_size!=payload['snapshot']['gzip_bytes'] \
                 or hashlib.sha256(args.archive.read_bytes()).hexdigest()!=payload['snapshot']['gzip_sha256']:
             raise ValueError('validated_archive_required')
+    if args.action.startswith('schema-'):
+        if not args.release:
+            raise ValueError('claimed_release_required')
+        payload['release']=json.loads(args.release.read_text(encoding='utf-8'))
+        payload['migrations']=schema_payload(payload['snapshot'],payload['release'])
     private = json.load(sys.stdin)
     if private.get('username') != 'u227071417' or private.get('database', {}).get('name') != DATABASE \
             or private['database'].get('username') != DATABASE:
@@ -60,7 +82,7 @@ def main():
                         raise ValueError('operator_source_changed')
             except FileNotFoundError:
                 write_new(sftp, target, source, 0o600)
-            if args.action in ['import','verify','inspect','finalize']:
+            if args.action!='preflight':
                 directory=PRIVATE+'/shared/legacy-drbike-20261130'
                 try:
                     info=sftp.lstat(directory)
