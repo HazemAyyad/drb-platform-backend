@@ -4,12 +4,16 @@ import hashlib
 import json
 from pathlib import Path
 import shlex
+import stat
 import sys
+import uuid
 from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
 from deploy_runtime import EMPLOYEE_MIGRATIONS, git, validate_manifest, expected_hash
 
 BACKUP_SOURCES = ['app/Tenancy/Operations/'+name+'.php' for name in
                   ['TenantBackup','TenantOperations','MysqlSnapshot','BackupCipher','TenantDatabaseAllocator','TenantFiles','StoreOperationLock','TenantExecution']]+['config/tenant_operations.php']
+BACKUP_STORES = {'doctor_bike_preview':'11111111-1111-4111-8111-111111111111',
+                 'altamayoz_preview':'33333333-3333-4333-8333-333333333333'}
 
 
 def backup_payload(manifest):
@@ -30,6 +34,45 @@ def protect_private_response(report, action, code):
         import private_backup_key as private_keys
         report['backup_key_local_file'] = str(private_keys.KEY_FILE)
         report['backup_key_local_sha256'] = private_keys.protect(secret)
+    return report
+
+
+def download_backups(sftp, report, release, output_root=Path('F:/retail-platform-build-cache/tenant-backups')):
+    if set(report.get('runs',{})) != set(BACKUP_STORES):
+        raise ValueError('backup_download_store_scope')
+    resolved_root=output_root.resolve()
+    if resolved_root.drive.upper() != 'F:' or not resolved_root.is_relative_to(Path('F:/retail-platform-build-cache').resolve()) or output_root.is_symlink():
+        raise ValueError('private_backup_download_root_required')
+    output_root.mkdir(parents=True,exist_ok=True)
+    for role,store in BACKUP_STORES.items():
+        run=report['runs'][role]
+        identifier=str(uuid.UUID(run['id']))
+        if identifier!=run['id'] or run['status']!='succeeded' or not run['verification']['archive_verified']:
+            raise ValueError('verified_backup_run_required')
+        if type(run['artifact_bytes']) is not int or not 0<run['artifact_bytes']<=11*1024*1024*1024:
+            raise ValueError('backup_download_size_limit')
+        target=output_root/(identifier+'.rtb')
+        if not target.resolve().is_relative_to(resolved_root) or target.is_symlink():
+            raise ValueError('private_backup_download_scope')
+        if target.exists():
+            if target.stat().st_size != run['artifact_bytes'] or hashlib.sha256(target.read_bytes()).hexdigest()!=run['artifact_sha256']:
+                raise ValueError('existing_backup_copy_mismatch')
+        else:
+            remote=release+'/storage/app/tenant-backups/'+store+'/'+identifier+'.rtb'
+            if sftp.normalize(remote.rsplit('/',1)[0])!=remote.rsplit('/',1)[0] or not stat.S_ISREG(sftp.lstat(remote).st_mode):
+                raise ValueError('private_remote_backup_scope')
+            temporary=output_root/(identifier+'.partial-'+uuid.uuid4().hex)
+            digest=hashlib.sha256(); size=0
+            with sftp.open(remote,'rb') as incoming, temporary.open('xb') as outgoing:
+                while chunk:=incoming.read(1024*1024):
+                    size+=len(chunk)
+                    if size>run['artifact_bytes']: raise ValueError('remote_backup_size_changed')
+                    digest.update(chunk); outgoing.write(chunk)
+            if size!=run['artifact_bytes'] or digest.hexdigest()!=run['artifact_sha256']:
+                raise ValueError('downloaded_backup_checksum_mismatch')
+            temporary.rename(target)
+        run['local_encrypted_copy']=str(target)
+        run['local_copy_verified']=True
     return report
 
 
@@ -94,6 +137,9 @@ def main():
         report=json.loads(output.read()); code=output.channel.recv_exit_status()
         # Remove the private response before logging or persisting any report.
         report=protect_private_response(report,args.action,code)
+        if args.action=='backup' and code==0:
+            with client.open_sftp() as sftp:
+                report=download_backups(sftp,report,manifest['private_release'])
         args.output.write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding='utf-8')
         print(json.dumps(report))
         sys.exit(code)

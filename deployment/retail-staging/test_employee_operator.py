@@ -1,7 +1,13 @@
 import hashlib
 import json
+import io
+from pathlib import Path
+import stat
+import tempfile
+from types import SimpleNamespace
+import uuid
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 import employee_operator as employee
 
 
@@ -39,6 +45,45 @@ class EmployeeOperatorTest(unittest.TestCase):
         for action,code in [('backup',0),('configure-backup',3)]:
             with self.assertRaisesRegex(ValueError,'unexpected_private_key_response'):
                 employee.protect_private_response({'_backup_key':secret},action,code)
+
+    def test_encrypted_downloads_are_scoped_verified_and_reused_without_overwrite(self):
+        data=b'synthetic opaque encrypted backup'
+        report={'runs':{role:{'id':str(uuid.uuid4()),'status':'succeeded','verification':{'archive_verified':True},
+                             'artifact_bytes':len(data),'artifact_sha256':hashlib.sha256(data).hexdigest()}
+                        for role in employee.BACKUP_STORES}}
+        sftp=MagicMock()
+        sftp.normalize.side_effect=lambda path:path
+        sftp.lstat.return_value=SimpleNamespace(st_mode=stat.S_IFREG|0o600)
+        sftp.open.side_effect=lambda *args,**kwargs:io.BytesIO(data)
+        with tempfile.TemporaryDirectory(dir='F:/retail-platform-build-cache/test-temp') as directory:
+            root=Path(directory).resolve()
+            self.assertTrue(root.is_relative_to(Path('F:/retail-platform-build-cache/test-temp').resolve()))
+            employee.download_backups(sftp,report,'/private/retail-release',root)
+            for run in report['runs'].values():
+                self.assertTrue(run['local_copy_verified'])
+                self.assertEqual(data,Path(run['local_encrypted_copy']).read_bytes())
+            employee.download_backups(sftp,report,'/private/retail-release',root)
+            self.assertEqual(2,sftp.open.call_count)
+            first=next(iter(report['runs'].values()))
+            Path(first['local_encrypted_copy']).write_bytes(b'changed local copy')
+            with self.assertRaisesRegex(ValueError,'existing_backup_copy_mismatch'):
+                employee.download_backups(sftp,report,'/private/retail-release',root)
+
+    def test_backup_ciphertext_must_match_its_recorded_hash_before_publication(self):
+        data=b'opaque test backup'
+        report={'runs':{role:{'id':str(uuid.uuid4()),'status':'succeeded','verification':{'archive_verified':True},
+                             'artifact_bytes':len(data),'artifact_sha256':'0'*64}
+                        for role in employee.BACKUP_STORES}}
+        sftp=MagicMock()
+        sftp.normalize.side_effect=lambda path:path
+        sftp.lstat.return_value=SimpleNamespace(st_mode=stat.S_IFREG|0o600)
+        sftp.open.side_effect=lambda *args,**kwargs:io.BytesIO(data)
+        with tempfile.TemporaryDirectory(dir='F:/retail-platform-build-cache/test-temp') as directory:
+            root=Path(directory).resolve()
+            self.assertTrue(root.is_relative_to(Path('F:/retail-platform-build-cache/test-temp').resolve()))
+            with self.assertRaisesRegex(ValueError,'downloaded_backup_checksum_mismatch'):
+                employee.download_backups(sftp,report,'/private/retail-release',root)
+            self.assertEqual([],list(root.glob('*.rtb')))
 
 
 if __name__=='__main__': unittest.main()
