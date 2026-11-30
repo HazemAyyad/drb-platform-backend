@@ -144,6 +144,66 @@ class TenantBackup
         }
     }
 
+    /** Authenticate and expand a backup privately, without connecting to a restore database. */
+    public function verify(TenantOperationRun $backup, Store $store): array
+    {
+        $artifact = $this->artifact($backup);
+        if ($backup->kind !== 'backup' || $backup->status !== 'succeeded' || $backup->store_id !== $store->id
+            || $backup->pruned_at || ! is_file($artifact) || (int) $backup->artifact_bytes !== filesize($artifact)
+            || ! hash_equals((string) $backup->artifact_sha256, hash_file('sha256', $artifact))) {
+            throw new OperationFailed('backup_unavailable_or_checksum_mismatch');
+        }
+        $files = app(TenantFiles::class);
+        $workspace = $files->workspace();
+        try {
+            app(BackupCipher::class)->decrypt($artifact, $workspace.'/snapshot.zip');
+            $zip = new ZipArchive;
+            if ($zip->open($workspace.'/snapshot.zip') !== true) {
+                throw new OperationFailed('invalid_backup_archive');
+            }
+            try {
+                $raw = $zip->getFromName('manifest.json', 4 * 1024 * 1024);
+                $manifest = json_decode($raw ?: '', true, flags: JSON_THROW_ON_ERROR);
+                if (($manifest['format'] ?? null) !== 1 || ($manifest['store_id'] ?? null) !== $store->id
+                    || ($manifest['backup_id'] ?? null) !== $backup->id || ! is_array($manifest['files'] ?? null)
+                    || ! is_array($manifest['table_counts'] ?? null) || ! is_int($manifest['database_bytes'] ?? null)
+                    || ! is_string($manifest['database_sha256'] ?? null) || ! preg_match('/^[a-f0-9]{64}$/D', $manifest['database_sha256'])
+                    || $manifest['database_bytes'] < 1 || count($manifest['files']) > 100000
+                    || $zip->numFiles !== count($manifest['files']) + 2) {
+                    throw new OperationFailed('backup_manifest_mismatch');
+                }
+                $expandedBytes = $manifest['database_bytes'];
+                foreach ($manifest['files'] as $name => $metadata) {
+                    if (! is_string($name) || ! is_array($metadata) || ! is_int($metadata['bytes'] ?? null)
+                        || $metadata['bytes'] < 0 || ! is_string($metadata['sha256'] ?? null)
+                        || ! preg_match('/^[a-f0-9]{64}$/D', $metadata['sha256'])) {
+                        throw new OperationFailed('backup_manifest_mismatch');
+                    }
+                    $files->within($workspace.'/files', $name);
+                    $expandedBytes += $metadata['bytes'];
+                }
+                if ($expandedBytes > config('tenant_operations.max_archive_bytes')) {
+                    throw new OperationFailed('backup_size_limit');
+                }
+                $this->extract($zip, 'database.sql', $workspace.'/database.sql', $manifest['database_sha256'], $manifest['database_bytes']);
+                foreach ($manifest['files'] as $name => $metadata) {
+                    $target = $files->within($workspace.'/files', $name);
+                    if (! is_dir(dirname($target))) {
+                        mkdir(dirname($target), 0700, true);
+                    }
+                    $this->extract($zip, 'files/'.$name, $target, $metadata['sha256'], $metadata['bytes']);
+                }
+
+                return ['archive_verified' => true, 'database_checksum_verified' => true,
+                    'file_count' => count($manifest['files']), 'table_count' => count($manifest['table_counts']), 'restore_executed' => false];
+            } finally {
+                $zip->close();
+            }
+        } finally {
+            $files->cleanup($workspace);
+        }
+    }
+
     public function prune(string $storeId): int
     {
         $latest = TenantOperationRun::where('store_id', $storeId)->where('kind', 'backup')

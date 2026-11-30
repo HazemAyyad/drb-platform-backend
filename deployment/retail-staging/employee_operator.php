@@ -32,6 +32,26 @@ function epSave(string $path, string $data): void {
     $file = fopen($path, 'x'); epAssert($file !== false, 'new_backup_required');
     epAssert(fwrite($file,$data)===strlen($data), 'backup_write_failed'); fclose($file); chmod($path,0600);
 }
+function epDumpClient(): ?array {
+    foreach([['flavor'=>'mariadb','dump'=>'/usr/bin/mariadb-dump','client'=>'/usr/bin/mariadb'],
+        ['flavor'=>'mysql','dump'=>'/usr/bin/mysqldump','client'=>'/usr/bin/mysql']] as $candidate) {
+        if(!is_file($candidate['dump']) || !is_executable($candidate['dump']) || !is_file($candidate['client']) || !is_executable($candidate['client'])) continue;
+        $version=new Symfony\Component\Process\Process([$candidate['dump'],'--version']); $version->setTimeout(10);
+        if($version->run()!==0) continue;
+        $maria=str_contains(strtolower($version->getOutput()),'mariadb');
+        if(($candidate['flavor']==='mariadb')!==$maria) continue;
+        return $candidate;
+    }
+    return null;
+}
+function epBackupSources(array $input, string $release): void {
+    $names=array_map(fn($name)=>'app/Tenancy/Operations/'.$name.'.php',
+        ['TenantBackup','TenantOperations','MysqlSnapshot','BackupCipher','TenantDatabaseAllocator','TenantFiles','StoreOperationLock','TenantExecution']);
+    $names[]='config/tenant_operations.php';
+    epAssert(array_keys($input['backup_sources']??[])===$names,'backup_source_scope');
+    foreach($input['backup_sources'] as $name=>$digest) epAssert(is_file($release.'/'.$name) && !is_link($release.'/'.$name)
+        && hash_file('sha256',$release.'/'.$name)===$digest,'backup_source_changed');
+}
 function epIdentity(PDO $db, array $claim, string $role): void {
     epAssert($db->query('SELECT DATABASE()')->fetchColumn() === EP_DATABASES[$role], 'database_scope_changed');
     $marker=$db->query('SELECT resource_uuid,store_uuid FROM _retail_platform_identity')->fetchAll(PDO::FETCH_ASSOC);
@@ -72,7 +92,7 @@ function epBackup(PDO $db, array $claim, string $role, string $directory): array
 $stage='input';
 try {
     $input=json_decode(stream_get_contents(STDIN),true,64,JSON_THROW_ON_ERROR);
-    epAssert(in_array($input['action']??null,['preflight','migrate'],true),'action_scope');
+    epAssert(in_array($input['action']??null,['preflight','migrate','backup-preflight','configure-backup','backup'],true),'action_scope');
     $release=$input['release']['private_release']??'';
     epAssert(preg_match('~^'.preg_quote(EP_ROOT,'~').'/releases/[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}-[a-f0-9]{8}$~D',$release)===1
         && realpath($release)===$release && realpath(EP_ROOT.'/shared')===EP_ROOT.'/shared','release_scope');
@@ -108,6 +128,87 @@ try {
     }
     $stage='schema_preflight'; $report=['action'=>$input['action'],'identity_verified'=>true,'databases'=>EP_DATABASES,'status'=>[]];
     foreach(EP_STORES as $role=>$id) foreach(EP_MIGRATIONS as $name=>$spec) $report['status'][$role][$name]=epStatus($pdo[$role],$name,$spec);
+    if(in_array($input['action'],['backup-preflight','configure-backup','backup'],true)) {
+        $stage='backup_capabilities';
+        $resources=$pdo['central']->query('SELECT id,store_id,database_name FROM tenant_database_resources')->fetchAll(PDO::FETCH_ASSOC);
+        $managed=[];
+        foreach(EP_STORES as $role=>$id) {
+            $matches=array_values(array_filter($resources,fn($resource)=>$resource['store_id']===$id && $resource['database_name']===EP_DATABASES[$role]));
+            $managed[$role]=['resource_count'=>count($matches),'identity_matches'=>count($matches)===1 && $matches[0]['id']===$claim['databases'][$role]['resource_uuid']];
+        }
+        $binaries=[];
+        foreach(['/usr/bin/mysqldump','/usr/bin/mariadb-dump','/usr/bin/mysql','/usr/bin/mariadb'] as $binary) $binaries[$binary]=is_file($binary) && is_executable($binary);
+        $grants=$pdo['central']->query('SHOW GRANTS')->fetchAll(PDO::FETCH_COLUMN);
+        $globalAllocator=false;
+        foreach($grants as $grant) {
+            if(preg_match('~\bON\s+\*\.\*\s+TO\b~i',$grant) && (str_contains(strtoupper($grant),'CREATE USER') || str_contains(strtoupper($grant),'ALL PRIVILEGES'))) $globalAllocator=true;
+        }
+        $backupKey=base64_decode((string)($env['TENANT_BACKUP_KEY']??''),true);
+        $report['backup']=['database_writes'=>false,'extensions'=>['zip'=>extension_loaded('zip'),'sodium'=>extension_loaded('sodium'),'pdo_mysql'=>extension_loaded('pdo_mysql')],
+            'process_execution_available'=>function_exists('proc_open'),'binaries'=>$binaries,'managed_resources'=>$managed,
+            'operations_enabled'=>($env['TENANT_OPERATIONS_ENABLED']??'false')==='true','backup_key_configured'=>is_string($backupKey) && strlen($backupKey)===32,
+            'provisioner_configured'=>!empty($env['TENANT_PROVISIONER_USERNAME']) && !empty($env['TENANT_PROVISIONER_PASSWORD']),
+            'central_account_has_global_allocator_privilege'=>$globalAllocator,'isolated_restore_database_claimed'=>false];
+        $selectedClient=epDumpClient(); $report['backup']['selected_client']=$selectedClient;
+    }
+    if(in_array($input['action'],['configure-backup','backup'],true)) {
+        $stage='backup_source_preflight'; epBackupSources($input,$release);
+        epAssert(!is_file($release.'/bootstrap/cache/config.php'),'cached_configuration_requires_review');
+        epAssert($selectedClient!==null && extension_loaded('zip') && extension_loaded('sodium'),'backup_capabilities_missing');
+        foreach($managed as $metadata) epAssert($metadata['identity_matches'],'managed_resource_identity_required');
+        if($input['action']==='configure-backup') {
+            $stage='private_backup_configuration';
+            $envPath=$release.'/.env';
+            epAssert(is_file($envPath) && !is_link($envPath) && dirname(realpath($envPath))===$release,'private_environment_file_required');
+            $before=file_get_contents($envPath);
+            $current=Dotenv\Dotenv::parse($before);
+            foreach(['APP_KEY','APP_ENV','APP_URL','PLATFORM_MODE','PLATFORM_DB_HOST','PLATFORM_DB_DATABASE','PLATFORM_DB_USERNAME','PLATFORM_DB_PASSWORD'] as $name)
+                epAssert(($current[$name]??null)===($env[$name]??null),'environment_identity_changed');
+            $encodedKey=(string)($current['TENANT_BACKUP_KEY']??'');
+            if($encodedKey==='') $encodedKey=base64_encode(random_bytes(32));
+            $rawKey=base64_decode($encodedKey,true);
+            epAssert(is_string($rawKey) && strlen($rawKey)===32 && !hash_equals($rawKey,base64_decode(substr($current['APP_KEY'],7))), 'independent_backup_key_required');
+            $settings=['TENANT_BACKUP_KEY'=>$encodedKey,'TENANT_OPERATIONS_ENABLED'=>'true','TENANT_DUMP_FLAVOR'=>$selectedClient['flavor'],
+                'TENANT_MYSQLDUMP_BINARY'=>$selectedClient['dump'],'TENANT_MYSQL_BINARY'=>$selectedClient['client']];
+            $next=$before;
+            foreach($settings as $name=>$value) {
+                $next=preg_replace('/^'.preg_quote($name,'/').'=.*\R?/m','',$next);
+                $next.="\n".$name.'='.$value."\n";
+            }
+            $envBackup=EP_ROOT.'/shared/backup-env-before-'.bin2hex(random_bytes(12));
+            epSave($envBackup,$before); epSave($envBackup.'-next',$next);
+            epAssert(file_get_contents($envPath)===$before,'environment_changed_before_promotion');
+            epAssert(rename($envBackup.'-next',$envPath),'backup_configuration_promotion_failed');
+            $readback=Dotenv\Dotenv::parse(file_get_contents($envPath));
+            foreach($settings as $name=>$value) epAssert(($readback[$name]??null)===$value,'backup_configuration_readback_failed');
+            $report['configuration']=['operations_enabled'=>true,'dump_flavor'=>$selectedClient['flavor'],'private_env_backup'=>$envBackup,
+                'backup_key_sha256'=>hash('sha256',$rawKey),'database_writes'=>false];
+            $report['backup']['operations_enabled']=true; $report['backup']['backup_key_configured']=true;
+            // Python removes this field before every report/log and protects it with Windows DPAPI.
+            $report['_backup_key']=$encodedKey;
+        } else {
+            $stage='verified_local_key_required';
+            epAssert(is_string($backupKey) && strlen($backupKey)===32 && hash_equals(hash('sha256',$backupKey),(string)($input['backup_key_sha256']??'')),'protected_local_backup_key_mismatch');
+            epAssert(preg_match('/^[A-Za-z0-9_.:-]{1,100}$/D',(string)($input['request_key']??''))===1,'stable_backup_request_key_required');
+            $app=require $release.'/bootstrap/app.php'; $app->make(Kernel::class)->bootstrap();
+            epAssert(config('platform.mode')==='platform' && config('database.connections.platform.database')===EP_DATABASES['central']
+                && config('tenant_operations.enabled') && config('tenant_operations.dump_flavor')===$selectedClient['flavor']
+                && config('tenant_operations.dump_binary')===$selectedClient['dump'] && config('tenant_operations.mysql_binary')===$selectedClient['client'],'backup_bootstrap_scope');
+            foreach(EP_STORES as $role=>$id) {
+                $stage='encrypted_backup_'.$role;
+                $store=Store::findOrFail($id);
+                $operations=app(App\Tenancy\Operations\TenantOperations::class);
+                $run=$operations->request('backup',$id,$input['request_key']);
+                $report['runs'][$role]=['id'=>$run->id,'status'=>$run->status];
+                $operations->execute($id,$run->id); $run->refresh();
+                $verified=app(App\Tenancy\Operations\TenantBackup::class)->verify($run,$store);
+                $report['runs'][$role]=['id'=>$run->id,'status'=>$run->status,'artifact_sha256'=>$run->artifact_sha256,
+                    'artifact_bytes'=>(int)$run->artifact_bytes,'expires_at'=>$run->expires_at?->toIso8601String(),'verification'=>$verified];
+                epAssert(Store::findOrFail($id)->status==='active','store_not_active_after_backup');
+            }
+            $report['source_database_writes']=false; $report['central_metadata_writes']=true; $report['restore_executed']=false;
+        }
+    }
     if($input['action']==='migrate') {
         $stage='backup'; $directory=EP_ROOT.'/shared/employee-migration-'.bin2hex(random_bytes(12));
         epAssert(mkdir($directory,0700),'backup_directory_failed'); $report['backup']=$directory;
@@ -137,5 +238,5 @@ try {
 } catch(Throwable $error) {
     while(ob_get_level()) ob_end_clean();
     $reason=preg_match('/^[a-z_]{1,80}$/D',$error->getMessage()) ? $error->getMessage() : 'operator_failed';
-    echo json_encode(['error'=>'employee_schema_failed','stage'=>$stage,'type'=>get_class($error),'reason'=>$reason,'backup'=>$directory??null,'status'=>$report['status']??[]]); exit(3);
+    echo json_encode(['error'=>'employee_schema_failed','stage'=>$stage,'type'=>get_class($error),'reason'=>$reason,'backup'=>$directory??null,'status'=>$report['status']??[],'runs'=>$report['runs']??[]]); exit(3);
 }

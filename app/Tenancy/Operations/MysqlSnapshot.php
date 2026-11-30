@@ -8,20 +8,30 @@ class MysqlSnapshot
 {
     public function export(array $profile, string $workspace): string
     {
+        $flavor = config('tenant_operations.dump_flavor');
+        if (! in_array($flavor, ['mysql', 'mariadb'], true)) {
+            throw new OperationFailed('unsupported_snapshot_client');
+        }
         $defaults = $this->defaults($profile, $workspace);
         $path = $workspace.'/database.sql';
-        $process = new Process([config('tenant_operations.dump_binary'), '--defaults-file='.$defaults,
+        $arguments = [config('tenant_operations.dump_binary'), '--defaults-file='.$defaults,
             '--single-transaction', '--skip-lock-tables', '--skip-add-locks', '--no-tablespaces', '--hex-blob',
-            '--set-gtid-purged=OFF', '--column-statistics=0', '--skip-comments', '--skip-dump-date',
+            ...($flavor === 'mysql' ? ['--set-gtid-purged=OFF', '--column-statistics=0'] : []), '--skip-comments', '--skip-dump-date',
             '--skip-triggers', '--routines=false', '--events=false',
             '--ignore-table='.$profile['database'].'._retail_platform_identity',
-            '--result-file='.$path, $profile['database']]);
+            '--result-file='.$path, $profile['database']];
+        $process = $this->process($arguments);
         $this->execute($process);
         if (! is_file($path) || filesize($path) === 0) {
             throw new OperationFailed('empty_database_snapshot');
         }
 
         return $path;
+    }
+
+    protected function process(array $arguments): Process
+    {
+        return new Process($arguments);
     }
 
     public function restore(array $profile, string $workspace): void

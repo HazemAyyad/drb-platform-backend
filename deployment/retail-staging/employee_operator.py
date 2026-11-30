@@ -6,7 +6,31 @@ from pathlib import Path
 import shlex
 import sys
 from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
-from deploy_runtime import EMPLOYEE_MIGRATIONS, git, validate_manifest
+from deploy_runtime import EMPLOYEE_MIGRATIONS, git, validate_manifest, expected_hash
+
+BACKUP_SOURCES = ['app/Tenancy/Operations/'+name+'.php' for name in
+                  ['TenantBackup','TenantOperations','MysqlSnapshot','BackupCipher','TenantDatabaseAllocator','TenantFiles','StoreOperationLock','TenantExecution']]+['config/tenant_operations.php']
+
+
+def backup_payload(manifest):
+    result = {}
+    for path in BACKUP_SOURCES:
+        digest = hashlib.sha256(git('show', 'HEAD:'+path)).hexdigest()
+        if expected_hash(manifest, path) != digest:
+            raise ValueError('deploy_exact_backup_source_first')
+        result[path] = digest
+    return result
+
+
+def protect_private_response(report, action, code):
+    secret = report.pop('_backup_key', None)
+    if secret is not None:
+        if action != 'configure-backup' or code:
+            raise ValueError('unexpected_private_key_response')
+        import private_backup_key as private_keys
+        report['backup_key_local_file'] = str(private_keys.KEY_FILE)
+        report['backup_key_local_sha256'] = private_keys.protect(secret)
+    return report
 
 
 def migration_payload(manifest):
@@ -26,13 +50,22 @@ def migration_payload(manifest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preflight', 'migrate'])
+    parser.add_argument('action', choices=['preflight', 'migrate', 'backup-preflight', 'configure-backup', 'backup'])
     parser.add_argument('--release', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--key', help='Stable backup idempotency key, never a secret')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     validate_manifest(manifest)
     payload = dict(action=args.action, release=manifest, migrations=migration_payload(manifest))
+    if args.action in ['configure-backup','backup']:
+        payload['backup_sources'] = backup_payload(manifest)
+    if args.action == 'backup':
+        import private_backup_key as private_keys
+        payload['backup_key_sha256'] = private_keys.validate(private_keys.load())
+        if not args.key:
+            raise ValueError('stable_backup_request_key_required')
+        payload['request_key'] = args.key
     identity = json.load(sys.stdin)
     if identity.get('username') != 'u227071417':
         raise ValueError('unexpected_host_account')
@@ -59,6 +92,8 @@ def main():
         incoming,output,_ = client.exec_command('/opt/alt/php83/usr/bin/php -d display_errors=0 -d log_errors=0 '+shlex.quote(target),timeout=300)
         incoming.write(json.dumps(payload)); incoming.flush(); incoming.channel.shutdown_write()
         report=json.loads(output.read()); code=output.channel.recv_exit_status()
+        # Remove the private response before logging or persisting any report.
+        report=protect_private_response(report,args.action,code)
         args.output.write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding='utf-8')
         print(json.dumps(report))
         sys.exit(code)

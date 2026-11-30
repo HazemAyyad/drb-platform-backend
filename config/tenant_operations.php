@@ -10,6 +10,7 @@ return [
     'account_host' => env('TENANT_DATABASE_ACCOUNT_HOST', 'localhost'),
     'mysql_binary' => env('TENANT_MYSQL_BINARY', 'mysql'),
     'dump_binary' => env('TENANT_MYSQLDUMP_BINARY', 'mysqldump'),
+    'dump_flavor' => env('TENANT_DUMP_FLAVOR', 'mysql'),
     'files_root' => storage_path('app/tenant-files'),
     'backup_root' => storage_path('app/tenant-backups'),
     // Independent 32-byte base64 key, retained separately from APP_KEY.
