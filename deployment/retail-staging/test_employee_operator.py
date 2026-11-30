@@ -12,6 +12,16 @@ import employee_operator as employee
 
 
 class EmployeeOperatorTest(unittest.TestCase):
+    def test_notification_preflight_requires_the_exact_twenty_four_deployed_sources(self):
+        names=['app/Part'+str(i)+'.php' for i in range(24)]
+        digest=hashlib.sha256(b'reviewed').hexdigest()
+        def git(*args): return '\n'.join(names+['architecture/report.md']).encode() if args[0]=='diff' else b'reviewed'
+        with patch.object(employee,'git',side_effect=git),patch.object(employee,'expected_hash',return_value=digest):
+            self.assertEqual(24,len(employee.notification_payload({})))
+        with patch.object(employee,'git',side_effect=git),patch.object(employee,'expected_hash',return_value='0'*64):
+            with self.assertRaisesRegex(ValueError,'deploy_notification_sources_first'):
+                employee.notification_payload({})
+
     def test_all_six_migrations_must_match_the_last_recorded_staged_source(self):
         digest=hashlib.sha256(b'reviewed source').hexdigest()
         files={'database/migrations/'+name+'.php':digest for name in employee.EMPLOYEE_MIGRATIONS}

@@ -168,8 +168,11 @@ function lsReadiness(PDO $db, string $directory, bool $copy=false): array {
         'employee_tasks'=>['employee_img'=>'EmployeeTasksImages','admin_img'=>'AdminEmployeeTasksImages','audio'=>'employeeTasksAudio'],
         'employee_task_templates'=>['admin_img'=>'AdminEmployeeTasksImages','audio'=>'employeeTasksAudio'],
         'employee_task_occurrences'=>['employee_img'=>'EmployeeTasksImages','admin_img'=>'AdminEmployeeTasksImages','audio'=>'employeeTasksAudio'],
+        'employee_task_occurrence_subtasks'=>['employee_img'=>'EmployeeSubTasks/EmployeeImages','admin_img'=>'EmployeeSubTasks/AdminImages'],
+        'employee_task_template_subtasks'=>['admin_img'=>'EmployeeSubTasks/AdminImages'],
         'sub_employee_tasks'=>['employee_img'=>'EmployeeSubTasks/EmployeeImages','admin_img'=>'EmployeeSubTasks/AdminImages'],
         'employee_signatures'=>['original_path'=>'EmployeeSignatures/Originals','processed_path'=>'EmployeeSignatures/Processed'],
+        'salary_payment_items'=>['employee_signature_path'=>'SalaryReceipts/Signatures','employee_signature_original_path'=>'SalaryReceipts/SignatureOriginals'],
     ];
     $references=[];$unresolved=0;$unresolvedShapes=[];
     $allowed=array_merge(...array_map(fn($columns)=>array_values($columns),array_values($fields)));

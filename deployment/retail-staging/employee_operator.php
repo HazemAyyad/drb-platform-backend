@@ -92,7 +92,7 @@ function epBackup(PDO $db, array $claim, string $role, string $directory): array
 $stage='input';
 try {
     $input=json_decode(stream_get_contents(STDIN),true,64,JSON_THROW_ON_ERROR);
-    epAssert(in_array($input['action']??null,['preflight','migrate','backup-preflight','configure-backup','backup'],true),'action_scope');
+    epAssert(in_array($input['action']??null,['preflight','migrate','backup-preflight','configure-backup','backup','notification-preflight'],true),'action_scope');
     $release=$input['release']['private_release']??'';
     epAssert(preg_match('~^'.preg_quote(EP_ROOT,'~').'/releases/[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}-[a-f0-9]{8}$~D',$release)===1
         && realpath($release)===$release && realpath(EP_ROOT.'/shared')===EP_ROOT.'/shared','release_scope');
@@ -128,6 +128,34 @@ try {
     }
     $stage='schema_preflight'; $report=['action'=>$input['action'],'identity_verified'=>true,'databases'=>EP_DATABASES,'status'=>[]];
     foreach(EP_STORES as $role=>$id) foreach(EP_MIGRATIONS as $name=>$spec) $report['status'][$role][$name]=epStatus($pdo[$role],$name,$spec);
+    if($input['action']==='notification-preflight') {
+        $stage='notification_source_check';
+        epAssert(count($input['notification_sources']??[])===24,'notification_source_set_required');
+        foreach($input['notification_sources'] as $name=>$digest) {
+            epAssert(preg_match('~^app/[A-Za-z0-9_/]+\.php$~D',$name)===1 && preg_match('/^[a-f0-9]{64}$/D',$digest)===1
+                && is_file($release.'/'.$name) && !is_link($release.'/'.$name) && hash_file('sha256',$release.'/'.$name)===$digest,'notification_source_changed');
+        }
+        $app=require $release.'/bootstrap/app.php';$app->make(Kernel::class)->bootstrap();
+        epAssert(config('platform.mode')==='platform' && config('database.connections.platform.database')===EP_DATABASES['central']
+            && !config('platform_runtime.external_delivery_enabled'),'notification_bootstrap_scope');
+        $guard=app(App\Tenancy\Runtime\NotificationRunGuard::class);
+        epAssert($guard===app(App\Tenancy\Runtime\NotificationRunGuard::class),'notification_guard_not_shared');
+        $report['notifications']=['source_files_verified'=>24,'audited_tasks'=>App\Tenancy\Runtime\ScheduledNotificationCommands::TASKS,
+            'guard_shared'=>true,'tasks_executed'=>false,'external_delivery'=>false,'database_writes'=>false,'stores'=>[]];
+        foreach(EP_STORES as $role=>$id) {
+            $store=Store::findOrFail($id);
+            $report['notifications']['stores'][$role]=app(App\Tenancy\Runtime\RuntimeScope::class)->run($store,function($connection) use($store,$claim,$role) {
+                epIdentity($connection->getPdo(),$claim,$role);
+                epAssert($connection->getSchemaBuilder()->hasTable('cron_job_logs'),'notification_journal_missing');
+                $total=$connection->table('cron_job_logs')->count();
+                $markers=$connection->table('cron_job_logs')->where('command_name','platform.runtime.notification-marker')->count();
+                epAssert(App\Models\CronJobLog::count()===$total-$markers,'internal_receipts_visible');
+                epAssert(App\Support\StoreTimezone::name()===$store->timezone,'notification_store_clock_changed');
+                return ['identity_verified'=>true,'timezone'=>$store->timezone,'journal_ready'=>true,'internal_receipts_hidden'=>true];
+            });
+        }
+        epAssert(!app(App\Tenancy\TenantContext::class)->active(),'notification_context_leaked');
+    }
     if(in_array($input['action'],['backup-preflight','configure-backup','backup'],true)) {
         $stage='backup_capabilities';
         $resources=$pdo['central']->query('SELECT id,store_id,database_name FROM tenant_database_resources')->fetchAll(PDO::FETCH_ASSOC);

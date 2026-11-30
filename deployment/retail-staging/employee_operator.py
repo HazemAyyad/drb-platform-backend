@@ -91,9 +91,22 @@ def migration_payload(manifest):
     return result
 
 
+def notification_payload(manifest):
+    names=[p for p in git('diff','--name-only','d673efa^','d673efa').decode().splitlines() if p.startswith('app/') and p.endswith('.php')]
+    if len(names)!=24:
+        raise ValueError('review_notification_source_set')
+    result={}
+    for path in names:
+        digest=hashlib.sha256(git('show','HEAD:'+path)).hexdigest()
+        if expected_hash(manifest,path)!=digest:
+            raise ValueError('deploy_notification_sources_first')
+        result[path]=digest
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preflight', 'migrate', 'backup-preflight', 'configure-backup', 'backup'])
+    parser.add_argument('action', choices=['preflight', 'migrate', 'backup-preflight', 'configure-backup', 'backup', 'notification-preflight'])
     parser.add_argument('--release', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--key', help='Stable backup idempotency key, never a secret')
@@ -101,6 +114,8 @@ def main():
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     validate_manifest(manifest)
     payload = dict(action=args.action, release=manifest, migrations=migration_payload(manifest))
+    if args.action=='notification-preflight':
+        payload['notification_sources']=notification_payload(manifest)
     if args.action in ['configure-backup','backup']:
         payload['backup_sources'] = backup_payload(manifest)
     if args.action == 'backup':
