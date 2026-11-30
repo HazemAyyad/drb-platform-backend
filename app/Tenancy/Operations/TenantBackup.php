@@ -33,27 +33,11 @@ class TenantBackup
                     'migrations' => $connection->table('migrations')->orderBy('migration')->pluck('migration')->all(),
                     'files' => $files->manifest($files->namespace($store->id))];
             });
-            $zip = new ZipArchive;
-            $archive = $workspace.'/snapshot.zip';
-            if ($zip->open($archive, ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
-                throw new OperationFailed('archive_unavailable');
-            }
-            try {
-                $zip->addFromString('manifest.json', json_encode($manifest, JSON_THROW_ON_ERROR));
-                $zip->addFile($workspace.'/database.sql', 'database.sql');
-                foreach ($manifest['files'] as $name => $metadata) {
-                    $zip->addFile($files->within($files->namespace($store->id), $name), 'files/'.$name);
-                }
-            } finally {
-                if (! $zip->close()) {
-                    throw new OperationFailed('archive_write_failed');
-                }
-            }
-            if ($files->manifest($files->namespace($store->id)) !== $manifest['files']
-                || filesize($archive) > config('tenant_operations.max_archive_bytes')) {
+            $archive = app(StreamingBackupArchive::class)->create($workspace.'/snapshot.rtb', $manifest,
+                $workspace.'/database.sql', fn (string $name) => $files->within($files->namespace($store->id), $name));
+            if ($files->manifest($files->namespace($store->id)) !== $manifest['files']) {
                 throw new OperationFailed('snapshot_changed_or_too_large');
             }
-            app(BackupCipher::class)->encrypt($archive, $workspace.'/snapshot.rtb');
             $target = $this->artifact($run);
             if (! is_dir(dirname($target))) {
                 mkdir(dirname($target), 0700, true);
@@ -68,7 +52,7 @@ class TenantBackup
 
             return ['artifact_sha256' => hash_file('sha256', $target), 'artifact_bytes' => filesize($target),
                 'expires_at' => now()->addDays(max(1, (int) config('tenant_operations.retention_days'))),
-                'details' => ['file_count' => count($manifest['files']), 'table_count' => count($manifest['table_counts'])]];
+                'details' => ['file_count' => count($manifest['files']), 'table_count' => count($manifest['table_counts'])] + $archive];
         } finally {
             $files->cleanup($workspace);
         }
@@ -144,7 +128,7 @@ class TenantBackup
         }
     }
 
-    /** Authenticate and expand a backup privately, without connecting to a restore database. */
+    /** Authenticate and hash archive entries without extracting a second set of files. */
     public function verify(TenantOperationRun $backup, Store $store): array
     {
         $artifact = $this->artifact($backup);
@@ -185,13 +169,9 @@ class TenantBackup
                 if ($expandedBytes > config('tenant_operations.max_archive_bytes')) {
                     throw new OperationFailed('backup_size_limit');
                 }
-                $this->extract($zip, 'database.sql', $workspace.'/database.sql', $manifest['database_sha256'], $manifest['database_bytes']);
+                $this->readEntry($zip, 'database.sql', null, $manifest['database_sha256'], $manifest['database_bytes']);
                 foreach ($manifest['files'] as $name => $metadata) {
-                    $target = $files->within($workspace.'/files', $name);
-                    if (! is_dir(dirname($target))) {
-                        mkdir(dirname($target), 0700, true);
-                    }
-                    $this->extract($zip, 'files/'.$name, $target, $metadata['sha256'], $metadata['bytes']);
+                    $this->readEntry($zip, 'files/'.$name, null, $metadata['sha256'], $metadata['bytes']);
                 }
 
                 return ['archive_verified' => true, 'database_checksum_verified' => true,
@@ -228,22 +208,50 @@ class TenantBackup
 
     private function extract(ZipArchive $zip, string $name, string $target, string $hash, int $bytes): void
     {
+        $this->readEntry($zip, $name, $target, $hash, $bytes);
+    }
+
+    private function readEntry(ZipArchive $zip, string $name, ?string $target, string $hash, int $bytes): void
+    {
         $stat = $zip->statName($name);
         if (! $stat || $stat['size'] !== $bytes || $bytes < 0 || $bytes > config('tenant_operations.max_archive_bytes')) {
             throw new OperationFailed('archive_entry_size_mismatch');
         }
         $input = $zip->getStream($name);
-        $output = fopen($target, 'wb');
-        if (! $input || ! $output) {
+        $output = $target === null ? null : fopen($target, 'wb');
+        if (! $input || $output === false) {
+            if (is_resource($input)) {
+                fclose($input);
+            }
+            if (is_resource($output)) {
+                fclose($output);
+            }
             throw new OperationFailed('archive_entry_unavailable');
         }
+        $digest = hash_init('sha256');
+        $size = 0;
         try {
-            stream_copy_to_stream($input, $output, $bytes + 1);
+            while (! feof($input)) {
+                $data = fread($input, 1024 * 1024);
+                if ($data === false) {
+                    throw new OperationFailed('archive_entry_unavailable');
+                }
+                $size += strlen($data);
+                if ($size > $bytes) {
+                    throw new OperationFailed('archive_entry_size_mismatch');
+                }
+                hash_update($digest, $data);
+                if ($output !== null && fwrite($output, $data) !== strlen($data)) {
+                    throw new OperationFailed('archive_entry_unavailable');
+                }
+            }
         } finally {
             fclose($input);
-            fclose($output);
+            if ($output !== null) {
+                fclose($output);
+            }
         }
-        if (filesize($target) !== $bytes || ! hash_equals($hash, hash_file('sha256', $target))) {
+        if ($size !== $bytes || ! hash_equals($hash, hash_final($digest))) {
             throw new OperationFailed('archive_entry_checksum_mismatch');
         }
     }
