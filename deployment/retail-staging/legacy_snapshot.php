@@ -15,12 +15,18 @@ function lsSave(string $path, array $value): void {
     lsAssert(fwrite($file,$json)===strlen($json),'private_file_write_failed');
     fclose($file); chmod($path,0600);
 }
+function lsConnect(array $profile): PDO {
+    return new PDO('mysql:host=localhost;dbname='.LS_DATABASE.';charset=utf8mb4',
+        LS_DATABASE,$profile['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_TIMEOUT=>15]);
+}
 function lsCounts(PDO $db, array $manifest): array {
     $names=array_column($db->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM),0);
     $expected=array_keys($manifest['tables']); sort($names); sort($expected);
     lsAssert($names===$expected,'restored_table_set_mismatch');
     $counts=[];
     foreach($manifest['tables'] as $table=>$spec) {
+        $GLOBALS['lsVerificationTable']=$table;
         lsAssert(preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D',$table)===1,'invalid_table_name');
         $columns=$db->query('SHOW COLUMNS FROM `'.$table.'`')->fetchAll(PDO::FETCH_COLUMN);
         lsAssert($columns===$spec['columns'],'restored_columns_mismatch');
@@ -38,13 +44,23 @@ function lsCounts(PDO $db, array $manifest): array {
             lsAssert(!in_array(false,array_map(fn($value)=>(int)$value===1,$sums),true),'restored_numeric_sum_mismatch');
         }
         $counts[$table]=$count;
+        lsAssert(isset($spec['index_names'],$spec['foreign_key_names']),'schema_key_manifest_required');
+        $indexes=$db->query('SHOW INDEX FROM `'.$table.'`')->fetchAll(PDO::FETCH_ASSOC);
+        $indexNames=array_values(array_unique(array_column($indexes,'Key_name')));sort($indexNames);
+        $expectedIndexes=$spec['index_names'];sort($expectedIndexes);
+        lsAssert($indexNames===$expectedIndexes,'restored_index_set_mismatch');
+        $query=$db->prepare('SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=? AND TABLE_NAME=?');
+        $query->execute([LS_DATABASE,$table]);$foreignKeys=$query->fetchAll(PDO::FETCH_COLUMN);sort($foreignKeys);
+        $expectedForeigns=$spec['foreign_key_names'];sort($expectedForeigns);
+        lsAssert($foreignKeys===$expectedForeigns,'restored_foreign_key_set_mismatch');
     }
     return $counts;
 }
+$stage='input';
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
     $action=$input['action']??'';
-    lsAssert(in_array($action,['preflight','import','verify'],true), 'action_rejected');
+    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize'],true), 'action_rejected');
     lsAssert(realpath(LS_ROOT.'/shared') === LS_ROOT.'/shared', 'private_root_required');
     $scope = json_decode(file_get_contents(LS_ROOT.'/scope.json'), true, 16, JSON_THROW_ON_ERROR);
     lsAssert($scope === ['schema'=>1, 'domain'=>'retail-platform.dr-bike.shop',
@@ -52,11 +68,10 @@ try {
     $profile = $input['database'] ?? [];
     lsAssert(($profile['name'] ?? '') === LS_DATABASE && ($profile['username'] ?? '') === LS_DATABASE
         && is_string($profile['password'] ?? null) && $profile['password'] !== '', 'named_quarantine_required');
-    $db = new PDO('mysql:host=localhost;dbname='.LS_DATABASE.';charset=utf8mb4',
-        LS_DATABASE, $profile['password'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_EMULATE_PREPARES=>false, PDO::ATTR_TIMEOUT=>15]);
+    $stage='connection';
+    $db = lsConnect($profile);
     lsAssert($db->query('SELECT DATABASE()')->fetchColumn() === LS_DATABASE, 'database_mismatch');
-    $grants = $db->query('SHOW GRANTS')->fetchAll(PDO::FETCH_COLUMN);
+    $stage='account_scope'; $grants = $db->query('SHOW GRANTS')->fetchAll(PDO::FETCH_COLUMN);
     foreach ($grants as $grant) {
         // The quarantine user must have no rights in the original or live tenants.
         // MariaDB renders literal underscores in database grants as escaped LIKE characters.
@@ -64,7 +79,7 @@ try {
         lsAssert(preg_match('~^GRANT USAGE ON \*\.\* TO ~i', $grant) === 1
             || preg_match('~ ON `'.LS_DATABASE.'`\.\* TO ~i', $grant) === 1, 'account_not_database_confined');
     }
-    $tables = $db->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM);
+    $stage='schema_inspection'; $tables = $db->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM);
     $objects = [];
     foreach (['TRIGGERS'=>'TRIGGER_SCHEMA', 'EVENTS'=>'EVENT_SCHEMA', 'ROUTINES'=>'ROUTINE_SCHEMA'] as $table=>$column) {
         $query=$db->prepare('SELECT COUNT(*) FROM information_schema.'.$table.' WHERE '.$column.'=?');
@@ -87,17 +102,35 @@ try {
     lsAssert(realpath($directory)===$directory,'private_snapshot_directory_required');
     $claim=$directory.'/database-claim.json';
     $complete=$directory.'/import-complete.json';
+    if(in_array($action,['inspect','finalize'],true)) {
+        lsAssert(is_file($claim) && !is_link($claim),'snapshot_claim_required');
+        $saved=json_decode(file_get_contents($claim),true,64,JSON_THROW_ON_ERROR);
+        lsAssert($saved['database']===LS_DATABASE && $saved['source_sha256']===$source
+            && $saved['canonical_sha256']===$manifest['canonical_sha256'],'claimed_snapshot_mismatch');
+        $stage='inspect_imported'; $counts=lsCounts($db,$manifest);
+        $report+=['source_sha256'=>$source,'all_table_counts_verified'=>true,'exact_numeric_totals_verified'=>true,
+            'schema_keys_verified'=>true,'canonical_sha256'=>$manifest['canonical_sha256'],
+            'total_rows'=>array_sum($counts),'table_counts'=>$counts,'application_bound'=>false];
+        if($action==='finalize') {
+            foreach(['import-error.private','import-output.private'] as $name) {
+                $file=$directory.'/'.$name;
+                lsAssert(is_file($file) && !is_link($file) && filesize($file)===0,'clean_import_process_receipt_required');
+            }
+            lsSave($complete,$report+['import_completed_at'=>gmdate(DATE_ATOM),'legacy_jobs_executed'=>false]);
+        }
+        echo json_encode($report,JSON_THROW_ON_ERROR).PHP_EOL; exit(0);
+    }
     if($action==='verify' || is_file($complete)) {
         lsAssert(is_file($claim) && !is_link($claim) && is_file($complete) && !is_link($complete),'completed_import_required');
         $saved=json_decode(file_get_contents($complete),true,64,JSON_THROW_ON_ERROR);
         lsAssert($saved['database']===LS_DATABASE && $saved['source_sha256']===$source
             && $saved['canonical_sha256']===$manifest['canonical_sha256'],'completed_snapshot_mismatch');
-        $counts=lsCounts($db,$manifest);
+        $stage='verify_completed'; $counts=lsCounts($db,$manifest);
         $report+=['source_sha256'=>$source,'all_table_counts_verified'=>true,'exact_numeric_totals_verified'=>true,'total_rows'=>array_sum($counts),
             'table_counts'=>$counts,'replayed'=>true,'application_bound'=>false];
     } else {
         lsAssert($empty && !file_exists($claim),'empty_unclaimed_database_required');
-        $archive=$directory.'/validated.sql.gz';
+        $stage='verify_archive'; $archive=$directory.'/validated.sql.gz';
         lsAssert(is_file($archive) && !is_link($archive) && filesize($archive)===$manifest['gzip_bytes']
             && hash_file('sha256',$archive)===$manifest['gzip_sha256'],'compressed_snapshot_mismatch');
         $stream=gzopen($archive,'rb'); lsAssert($stream!==false,'snapshot_unavailable');
@@ -116,6 +149,7 @@ try {
         $configuration="[client]\nhost=localhost\nuser=\"".LS_DATABASE."\"\npassword=\"".$escape($profile['password'])."\"\n";
         $handle=fopen($defaults,'x'); lsAssert($handle!==false,'client_configuration_unavailable');
         fwrite($handle,$configuration); fclose($handle); chmod($defaults,0600);
+        $stage='import_process';
         try {
             $process=proc_open(['/usr/bin/mariadb','--defaults-file='.$defaults,'--binary-mode=1','--local-infile=0',
                 '--skip-reconnect','--database='.LS_DATABASE],
@@ -134,7 +168,10 @@ try {
             } finally { gzclose($stream); fclose($pipes[0]); }
             lsAssert(proc_close($process)===0,'snapshot_import_failed');
         } finally { unlink($defaults); }
-        $counts=lsCounts($db,$manifest);
+        // The streaming import can outlast the server's idle timeout. Use a
+        // fresh connection for verification instead of the pre-import session.
+        $db=lsConnect($profile);
+        $stage='verify_imported'; $counts=lsCounts($db,$manifest);
         $report=array_replace($report,['empty'=>false,'table_count'=>count($counts),'source_sha256'=>$source,
             'canonical_sha256'=>$manifest['canonical_sha256'],'all_table_counts_verified'=>true,'exact_numeric_totals_verified'=>true,
             'total_rows'=>array_sum($counts),'table_counts'=>$counts,'application_bound'=>false,
@@ -145,6 +182,9 @@ try {
 } catch (Throwable $error) {
     $reason = $error instanceof PDOException ? 'database_connection_or_query_failed' : $error->getMessage();
     // No SQL messages, credentials, grants, data rows, or stack traces in output.
-    echo json_encode(['error'=>'legacy_snapshot_rejected','reason'=>$reason], JSON_THROW_ON_ERROR).PHP_EOL;
+    echo json_encode(['error'=>'legacy_snapshot_rejected','reason'=>$reason,'stage'=>$stage,
+        'sqlstate'=>$error instanceof PDOException?(string)$error->getCode():null,
+        'vendor_code'=>$error instanceof PDOException?($error->errorInfo[1]??null):null,
+        'verification_table'=>$GLOBALS['lsVerificationTable']??null], JSON_THROW_ON_ERROR).PHP_EOL;
     exit(3);
 }

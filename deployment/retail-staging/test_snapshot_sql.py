@@ -55,6 +55,18 @@ class SnapshotValidationTest(unittest.TestCase):
         for sql in ["SET GLOBAL general_log=1;", "SET SQL_MODE='ANSI_QUOTES';",'SET @a=1;']:
             with self.subTest(sql=sql),self.assertRaises(ValueError): self.validate(sql)
 
+    def test_index_and_foreign_key_receipts_come_from_declared_table_ddl(self):
+        tables,_=self.validate(CREATE+
+            'ALTER TABLE `items` ADD PRIMARY KEY (`id`), ADD UNIQUE KEY `unique_amount` (`amount`), ADD KEY `body_prefix` (`body`(100));'+
+            'ALTER TABLE `items` ADD CONSTRAINT `self_parent` FOREIGN KEY (`id`) REFERENCES `items` (`id`);')
+        self.assertEqual(['PRIMARY','unique_amount','body_prefix'],tables['items']['index_names'])
+        self.assertEqual(['self_parent'],tables['items']['foreign_key_names'])
+
+    def test_mariadb_json_checks_are_accepted_without_admitting_executable_defaults(self):
+        self.validate('CREATE TABLE `documents` (`payload` longtext CHECK (json_valid(`payload`))) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;')
+        with self.assertRaises(ValueError):
+            self.validate(CREATE.replace('DEFAULT NULL','DEFAULT `run_code`()',1))
+
     def test_archive_is_deterministic_and_contains_only_validated_table_sql(self):
         sql=("-- source metadata\n/*!40101 SET NAMES utf8mb4 */;\n"+CREATE+
              "INSERT INTO `items` (`id`,`amount`,`body`) VALUES (1,'12.35','x');").encode()

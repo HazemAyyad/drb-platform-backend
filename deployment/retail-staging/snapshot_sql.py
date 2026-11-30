@@ -87,7 +87,8 @@ def validate_statement(tokens, tables, migrations):
         if not columns or len(set(columns))!=len(columns):
             raise ValueError('invalid_columns')
         tables[table]={'columns':columns,'rows':0,'insert_statements':0,
-                       '_numeric':{c:Decimal(0) for c in exact_numeric},'_numeric_seen':set()}
+                       '_numeric':{c:Decimal(0) for c in exact_numeric},'_numeric_seen':set(),
+                       'index_names':[],'foreign_key_names':[]}
         return table
     if upper[:2] == ['INSERT', 'INTO']:
         table=identifier(values[2])
@@ -148,6 +149,15 @@ def validate_statement(tokens, tables, migrations):
         for i,word in enumerate(upper):
             if word=='REFERENCES' and identifier(values[i+1]) not in tables:
                 raise ValueError('foreign_key_requires_declared_table')
+            if word=='ADD':
+                if upper[i+1:i+3]==['PRIMARY','KEY']:
+                    tables[table]['index_names'].append('PRIMARY')
+                elif upper[i+1:i+3]==['UNIQUE','KEY']:
+                    tables[table]['index_names'].append(identifier(values[i+3]))
+                elif upper[i+1]=='KEY':
+                    tables[table]['index_names'].append(identifier(values[i+2]))
+                elif upper[i+1]=='CONSTRAINT':
+                    tables[table]['foreign_key_names'].append(identifier(values[i+2]))
         return table
     raise ValueError('statement_not_allowlisted')
 

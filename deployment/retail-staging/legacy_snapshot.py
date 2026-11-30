@@ -17,7 +17,7 @@ DATABASE = 'u227071417_rp_drbike_new'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preflight','import','verify'])
+    parser.add_argument('action', choices=['preflight','import','verify','inspect','finalize'])
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--snapshot', type=Path)
     parser.add_argument('--archive', type=Path)
@@ -60,7 +60,7 @@ def main():
                         raise ValueError('operator_source_changed')
             except FileNotFoundError:
                 write_new(sftp, target, source, 0o600)
-            if args.action in ['import','verify']:
+            if args.action in ['import','verify','inspect','finalize']:
                 directory=PRIVATE+'/shared/legacy-drbike-20261130'
                 try:
                     info=sftp.lstat(directory)
