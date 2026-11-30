@@ -139,11 +139,124 @@ function lsSchema(PDO $db, array $manifest, array $input, string $directory): ar
     lsSave($directory.'/schema-complete.json',$report);
     return $report;
 }
+function lsReadiness(PDO $db, string $directory, bool $copy=false): array {
+    $types=$db->query('SELECT type,COUNT(*) AS total FROM users GROUP BY type')->fetchAll(PDO::FETCH_ASSOC);
+    $staff=$db->query("SELECT id,email,password,type,is_blocked,deleted_at FROM users WHERE type IN ('admin','employee','inventory') ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+    $summary=['staff'=>count($staff),'active'=>0,'blocked_or_deleted'=>0,'invalid_email'=>0,
+        'unsupported_password'=>0,'duplicate_normalized_email'=>0,'employee_detail_not_unique'=>0,'suspended_employees'=>0,
+        'eligible_admin'=>0,'eligible_employee'=>0,'eligible_inventory'=>0];
+    $emails=[];
+    foreach($staff as $user) {
+        $active=!$user['is_blocked'] && $user['deleted_at']===null;
+        $summary[$active?'active':'blocked_or_deleted']++;
+        $email=strtolower(trim((string)$user['email']));
+        if(!filter_var($email,FILTER_VALIDATE_EMAIL)) $summary['invalid_email']++;
+        $emails[$email]=($emails[$email]??0)+1;
+        if(!in_array(password_get_info($user['password'])['algoName'],['bcrypt','argon2i','argon2id'],true)) $summary['unsupported_password']++;
+        if($user['type']==='employee') {
+            $query=$db->prepare('SELECT id,is_suspended,deleted_at FROM employee_details WHERE user_id=?');$query->execute([$user['id']]);
+            $details=$query->fetchAll(PDO::FETCH_ASSOC);
+            if(count($details)!==1) $summary['employee_detail_not_unique']++;
+            if(count($details)===1 && ($details[0]['is_suspended'] || $details[0]['deleted_at']!==null)) $summary['suspended_employees']++;
+            if($active && count($details)===1 && !$details[0]['is_suspended'] && $details[0]['deleted_at']===null) $summary['eligible_employee']++;
+        } elseif($active) $summary['eligible_'.$user['type']]++;
+    }
+    foreach($emails as $count) if($count>1) $summary['duplicate_normalized_email']++;
+    $fields=[
+        'employee_details'=>['employee_img'=>'EmployeeImages','document_img'=>'EmployeeDocumetImages'],
+        'employee_tasks'=>['employee_img'=>'EmployeeTasksImages','admin_img'=>'AdminEmployeeTasksImages','audio'=>'employeeTasksAudio'],
+        'employee_task_templates'=>['admin_img'=>'AdminEmployeeTasksImages','audio'=>'employeeTasksAudio'],
+        'employee_task_occurrences'=>['employee_img'=>'EmployeeTasksImages','admin_img'=>'AdminEmployeeTasksImages','audio'=>'employeeTasksAudio'],
+        'sub_employee_tasks'=>['employee_img'=>'EmployeeSubTasks/EmployeeImages','admin_img'=>'EmployeeSubTasks/AdminImages'],
+        'employee_signatures'=>['original_path'=>'EmployeeSignatures/Originals','processed_path'=>'EmployeeSignatures/Processed'],
+    ];
+    $references=[];$unresolved=0;$unresolvedShapes=[];
+    $allowed=array_merge(...array_map(fn($columns)=>array_values($columns),array_values($fields)));
+    $walk=function($value,string $folder) use (&$walk,&$references,&$unresolved,&$unresolvedShapes,$allowed):void {
+        if($value===null || $value==='' || $value==='[]' || $value==='null') return;
+        if(is_array($value)) { foreach($value as $entry) $walk($entry,$folder);return; }
+        if(!is_string($value)) {$unresolved++;return;}
+        $json=json_decode($value,true);
+        if(is_array($json)) {$walk($json,$folder);return;}
+        $url=parse_url($value); if($url===false || (isset($url['host']) && !in_array(strtolower($url['host']),['dr-bike.shop','www.dr-bike.shop'],true))) {$unresolved++;return;}
+        $path=ltrim(rawurldecode($url['path']??''),'/');
+        if(str_starts_with($path,'public/'))$path=substr($path,7);
+        if(!str_contains($path,'/'))$path=$folder.'/'.$path;
+        if(!in_array(dirname($path),$allowed,true) || strlen(basename($path))>255
+            || !preg_match('/^[A-Za-z0-9_\x{0660}-\x{0669}\x{06f0}-\x{06f9}-](?:[A-Za-z0-9_. \x{0660}-\x{0669}\x{06f0}-\x{06f9}-]{0,253}[A-Za-z0-9_.\x{0660}-\x{0669}\x{06f0}-\x{06f9}-])?$/Du',basename($path))
+            || in_array(basename($path),['.','..'],true)) {$unresolved++;$unresolvedShapes[]=['folder'=>$folder,'bytes'=>strlen($value),
+                'json_scalar'=>json_last_error()===JSON_ERROR_NONE,'has_spaces'=>str_contains($path,' '),
+                'extension'=>pathinfo($path,PATHINFO_EXTENSION),'unexpected_filename_bytes'=>array_values(array_unique(array_map('ord',
+                    str_split(preg_replace('/[A-Za-z0-9_. -]/','',basename($path)))))),
+                'sha256'=>hash('sha256',$value)];return;}
+        $references[$path]=true;
+    };
+    foreach($fields as $table=>$columns) foreach($columns as $column=>$folder) {
+        $rows=$db->query('SELECT `'.$column.'` FROM `'.$table.'` WHERE `'.$column.'` IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN);
+        foreach($rows as $value)$walk($value,$folder);
+    }
+    // Inspect source files only. No original DB connection, file copy or writes.
+    $original='/home/u227071417/domains/dr-bike.shop/public_html';
+    $existing=0;$missing=0;$ambiguous=0;$bytes=0;$inventory=[];
+    foreach(array_keys($references) as $relative) {
+        $candidates=[];
+        // The original repository's hosting README pins its Laravel public root.
+        foreach([$original.'/dr-bike/public/'.$relative,$original.'/'.$relative,$original.'/public/'.$relative] as $path) {
+            if(is_file($path) && !is_link($path) && realpath($path)===$path) $candidates[]=$path;
+        }
+        if(count($candidates)===1) {$existing++;$bytes+=filesize($candidates[0]);$inventory[$relative]=$candidates[0];}
+        elseif(count($candidates)===0)$missing++;
+        else $ambiguous++;
+    }
+    $copied=0;
+    if($copy) {
+        lsAssert($missing===0 && $ambiguous===0,'complete_media_sources_required');
+        lsAssert(disk_free_space($directory)>$bytes+100*1024*1024,'media_copy_disk_space_required');
+        $root=$directory.'/files/employee-media';
+        foreach([$directory.'/files',$root] as $path) {
+            lsAssert(!is_link($path),'private_media_link_rejected');
+            if(!is_dir($path)) lsAssert(mkdir($path,0700),'private_media_directory_failed');
+            lsAssert(realpath($path)===$path,'private_media_root_required');
+        }
+        $receipt=[];
+        foreach($inventory as $relative=>$source) {
+            $target=$root.'/'.$relative;
+            $parent=$root;
+            foreach(explode('/',dirname($relative)) as $component) {
+                $parent.='/'.$component;lsAssert(!is_link($parent),'private_media_link_rejected');
+                if(!is_dir($parent)) lsAssert(mkdir($parent,0700),'private_media_directory_failed');
+                lsAssert(realpath($parent)===$parent,'private_media_directory_scope');
+            }
+            $before=stat($source);$digest=hash_file('sha256',$source);
+            lsAssert($before['size']>0 && $before['size']<=512*1024*1024,'media_file_size_limit');
+            lsAssert(!is_link($target),'private_media_link_rejected');
+            if(!file_exists($target)) {
+                $incoming=fopen($source,'rb');$outgoing=fopen($target,'x');
+                lsAssert($incoming!==false && $outgoing!==false,'private_media_stream_failed');chmod($target,0600);
+                try {lsAssert(stream_copy_to_stream($incoming,$outgoing)===$before['size'],'media_copy_incomplete');}
+                finally {fclose($incoming);fclose($outgoing);}
+            }
+            clearstatcache(true,$source);clearstatcache(true,$target);$after=stat($source);
+            lsAssert(is_file($target) && filesize($target)===$before['size'] && hash_file('sha256',$target)===$digest
+                && $before['size']===$after['size'] && $before['mtime']===$after['mtime']
+                && hash_file('sha256',$source)===$digest,'source_or_copied_media_changed');
+            $receipt[$relative]=['bytes'=>$before['size'],'sha256'=>$digest];$copied++;
+        }
+        $path=$directory.'/employee-media-complete.json';
+        if(is_file($path)) {
+            lsAssert(!is_link($path) && json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR)===$receipt,'media_receipt_changed');
+        } else lsSave($path,$receipt);
+    }
+    return ['user_type_counts'=>$types,'identity_readiness'=>$summary,'employee_media'=>['unique_references'=>count($references),
+        'existing'=>$existing,'missing'=>$missing,'ambiguous'=>$ambiguous,'unresolved_values'=>$unresolved,
+        'unresolved_shapes'=>$unresolvedShapes,'source_bytes'=>$bytes,'private_copies_verified'=>$copied],
+        'original_files_read_only'=>true,'central_identities_changed'=>false,'application_bound'=>false];
+}
 $stage='input';
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
     $action=$input['action']??'';
-    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify'],true), 'action_rejected');
+    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media'],true), 'action_rejected');
     lsAssert(realpath(LS_ROOT.'/shared') === LS_ROOT.'/shared', 'private_root_required');
     $scope = json_decode(file_get_contents(LS_ROOT.'/scope.json'), true, 16, JSON_THROW_ON_ERROR);
     lsAssert($scope === ['schema'=>1, 'domain'=>'retail-platform.dr-bike.shop',
@@ -185,6 +298,10 @@ try {
     lsAssert(realpath($directory)===$directory,'private_snapshot_directory_required');
     $claim=$directory.'/database-claim.json';
     $complete=$directory.'/import-complete.json';
+    if(in_array($action,['readiness','copy-employee-media'],true)) {
+        lsAssert(is_file($directory.'/schema-complete.json') && !is_link($directory.'/schema-complete.json'),'completed_additional_schema_required');
+        $stage=$action;echo json_encode(array_replace($report,lsReadiness($db,$directory,$action==='copy-employee-media')),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
+    }
     if(str_starts_with($action,'schema-')) {
         lsAssert(is_file($claim) && !is_link($claim) && is_file($complete) && !is_link($complete),'completed_import_required');
         $saved=json_decode(file_get_contents($complete),true,64,JSON_THROW_ON_ERROR);
