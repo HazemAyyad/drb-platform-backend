@@ -206,6 +206,31 @@ class EmployeeOperationsWorkspaceTest extends Phase8StorefrontTestCase
         $this->get($url)->assertUnauthorized();
     }
 
+    public function test_imported_task_filenames_with_interior_spaces_receive_private_encoded_links(): void
+    {
+        $name = 'legacy proof ٢٠٢٦ copy.png';
+        $folder = $this->mediaRoot.'/files/tenants/'.$this->stores['a']->id.'/employee-media/AdminEmployeeTasksImages';
+        File::ensureDirectoryExists($folder);
+        file_put_contents($folder.'/'.$name, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS2sAAAAASUVORK5CYII='));
+        app(TenantExecution::class)->run($this->stores['a'], fn () => DB::table('employee_tasks')
+            ->where('id', 1)->update(['admin_img' => json_encode([$name])]));
+        $details = $this->operation('show/employee/task', ['employee_task_id' => 1])->assertJsonPath('status', 'success')->json();
+        $links = array_values(array_filter(Arr::flatten($details), fn ($value) => is_string($value)
+            && str_starts_with($value, 'https://platform.example/api/platform-media/')
+            && str_ends_with($value, rawurlencode($name))));
+        $this->assertNotEmpty($links);
+        $this->get($links[0])->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->get(str_replace($this->stores['a']->id, $this->stores['b']->id, $links[0]))->assertNotFound();
+        foreach ([' leading.png', 'trailing.png ', '../proof.png', "bad\nname.png"] as $invalid) {
+            try {
+                app(\App\Services\Platform\EmployeePrivateMedia::class)->path('AdminEmployeeTasksImages/'.$invalid);
+                $this->fail('Unsafe imported filename accepted.');
+            } catch (\App\Tenancy\TenantAccessDenied $expected) {
+                $this->assertSame('private_media_unavailable', $expected->getResponse()->getData(true)['code']);
+            }
+        }
+    }
+
     public function test_failed_proof_transaction_removes_only_its_new_private_upload(): void
     {
         $this->anchors['a']->exec("CREATE TRIGGER reject_proof BEFORE INSERT ON employee_operation_requests BEGIN SELECT RAISE(ABORT, 'synthetic-proof-failure'); END");

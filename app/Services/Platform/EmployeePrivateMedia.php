@@ -84,7 +84,8 @@ final class EmployeePrivateMedia
     private function assertRelative(string $relative): void
     {
         if (! in_array(dirname($relative), self::FOLDERS, true)
-            || ! preg_match('/^[A-Za-z0-9_.-]{1,255}$/D', basename($relative))
+            || strlen(basename($relative)) > 255
+            || ! preg_match('/^[A-Za-z0-9_\x{0660}-\x{0669}\x{06f0}-\x{06f9}-](?:[A-Za-z0-9_. \x{0660}-\x{0669}\x{06f0}-\x{06f9}-]{0,253}[A-Za-z0-9_.\x{0660}-\x{0669}\x{06f0}-\x{06f9}-])?$/Du', basename($relative))
             || in_array(basename($relative), ['.', '..'], true)) {
             Log::warning('tenant.private_media_denied', ['phase' => 'path']);
             throw new TenantAccessDenied('private_media_unavailable', 404);
@@ -219,7 +220,7 @@ final class EmployeePrivateMedia
                 return $path;
             }
         }
-        if (! str_contains($path, '/') && preg_match('/^[a-f0-9-]{36}\.(?:png|jpg|jpeg|webp|gif|mp4|mov|webm|mp3|m4a|aac|wav)$/Di', $path)) {
+        if (! str_contains($path, '/') && preg_match('/\.(?:png|jpg|jpeg|webp|gif|mp4|mov|webm|mp3|m4a|aac|wav)$/Di', $path)) {
             $folder = $field === 'admin_img' ? 'AdminEmployeeTasksImages' : 'EmployeeTasksImages';
             if ($field === 'audio') {
                 $folder = 'employeeTasksAudio';
@@ -233,6 +234,8 @@ final class EmployeePrivateMedia
             if (str_contains($container, 'sub')) {
                 $folder = 'EmployeeSubTasks/'.($field === 'admin_img' ? 'AdminImages' : 'EmployeeImages');
             }
+
+            $this->assertRelative($folder.'/'.$path);
 
             return $folder.'/'.$path;
         }
