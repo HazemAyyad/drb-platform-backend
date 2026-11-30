@@ -7,6 +7,7 @@ ini_set('log_errors', '0');
 umask(0077);
 const LS_ROOT = '/home/u227071417/retail-platform-staging';
 const LS_DATABASE = 'u227071417_rp_drbike_new';
+const LS_RECOVERY_HELPER = '__RECOVERY_HASH__';
 const LS_MIGRATIONS = [
     '2026_11_20_000001_complete_tenant_baseline_columns',
     '2026_11_22_000001_create_online_store_customer_sessions',
@@ -252,11 +253,66 @@ function lsReadiness(PDO $db, string $directory, bool $copy=false): array {
         'unresolved_shapes'=>$unresolvedShapes,'source_bytes'=>$bytes,'private_copies_verified'=>$copied],
         'original_files_read_only'=>true,'central_identities_changed'=>false,'application_bound'=>false];
 }
+function lsIdentityPlan(PDO $db, array $input, string $directory): array {
+    $release=$input['release']['private_release']??'';
+    lsAssert(preg_match('~^'.preg_quote(LS_ROOT,'~').'/releases/[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}-[a-f0-9]{8}$~D',$release)===1
+        && realpath($release)===$release,'claimed_release_required');
+    lsAssert(json_decode(file_get_contents($release.'/staging-release.json'),true,64,JSON_THROW_ON_ERROR)===$input['release'],'release_manifest_mismatch');
+    $active=json_decode(file_get_contents(LS_ROOT.'/shared/active-release.json'),true,16,JSON_THROW_ON_ERROR);
+    lsAssert(($active['release']??'')===basename($release),'active_release_changed');
+    require_once $release.'/vendor/autoload.php';
+    $env=Dotenv\Dotenv::parse(file_get_contents($release.'/.env'));
+    lsAssert(($env['APP_ENV']??'')==='staging' && ($env['PLATFORM_MODE']??'')==='platform'
+        && ($env['PLATFORM_DB_HOST']??'')==='localhost' && ($env['PLATFORM_DB_DATABASE']??'')==='u227071417_rp_central'
+        && ($env['PLATFORM_DB_USERNAME']??'')==='u227071417_rp_central','central_staging_scope');
+    $central=new PDO('mysql:host=localhost;dbname=u227071417_rp_central;charset=utf8mb4',
+        'u227071417_rp_central',$env['PLATFORM_DB_PASSWORD'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+    $claim=json_decode(file_get_contents(LS_ROOT.'/shared/database-claim.json'),true,32,JSON_THROW_ON_ERROR);
+    $marker=$central->query('SELECT resource_uuid,store_uuid FROM _retail_platform_identity')->fetchAll(PDO::FETCH_ASSOC);
+    lsAssert(count($marker)===1 && $marker[0]['resource_uuid']===$claim['databases']['central']['resource_uuid'],'central_identity_mismatch');
+    $store='11111111-1111-4111-8111-111111111111';
+    $query=$central->prepare('SELECT id,database_name,connection_config FROM stores WHERE id=?');$query->execute([$store]);$row=$query->fetch(PDO::FETCH_ASSOC);
+    lsAssert($row!==false && $row['database_name']==='u227071417_rp_bike','current_preview_database_changed');
+    $users=$db->query("SELECT u.id,u.email,u.password,u.type,u.admin_sections FROM users u WHERE u.type IN ('admin','employee') AND u.is_blocked=0 AND u.deleted_at IS NULL AND (u.type='admin' OR EXISTS(SELECT 1 FROM employee_details e WHERE e.user_id=u.id AND e.is_suspended=0 AND e.deleted_at IS NULL)) ORDER BY u.id")->fetchAll(PDO::FETCH_ASSOC);
+    $summary=['eligible'=>count($users),'employees'=>0,'full_admins'=>0,'limited_admins'=>0,
+        'new_central_identities'=>0,'matching_central_identities'=>0,'central_identity_conflicts'=>0];
+    $plan=[];
+    foreach($users as $user) {
+        $full=false;
+        if($user['type']==='admin') {
+            $sections=$user['admin_sections']===null?null:json_decode($user['admin_sections'],true,32,JSON_THROW_ON_ERROR);
+            $full=$sections===null;$summary[$full?'full_admins':'limited_admins']++;
+        } else $summary['employees']++;
+        $email=strtolower(trim($user['email']));
+        $query=$central->prepare('SELECT id,password,status,is_super_admin FROM platform_users WHERE LOWER(email)=?');$query->execute([$email]);$identities=$query->fetchAll(PDO::FETCH_ASSOC);
+        $conflict=count($identities)>1 || (count($identities)===1 && ($identities[0]['status']!=='active'
+            || $identities[0]['is_super_admin'] || !hash_equals($identities[0]['password'],$user['password'])));
+        if($conflict)$summary['central_identity_conflicts']++;
+        else $summary[count($identities)===1?'matching_central_identities':'new_central_identities']++;
+        $plan[]=['tenant_user_id'=>(int)$user['id'],'type'=>$user['type'],'full_admin'=>$full,
+            'central_identity_id'=>count($identities)===1?$identities[0]['id']:null,'requires_review'=>$conflict,
+            'local_credential_fingerprint'=>hash('sha256',$email.'|'.$user['password'])];
+    }
+    $query=$central->prepare('SELECT id,platform_user_id,tenant_user_id,role,status,auth_version FROM store_memberships WHERE store_id=? ORDER BY id');
+    $query->execute([$store]);$members=$query->fetchAll(PDO::FETCH_ASSOC);
+    $localIds=array_column($plan,'tenant_user_id');
+    $collisions=count(array_filter($members,fn($member)=>in_array((int)$member['tenant_user_id'],$localIds,true)));
+    $preview=['schema'=>1,'database'=>LS_DATABASE,'store_id'=>$store,'source_sha256'=>$input['snapshot']['source_sha256'],
+        'store_profile_fingerprint'=>hash('sha256',$row['connection_config']),'identities'=>$plan,'current_memberships'=>$members,
+        'summary'=>$summary,'current_membership_count'=>count($members),'local_id_collisions'=>$collisions,
+        'owner_choice_required'=>$summary['full_admins']!==1,'accounts_changed'=>false,'application_bound'=>false];
+    $digest=hash('sha256',json_encode($preview,JSON_THROW_ON_ERROR));
+    $path=$directory.'/identity-plan-'.$digest.'.json';
+    if(!is_file($path))lsSave($path,$preview);
+    return ['identity_plan_sha256'=>$digest,'identity_summary'=>$summary,'current_qa_membership_count'=>count($members),
+        'local_id_collisions'=>$collisions,'owner_choice_required'=>$preview['owner_choice_required'],
+        'accounts_changed'=>false,'application_bound'=>false];
+}
 $stage='input';
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
     $action=$input['action']??'';
-    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media'],true), 'action_rejected');
+    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','recovery-backup','recovery-restore'],true), 'action_rejected');
     lsAssert(realpath(LS_ROOT.'/shared') === LS_ROOT.'/shared', 'private_root_required');
     $scope = json_decode(file_get_contents(LS_ROOT.'/scope.json'), true, 16, JSON_THROW_ON_ERROR);
     lsAssert($scope === ['schema'=>1, 'domain'=>'retail-platform.dr-bike.shop',
@@ -282,7 +338,8 @@ try {
         $query->execute([LS_DATABASE]); $objects[strtolower($table)] = (int)$query->fetchColumn();
     }
     $empty = count($tables) === 0 && array_sum($objects) === 0;
-    $report=['action'=>$action,'read_only'=>$action!=='import','database'=>LS_DATABASE,
+    $report=['action'=>$action,'read_only'=>in_array($action,['preflight','verify','inspect','schema-plan','schema-verify','readiness','identity-plan'],true),
+        'database_writes'=>in_array($action,['import','schema-apply','recovery-restore'],true),'database'=>LS_DATABASE,
         'connection_verified'=>true,'account_confined'=>true,'table_count'=>count($tables),
         'objects'=>$objects,'empty'=>$empty,'application_binding_changed'=>false];
     if($action==='preflight') {
@@ -298,6 +355,17 @@ try {
     lsAssert(realpath($directory)===$directory,'private_snapshot_directory_required');
     $claim=$directory.'/database-claim.json';
     $complete=$directory.'/import-complete.json';
+    if(str_starts_with($action,'recovery-')) {
+        lsAssert(is_file($directory.'/schema-complete.json') && is_file($directory.'/employee-media-complete.json'),'prepared_snapshot_required');
+        $helper=__DIR__.'/snapshot-recovery-'.LS_RECOVERY_HELPER.'.php';
+        lsAssert(is_file($helper) && !is_link($helper) && hash_file('sha256',$helper)===LS_RECOVERY_HELPER,'recovery_helper_changed');
+        require $helper;$stage=$action;
+        echo json_encode(array_replace($report,lsRecovery($db,$profile,$input,$directory)),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
+    }
+    if($action==='identity-plan') {
+        lsAssert(is_file($directory.'/schema-complete.json') && is_file($directory.'/employee-media-complete.json'),'prepared_snapshot_required');
+        $stage=$action;echo json_encode(array_replace($report,lsIdentityPlan($db,$input,$directory)),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
+    }
     if(in_array($action,['readiness','copy-employee-media'],true)) {
         lsAssert(is_file($directory.'/schema-complete.json') && !is_link($directory.'/schema-complete.json'),'completed_additional_schema_required');
         $stage=$action;echo json_encode(array_replace($report,lsReadiness($db,$directory,$action==='copy-employee-media')),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);

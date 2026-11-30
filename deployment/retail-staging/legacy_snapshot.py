@@ -9,11 +9,63 @@ from pathlib import Path
 import shlex
 import sys
 import stat
+import uuid
 
 from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
 from deploy_runtime import git, validate_manifest, expected_hash
 
 DATABASE = 'u227071417_rp_drbike_new'
+LOCAL_RECOVERY = Path('F:/retail-platform-build-cache/tenant-backups/drbike-new-precutover-20261130.rtb')
+
+
+def file_hash(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream,'sha256').hexdigest()
+
+
+def operator_sources():
+    helper=Path(__file__).with_name('snapshot_recovery.php').read_bytes()
+    digest=hashlib.sha256(helper).hexdigest()
+    source=Path(__file__).with_suffix('.php').read_bytes()
+    if source.count(b'__RECOVERY_HASH__')!=1:
+        raise ValueError('pinned_recovery_helper_required')
+    return source.replace(b'__RECOVERY_HASH__',digest.encode()),helper,digest
+
+
+def recovery_sources(release):
+    result={}
+    for path in ['app/Tenancy/Operations/MysqlSnapshot.php','app/Tenancy/Operations/BackupCipher.php']:
+        digest=hashlib.sha256(git('show','HEAD:'+path)).hexdigest()
+        if expected_hash(release,path)!=digest:
+            raise ValueError('deploy_exact_recovery_source_first')
+        result[path]=digest
+    return result
+
+
+def download_recovery(sftp,report):
+    if report.get('database')!=DATABASE or not report.get('archive_authenticated') or not report.get('all_entry_hashes_verified') \
+            or type(report.get('artifact_bytes')) is not int or not 0<report['artifact_bytes']<=10*1024**3:
+        raise ValueError('verified_quarantine_backup_required')
+    target=LOCAL_RECOVERY
+    if target.is_symlink() or not target.parent.is_dir() or target.parent.resolve()!=target.parent \
+            or not target.resolve().is_relative_to(Path('F:/retail-platform-build-cache/tenant-backups').resolve()):
+        raise ValueError('private_recovery_copy_required')
+    if not target.exists():
+        remote=PRIVATE+'/shared/legacy-drbike-20261130/precutover-backup.rtb'
+        info=sftp.lstat(remote)
+        if not stat.S_ISREG(info.st_mode) or info.st_size!=report['artifact_bytes'] \
+                or sftp.normalize(remote.rsplit('/',1)[0])!=remote.rsplit('/',1)[0]:
+            raise ValueError('private_recovery_artifact_required')
+        temporary=target.with_suffix('.partial-'+uuid.uuid4().hex)
+        print(json.dumps({'stage':'copying_encrypted_backup','bytes':report['artifact_bytes']}),flush=True)
+        with temporary.open('xb') as outgoing:
+            sftp.getfo(remote,outgoing,prefetch=True,max_concurrent_prefetch_requests=16)
+        if temporary.stat().st_size!=report['artifact_bytes'] or file_hash(temporary)!=report['artifact_sha256']:
+            raise ValueError('recovery_download_checksum_changed')
+        temporary.rename(target)
+    if target.stat().st_size!=report['artifact_bytes'] or file_hash(target)!=report['artifact_sha256']:
+        raise ValueError('existing_recovery_copy_changed')
+    report.update(local_encrypted_copy=str(target),local_copy_verified=True)
 
 
 def schema_payload(snapshot, release):
@@ -33,7 +85,7 @@ def schema_payload(snapshot, release):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media'])
+    parser.add_argument('action', choices=['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','recovery-backup','recovery-restore'])
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--snapshot', type=Path)
     parser.add_argument('--archive', type=Path)
@@ -51,16 +103,28 @@ def main():
                 or args.archive.stat().st_size!=payload['snapshot']['gzip_bytes'] \
                 or hashlib.sha256(args.archive.read_bytes()).hexdigest()!=payload['snapshot']['gzip_sha256']:
             raise ValueError('validated_archive_required')
-    if args.action.startswith('schema-'):
+    if args.action.startswith(('schema-','recovery-')) or args.action=='identity-plan':
         if not args.release:
             raise ValueError('claimed_release_required')
         payload['release']=json.loads(args.release.read_text(encoding='utf-8'))
-        payload['migrations']=schema_payload(payload['snapshot'],payload['release'])
+        if args.action.startswith('schema-'):
+            payload['migrations']=schema_payload(payload['snapshot'],payload['release'])
+        else:
+            validate_manifest(payload['release'])
+    if args.action.startswith('recovery-'):
+        import private_backup_key
+        payload['backup_key_sha256']=private_backup_key.validate(private_backup_key.load())
+        payload['backup_id']=str(uuid.uuid4())
+        payload['recovery_sources']=recovery_sources(payload['release'])
+        if args.action=='recovery-restore':
+            if not LOCAL_RECOVERY.is_file() or LOCAL_RECOVERY.is_symlink():
+                raise ValueError('offsite_encrypted_copy_required')
+            payload['offsite_sha256']=file_hash(LOCAL_RECOVERY)
     private = json.load(sys.stdin)
     if private.get('username') != 'u227071417' or private.get('database', {}).get('name') != DATABASE \
             or private['database'].get('username') != DATABASE:
         raise ValueError('named_quarantine_required')
-    source = Path(__file__).with_suffix('.php').read_bytes()
+    source,helper,helper_digest = operator_sources()
     target = PRIVATE+'/shared/legacy-snapshot-'+hashlib.sha256(source).hexdigest()+'.php'
     import paramiko
     client = paramiko.SSHClient()
@@ -76,6 +140,12 @@ def main():
             with sftp.open(PRIVATE+'/scope.json', 'rb') as stream:
                 if json.load(stream) != dict(schema=1, domain=DOMAIN, public_root=PUBLIC):
                     raise ValueError('scope_mismatch')
+            helper_target=PRIVATE+'/shared/snapshot-recovery-'+helper_digest+'.php'
+            try:
+                with sftp.open(helper_target,'rb') as stream:
+                    if stream.read()!=helper: raise ValueError('recovery_helper_source_changed')
+            except FileNotFoundError:
+                write_new(sftp,helper_target,helper,0o600)
             try:
                 with sftp.open(target, 'rb') as stream:
                     if stream.read() != source:
@@ -113,6 +183,9 @@ def main():
         incoming.write(json.dumps(payload))
         incoming.flush(); incoming.channel.shutdown_write()
         report = json.loads(output.read()); code = output.channel.recv_exit_status()
+        if code==0 and args.action=='recovery-backup':
+            with client.open_sftp() as sftp:
+                download_recovery(sftp,report)
         args.output.write_text(json.dumps(report, indent=2), encoding='utf-8')
         print(json.dumps({k:v for k,v in report.items() if k!='table_counts'}))
         return code

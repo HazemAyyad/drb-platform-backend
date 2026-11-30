@@ -1,11 +1,51 @@
 import hashlib
+import io
+import json
+from pathlib import Path
+import stat
+import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch,MagicMock
 
 import legacy_snapshot as snapshot
 
 
 class AdditionalSchemaSourceTest(unittest.TestCase):
+    def test_operator_embeds_the_hash_of_its_exact_private_recovery_library(self):
+        source,helper,digest=snapshot.operator_sources()
+        self.assertEqual(hashlib.sha256(helper).hexdigest(),digest)
+        self.assertNotIn(b'__RECOVERY_HASH__',source)
+        self.assertIn(digest.encode(),source)
+
+    def test_recovery_requires_both_exact_deployed_implementations(self):
+        digest=hashlib.sha256(b'reviewed').hexdigest()
+        with patch.object(snapshot,'git',return_value=b'reviewed'),patch.object(snapshot,'expected_hash',return_value=digest):
+            self.assertEqual(2,len(snapshot.recovery_sources({})))
+        with patch.object(snapshot,'git',return_value=b'unreviewed'),patch.object(snapshot,'expected_hash',return_value=digest):
+            with self.assertRaisesRegex(ValueError,'deploy_exact_recovery_source_first'):
+                snapshot.recovery_sources({})
+
+    def test_offsite_copy_must_match_its_verified_ciphertext_without_overwriting_other_data(self):
+        data=b'opaque encrypted backup fixture'
+        report={'database':snapshot.DATABASE,'archive_authenticated':True,'all_entry_hashes_verified':True,
+                'artifact_bytes':len(data),'artifact_sha256':hashlib.sha256(data).hexdigest()}
+        with tempfile.TemporaryDirectory(dir='F:/retail-platform-build-cache/tenant-backups') as directory:
+            target=Path(directory)/'backup.rtb'
+            sftp=MagicMock();sftp.lstat.return_value=SimpleNamespace(st_mode=stat.S_IFREG|0o600,st_size=len(data))
+            sftp.normalize.side_effect=lambda value:value
+            sftp.getfo.side_effect=lambda remote,stream,**kwargs:stream.write(data)
+            with patch.object(snapshot,'LOCAL_RECOVERY',target),patch('sys.stdout',new=io.StringIO()):
+                snapshot.download_recovery(sftp,report)
+                self.assertTrue(report['local_copy_verified'])
+                self.assertEqual(data,target.read_bytes())
+                snapshot.download_recovery(sftp,report)
+                self.assertEqual(1,sftp.getfo.call_count)
+                target.write_bytes(b'preserve this different file')
+                with self.assertRaisesRegex(ValueError,'existing_recovery_copy_changed'):
+                    snapshot.download_recovery(sftp,report)
+                self.assertEqual(b'preserve this different file',target.read_bytes())
+
     def test_only_exact_pending_committed_and_deployed_migration_bodies_are_accepted(self):
         paths=['database/migrations/2026_pending_'+str(i)+'.php' for i in range(21)]
         digest=hashlib.sha256(b'reviewed-source').hexdigest()
