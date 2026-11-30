@@ -345,11 +345,16 @@ class BusinessPushOutboxTest extends Phase9RuntimeTestCase
         }
         $this->assertSame(['schema', 'store_id', 'event_id', 'type'], array_keys($payload));
         $this->assertStringNotContainsString('Sensitive', json_encode($payload));
-        $this->postJson('/api/platform-employee-support/conversations/'.$thread.'/messages',
+        $reply = $this->postJson('/api/platform-employee-support/conversations/'.$thread.'/messages',
             ['message' => 'Sensitive private support text', 'client_message_id' => (string) Str::uuid()],
             ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Operation-ID' => (string) Str::uuid()])->assertCreated();
         $this->assertSame(2, $this->countRows('employee_push_outbox'));
         $this->assertSame(0, $this->countRows('employee_push_outbox', 'b'));
+        $reactionPath = '/api/platform-employee-support/conversations/'.$thread.'/messages/'.$reply->json('support_message.id').'/reaction';
+        $this->postJson($reactionPath, ['reaction' => '👍'], ['Authorization' => 'Bearer '.$this->employeeToken, 'X-Operation-ID' => (string) Str::uuid()])->assertOk();
+        $this->assertSame(3, $this->countRows('employee_push_outbox'));
+        $this->postJson($reactionPath, ['reaction' => '👍'], ['Authorization' => 'Bearer '.$this->employeeToken, 'X-Operation-ID' => (string) Str::uuid()])->assertOk();
+        $this->assertSame(3, $this->countRows('employee_push_outbox'));
         foreach ($this->anchors['a']->query('SELECT encrypted_payload FROM employee_push_outbox')->fetchAll(\PDO::FETCH_COLUMN) as $encrypted) {
             $this->assertStringNotContainsString('Sensitive', Crypt::decryptString($encrypted));
         }

@@ -61,4 +61,25 @@ final class PlatformSupportPush
             }
         }
     }
+
+    public function reaction(SupportConversation $conversation, SupportMessage $message, User $actor): void
+    {
+        if ($conversation->source !== SupportConversation::SOURCE_EMPLOYEE) {
+            return;
+        }
+        $recipient = User::find($message->sender_user_id);
+        if (! $recipient || $recipient->is_blocked || (int) $recipient->id === (int) $actor->id
+            || ! app(SupportAccessService::class)->canAccess($recipient, $conversation)) {
+            return;
+        }
+        $data = ['conversation_id' => (string) $conversation->id, 'source' => 'employee'];
+        if ($recipient->type === 'admin') {
+            app(\App\Services\AdminNotificationService::class)->create('support_message', 'تفاعل جديد على رسالتك',
+                'تم التفاعل مع رسالتك في الدعم الفني.', $data, $conversation->employee_id, 'support_conversation', $conversation->id,
+                recipientUserId: (int) $recipient->id);
+        } elseif ($recipient->employee && ! $recipient->employee->is_suspended) {
+            app(\App\Services\EmployeeNotificationService::class)->create($recipient->employee, 'support_message',
+                'تفاعل جديد على رسالتك', 'تم التفاعل مع رسالتك في الدعم الفني.', $data, 'support_conversation', $conversation->id);
+        }
+    }
 }

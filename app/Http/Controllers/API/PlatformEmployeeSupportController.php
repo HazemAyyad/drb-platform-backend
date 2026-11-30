@@ -109,10 +109,14 @@ final class PlatformEmployeeSupportController extends Controller
                 $item = $row->messages()->findOrFail((int) $message);
                 $data = $request->validate(['reaction' => ['nullable', Rule::in(['👍', '😂', '✅', '❌', '👎', '❤️', '😮'])]]);
                 $key = ['support_message_id' => $item->id, 'user_id' => $request->user()->id];
+                $previous = SupportMessageReaction::where($key)->value('reaction');
                 if (empty($data['reaction'])) {
                     SupportMessageReaction::where($key)->delete();
                 } else {
                     SupportMessageReaction::updateOrCreate($key, ['employee_detail_id' => $request->user()->employee?->id, 'reaction' => $data['reaction']]);
+                    if ($previous !== $data['reaction']) {
+                        app(\App\Tenancy\Runtime\PlatformSupportPush::class)->reaction($row, $item, $request->user());
+                    }
                 }
                 $this->changed($row);
 
