@@ -273,16 +273,22 @@ function lsIdentityPlan(PDO $db, array $input, string $directory): array {
     $store='11111111-1111-4111-8111-111111111111';
     $query=$central->prepare('SELECT id,database_name,connection_config FROM stores WHERE id=?');$query->execute([$store]);$row=$query->fetch(PDO::FETCH_ASSOC);
     lsAssert($row!==false && $row['database_name']==='u227071417_rp_bike','current_preview_database_changed');
-    $users=$db->query("SELECT u.id,u.email,u.password,u.type,u.admin_sections FROM users u WHERE u.type IN ('admin','employee') AND u.is_blocked=0 AND u.deleted_at IS NULL AND (u.type='admin' OR EXISTS(SELECT 1 FROM employee_details e WHERE e.user_id=u.id AND e.is_suspended=0 AND e.deleted_at IS NULL)) ORDER BY u.id")->fetchAll(PDO::FETCH_ASSOC);
+    $users=$db->query("SELECT u.id,u.name,u.email,u.password,u.type,u.admin_sections FROM users u WHERE u.type IN ('admin','employee') AND u.is_blocked=0 AND u.deleted_at IS NULL AND (u.type='admin' OR EXISTS(SELECT 1 FROM employee_details e WHERE e.user_id=u.id AND e.is_suspended=0 AND e.deleted_at IS NULL)) ORDER BY u.id")->fetchAll(PDO::FETCH_ASSOC);
     $summary=['eligible'=>count($users),'employees'=>0,'full_admins'=>0,'limited_admins'=>0,
         'new_central_identities'=>0,'matching_central_identities'=>0,'central_identity_conflicts'=>0];
-    $plan=[];
+    $plan=[];$owners=['hazem'=>[],'mahmoud'=>[]];
     foreach($users as $user) {
         $full=false;
         if($user['type']==='admin') {
             $sections=$user['admin_sections']===null?null:json_decode($user['admin_sections'],true,32,JSON_THROW_ON_ERROR);
             $full=$sections===null;$summary[$full?'full_admins':'limited_admins']++;
         } else $summary['employees']++;
+        if($user['type']==='admin') {
+            $name=mb_strtolower(trim($user['name']));
+            foreach(['hazem'=>['حازم','hazem'],'mahmoud'=>['محمود','mahmoud','mahmood','mahmud']] as $label=>$aliases) {
+                foreach($aliases as $alias) if(str_contains($name,$alias)) {$owners[$label][]=(int)$user['id'];break;}
+            }
+        }
         $email=strtolower(trim($user['email']));
         $query=$central->prepare('SELECT id,password,status,is_super_admin FROM platform_users WHERE LOWER(email)=?');$query->execute([$email]);$identities=$query->fetchAll(PDO::FETCH_ASSOC);
         $conflict=count($identities)>1 || (count($identities)===1 && ($identities[0]['status']!=='active'
@@ -297,15 +303,17 @@ function lsIdentityPlan(PDO $db, array $input, string $directory): array {
     $query->execute([$store]);$members=$query->fetchAll(PDO::FETCH_ASSOC);
     $localIds=array_column($plan,'tenant_user_id');
     $collisions=count(array_filter($members,fn($member)=>in_array((int)$member['tenant_user_id'],$localIds,true)));
+    $ownersMatched=count($owners['hazem'])===1 && count($owners['mahmoud'])===1 && $owners['hazem'][0]!==$owners['mahmoud'][0];
     $preview=['schema'=>1,'database'=>LS_DATABASE,'store_id'=>$store,'source_sha256'=>$input['snapshot']['source_sha256'],
         'store_profile_fingerprint'=>hash('sha256',$row['connection_config']),'identities'=>$plan,'current_memberships'=>$members,
         'summary'=>$summary,'current_membership_count'=>count($members),'local_id_collisions'=>$collisions,
-        'owner_choice_required'=>$summary['full_admins']!==1,'accounts_changed'=>false,'application_bound'=>false];
+        'owner_choice_required'=>!$ownersMatched,'selected_owners'=>$owners,'accounts_changed'=>false,'application_bound'=>false];
     $digest=hash('sha256',json_encode($preview,JSON_THROW_ON_ERROR));
     $path=$directory.'/identity-plan-'.$digest.'.json';
     if(!is_file($path))lsSave($path,$preview);
     return ['identity_plan_sha256'=>$digest,'identity_summary'=>$summary,'current_qa_membership_count'=>count($members),
         'local_id_collisions'=>$collisions,'owner_choice_required'=>$preview['owner_choice_required'],
+        'selected_owner_matches'=>array_map('count',$owners),'selected_owner_ids'=>$ownersMatched?[$owners['hazem'][0],$owners['mahmoud'][0]]:[],
         'accounts_changed'=>false,'application_bound'=>false];
 }
 $stage='input';
