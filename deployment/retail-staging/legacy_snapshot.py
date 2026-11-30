@@ -97,8 +97,12 @@ def main():
     parser.add_argument('--snapshot', type=Path)
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--release', type=Path)
+    parser.add_argument('--account-free-bytes',type=int,help='Current account quota free space from hPanel, never filesystem df')
     args = parser.parse_args()
     payload=dict(action=args.action)
+    if args.account_free_bytes is not None:
+        if args.account_free_bytes<0: raise ValueError('invalid_account_quota')
+        payload['account_free_bytes']=args.account_free_bytes
     if args.action!='preflight':
         if not args.snapshot:
             raise ValueError('validated_manifest_required')

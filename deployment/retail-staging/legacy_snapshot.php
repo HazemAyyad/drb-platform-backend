@@ -140,7 +140,7 @@ function lsSchema(PDO $db, array $manifest, array $input, string $directory): ar
     lsSave($directory.'/schema-complete.json',$report);
     return $report;
 }
-function lsReadiness(PDO $db, string $directory, bool $copy=false): array {
+function lsReadiness(PDO $db, string $directory, bool $copy=false, ?int $accountFreeBytes=null): array {
     $types=$db->query('SELECT type,COUNT(*) AS total FROM users GROUP BY type')->fetchAll(PDO::FETCH_ASSOC);
     $staff=$db->query("SELECT id,email,password,type,is_blocked,deleted_at FROM users WHERE type IN ('admin','employee','inventory') ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
     $summary=['staff'=>count($staff),'active'=>0,'blocked_or_deleted'=>0,'invalid_email'=>0,
@@ -212,9 +212,23 @@ function lsReadiness(PDO $db, string $directory, bool $copy=false): array {
         elseif(count($candidates)===0)$missing++;
         else $ambiguous++;
     }
+    $oldReceipt=[];$receiptPath=$directory.'/employee-media-complete.json';
+    if(is_file($receiptPath)) {
+        lsAssert(!is_link($receiptPath),'private_media_receipt_required');
+        $oldReceipt=json_decode(file_get_contents($receiptPath),true,64,JSON_THROW_ON_ERROR);
+    }
+    $alreadyCopiedBytes=0;
+    foreach($oldReceipt as $name=>$metadata) if(isset($references[$name]))$alreadyCopiedBytes+=$metadata['bytes'];
+    $additional=max(0,$bytes-$alreadyCopiedBytes);
+    // Reserve the current full-backup verification peak as well as room for
+    // the original site's normal writes. df is not the shared account quota.
+    $requiredFree=$additional+3*($bytes+150*1024*1024)+2*1024*1024*1024;
     $copied=0;
     if($copy) {
         lsAssert($missing===0 && $ambiguous===0,'complete_media_sources_required');
+        if($bytes>1024*1024*1024) {
+            lsAssert($accountFreeBytes!==null && $accountFreeBytes>=$requiredFree,'verified_account_quota_headroom_required');
+        }
         lsAssert(disk_free_space($directory)>$bytes+100*1024*1024,'media_copy_disk_space_required');
         $root=$directory.'/files/employee-media';
         foreach([$directory.'/files',$root] as $path) {
@@ -248,12 +262,21 @@ function lsReadiness(PDO $db, string $directory, bool $copy=false): array {
         }
         $path=$directory.'/employee-media-complete.json';
         if(is_file($path)) {
-            lsAssert(!is_link($path) && json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR)===$receipt,'media_receipt_changed');
+            lsAssert(!is_link($path),'private_media_receipt_required');
+            $priorRaw=file_get_contents($path);$prior=json_decode($priorRaw,true,64,JSON_THROW_ON_ERROR);
+            foreach($prior as $name=>$metadata)lsAssert(isset($receipt[$name]) && $receipt[$name]===$metadata,'prior_private_media_changed');
+            if($prior!==$receipt) {
+                $digest=hash('sha256',$priorRaw);$before=$directory.'/employee-media-before-'.$digest.'.json';
+                if(!is_file($before))lsSave($before,$prior);
+                $next=$directory.'/employee-media-next-'.bin2hex(random_bytes(8)).'.json';lsSave($next,$receipt);
+                lsAssert(hash_file('sha256',$path)===$digest && rename($next,$path),'media_receipt_promotion_failed');
+            }
         } else lsSave($path,$receipt);
     }
     return ['user_type_counts'=>$types,'identity_readiness'=>$summary,'employee_media'=>['unique_references'=>count($references),
         'existing'=>$existing,'missing'=>$missing,'ambiguous'=>$ambiguous,'unresolved_values'=>$unresolved,
-        'unresolved_shapes'=>$unresolvedShapes,'source_bytes'=>$bytes,'private_copies_verified'=>$copied],
+        'unresolved_shapes'=>$unresolvedShapes,'source_bytes'=>$bytes,'private_copies_verified'=>$copied,
+        'additional_copy_bytes'=>$additional,'required_account_free_bytes'=>$requiredFree],
         'original_files_read_only'=>true,'central_identities_changed'=>false,'application_bound'=>false];
 }
 function lsIdentityPlan(PDO $db, array $input, string $directory): array {
@@ -379,7 +402,8 @@ try {
     }
     if(in_array($action,['readiness','copy-employee-media'],true)) {
         lsAssert(is_file($directory.'/schema-complete.json') && !is_link($directory.'/schema-complete.json'),'completed_additional_schema_required');
-        $stage=$action;echo json_encode(array_replace($report,lsReadiness($db,$directory,$action==='copy-employee-media')),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
+        $quota=$input['account_free_bytes']??null;lsAssert($quota===null || is_int($quota) && $quota>=0,'invalid_account_quota');
+        $stage=$action;echo json_encode(array_replace($report,lsReadiness($db,$directory,$action==='copy-employee-media',$quota)),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
     }
     if(str_starts_with($action,'schema-')) {
         lsAssert(is_file($claim) && !is_link($claim) && is_file($complete) && !is_link($complete),'completed_import_required');
