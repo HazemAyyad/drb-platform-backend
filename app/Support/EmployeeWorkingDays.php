@@ -22,7 +22,7 @@ class EmployeeWorkingDays
 
     public static function isWorkingDay(?EmployeeDetail $employee, Carbon $date): bool
     {
-        $dayName = strtolower($date->timezone(EmployeeVisibleTasks::TIMEZONE)->format('l'));
+        $dayName = strtolower($date->timezone(StoreTimezone::name(EmployeeVisibleTasks::TIMEZONE))->format('l'));
         $off = array_map('strtolower', self::weeklyDaysOff($employee));
 
         return ! in_array($dayName, $off, true);

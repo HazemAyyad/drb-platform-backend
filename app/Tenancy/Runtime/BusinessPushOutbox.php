@@ -18,6 +18,16 @@ final class BusinessPushOutbox
 {
     public function users(string $kind, array $localIds, string $title, string $body, array $data = []): int
     {
+        try {
+            return $this->queueUsers($kind, $localIds, $title, $body, $data);
+        } catch (\Throwable $error) {
+            app(NotificationRunGuard::class)->failed();
+            throw $error;
+        }
+    }
+
+    private function queueUsers(string $kind, array $localIds, string $title, string $body, array $data): int
+    {
         $store = app(TenantContext::class)->store()->id;
         if (! in_array($kind, ['admin', 'customer'], true)) {
             throw new OperationFailed('push_actor_kind_invalid');
@@ -36,6 +46,18 @@ final class BusinessPushOutbox
     }
 
     public function token(string $token, string $title, string $body, array $data): string
+    {
+        try {
+            return $this->queueToken($token, $title, $body, $data);
+        } catch (\Throwable $error) {
+            if (! $error instanceof OperationFailed || $error->getMessage() !== 'push_registration_required') {
+                app(NotificationRunGuard::class)->failed();
+            }
+            throw $error;
+        }
+    }
+
+    private function queueToken(string $token, string $title, string $body, array $data): string
     {
         $device = DB::connection('platform')->table('platform_push_devices')->where([
             'store_id' => app(TenantContext::class)->store()->id, 'environment' => config('platform_runtime.environment'),

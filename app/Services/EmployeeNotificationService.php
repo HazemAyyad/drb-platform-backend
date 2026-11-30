@@ -373,7 +373,7 @@ class EmployeeNotificationService
             'details' => [],
         ];
 
-        $tz = 'Asia/Hebron';
+        $tz = \App\Support\StoreTimezone::name();
         $dateKey = now()->timezone($tz)->toDateString();
 
         $employees = EmployeeDetail::query()
@@ -540,7 +540,7 @@ class EmployeeNotificationService
      */
     public function formatDailyReminderReport(array $stats, bool $force = false): array
     {
-        $tz = 'Asia/Hebron';
+        $tz = \App\Support\StoreTimezone::name();
         $dateKey = now()->timezone($tz)->toDateString();
 
         $statusLabels = [
@@ -699,7 +699,7 @@ class EmployeeNotificationService
      */
     private function sendHourlyRemindersArabic(bool $force = false): array
     {
-        $tz = EmployeePendingTasksForToday::TIMEZONE;
+        $tz = \App\Support\StoreTimezone::name(EmployeePendingTasksForToday::TIMEZONE);
         $now = now()->timezone($tz);
         $dateKey = $now->toDateString();
         $hourKey = $now->format('G');
@@ -828,7 +828,7 @@ class EmployeeNotificationService
         int $relatedId
     ): void {
         $this->withArabicLocale(function () use ($employee, $taskName, $minutesBefore, $start, $kind, $relatedId) {
-            $timeLabel = $start->timezone(EmployeePendingTasksForToday::TIMEZONE)->format('Y-m-d H:i');
+            $timeLabel = $start->timezone(\App\Support\StoreTimezone::name(EmployeePendingTasksForToday::TIMEZONE))->format('Y-m-d H:i');
             $body = $minutesBefore <= 0
                 ? __('messages.employee_task_reminder_body_at_time', [
                     'name' => $taskName,
@@ -876,7 +876,7 @@ class EmployeeNotificationService
             return;
         }
 
-        $tz = EmployeePendingTasksForToday::TIMEZONE;
+        $tz = \App\Support\StoreTimezone::name(EmployeePendingTasksForToday::TIMEZONE);
         $dateKey = now()->timezone($tz)->toDateString();
         $cacheKey = "employee_daily_tasks_congrats:{$employee->id}:{$dateKey}";
 

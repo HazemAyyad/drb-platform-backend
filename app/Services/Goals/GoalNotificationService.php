@@ -59,7 +59,7 @@ class GoalNotificationService
 
     public function activeGoals(): Collection
     {
-        $today = now(self::TIMEZONE)->toDateString();
+        $today = now(\App\Support\StoreTimezone::name(self::TIMEZONE))->toDateString();
 
         return Goal::query()
             ->where(function ($query) {
@@ -75,7 +75,7 @@ class GoalNotificationService
 
     public function sendAdminDailySummary(bool $force = false): int
     {
-        $now = now(self::TIMEZONE);
+        $now = now(\App\Support\StoreTimezone::name(self::TIMEZONE));
         $slot = $now->format('H:00');
         $dateKey = $now->toDateString();
         $cacheKey = "goals:admin_summary:{$dateKey}:{$slot}";
@@ -112,7 +112,7 @@ class GoalNotificationService
     public function sendEmployeeDailySummaries(bool $force = false): int
     {
         $sent = 0;
-        $now = now(self::TIMEZONE);
+        $now = now(\App\Support\StoreTimezone::name(self::TIMEZONE));
         $dateKey = $now->toDateString();
         $slot = $now->format('H:00');
 
@@ -162,7 +162,7 @@ class GoalNotificationService
 
     public function sendNoProgressReminders(bool $force = false): int
     {
-        $now = now(self::TIMEZONE);
+        $now = now(\App\Support\StoreTimezone::name(self::TIMEZONE));
         $dateKey = $now->toDateString();
         $goals = $this->activeGoals();
         $stalled = $goals->filter(function (Goal $goal) use ($dateKey) {
@@ -249,7 +249,7 @@ class GoalNotificationService
 
     public function employeeGoals(int $employeeId): array
     {
-        $today = now(self::TIMEZONE)->toDateString();
+        $today = now(\App\Support\StoreTimezone::name(self::TIMEZONE))->toDateString();
 
         return GoalEmployeeShare::where('employee_id', $employeeId)
             ->whereHas('goal', fn ($query) => $this->applyActiveGoalFilters($query, $today))

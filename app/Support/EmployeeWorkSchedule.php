@@ -12,7 +12,7 @@ final class EmployeeWorkSchedule
 
     public static function isWithin(EmployeeDetail $employee, ?Carbon $at = null): bool
     {
-        $now = ($at ?? Carbon::now(self::TIMEZONE))->copy()->timezone(self::TIMEZONE);
+        $now = ($at ?? Carbon::now(StoreTimezone::name(self::TIMEZONE)))->copy()->timezone(StoreTimezone::name(self::TIMEZONE));
         $startValue = trim((string) ($employee->start_work_time ?? ''));
         $endValue = trim((string) ($employee->end_work_time ?? ''));
 
@@ -20,8 +20,8 @@ final class EmployeeWorkSchedule
             return false;
         }
 
-        $start = Carbon::parse($now->toDateString().' '.$startValue, self::TIMEZONE);
-        $end = Carbon::parse($now->toDateString().' '.$endValue, self::TIMEZONE);
+        $start = Carbon::parse($now->toDateString().' '.$startValue, StoreTimezone::name(self::TIMEZONE));
+        $end = Carbon::parse($now->toDateString().' '.$endValue, StoreTimezone::name(self::TIMEZONE));
         $shiftDate = $now->copy();
 
         if ($end->lte($start)) {

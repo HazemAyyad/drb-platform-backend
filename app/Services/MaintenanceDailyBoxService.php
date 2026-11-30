@@ -495,7 +495,7 @@ class MaintenanceDailyBoxService
      */
     public function sendPreviousDayOpenReminders(bool $force = false): array
     {
-        $tz = 'Asia/Hebron';
+        $tz = \App\Support\StoreTimezone::name();
         $now = Carbon::now($tz);
         $today = $now->toDateString();
         $reminderDate = $today;

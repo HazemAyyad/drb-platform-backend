@@ -37,7 +37,7 @@ class EmployeesSendDailyTaskReminders extends Command
             },
             'employees:send-daily-task-reminders',
             [
-                'timezone' => 'Asia/Hebron',
+                'timezone' => \App\Support\StoreTimezone::name(),
                 'force' => $force,
             ],
         );

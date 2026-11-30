@@ -8,6 +8,37 @@ use App\Services\EmployeeNotificationService;
 
 class PlatformEmployeeNotificationService extends EmployeeNotificationService
 {
+    public function create(EmployeeDetail $employee, string $type, string $title, string $body, array $data = [],
+        ?string $relatedType = null, ?int $relatedId = null, bool $sendPush = true): ?EmployeeNotification
+    {
+        try {
+            return parent::create($employee, $type, $title, $body, $data, $relatedType, $relatedId, $sendPush);
+        } catch (\Throwable $error) {
+            app(NotificationRunGuard::class)->failed();
+            throw $error;
+        }
+    }
+
+    public function sendDailyTaskReminders(bool $force = false): array
+    {
+        $stats = parent::sendDailyTaskReminders($force);
+        if (($stats['failed'] ?? 0) > 0) {
+            app(NotificationRunGuard::class)->failed();
+        }
+
+        return $stats;
+    }
+
+    public function sendHourlyReminders(bool $force = false): array
+    {
+        $stats = parent::sendHourlyReminders($force);
+        if (($stats['failed'] ?? 0) > 0) {
+            app(NotificationRunGuard::class)->failed();
+        }
+
+        return $stats;
+    }
+
     public function pushToEmployee(EmployeeDetail $employee, EmployeeNotification $notification): bool
     {
         $employee->loadMissing('user');

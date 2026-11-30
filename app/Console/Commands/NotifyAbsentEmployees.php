@@ -26,7 +26,7 @@ class NotifyAbsentEmployees extends Command
         return $cronJobLogger->run(
             'attendance:notify-absent-employees',
             function ($buffer, $log) use ($adminNotificationService, $force) {
-                $tz = EmployeePendingTasksForToday::TIMEZONE;
+                $tz = \App\Support\StoreTimezone::name(EmployeePendingTasksForToday::TIMEZONE);
                 $today = Carbon::now($tz);
                 $dateKey = $today->toDateString();
 
@@ -95,7 +95,7 @@ class NotifyAbsentEmployees extends Command
             },
             'attendance:notify-absent-employees',
             [
-                'timezone' => EmployeePendingTasksForToday::TIMEZONE,
+                'timezone' => \App\Support\StoreTimezone::name(EmployeePendingTasksForToday::TIMEZONE),
                 'force' => $force,
             ],
         );

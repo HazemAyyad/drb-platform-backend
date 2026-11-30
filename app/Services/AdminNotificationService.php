@@ -299,7 +299,7 @@ class AdminNotificationService
         return $this->withArabicLocale(function () use ($workDate, $closedEmployees) {
             $names = collect($closedEmployees)->pluck('employee_name')->implode('، ');
             $count = count($closedEmployees);
-            $dateLabel = Carbon::parse($workDate, EmployeePendingTasksForToday::TIMEZONE)
+            $dateLabel = Carbon::parse($workDate, \App\Support\StoreTimezone::name(EmployeePendingTasksForToday::TIMEZONE))
                 ->locale('ar')
                 ->translatedFormat('l j F Y');
 
@@ -339,7 +339,7 @@ class AdminNotificationService
         return $this->withArabicLocale(function () use ($workDate, $absentEmployees) {
             $names = collect($absentEmployees)->pluck('employee_name')->implode('، ');
             $count = count($absentEmployees);
-            $timeLabel = now(EmployeePendingTasksForToday::TIMEZONE)
+            $timeLabel = now(\App\Support\StoreTimezone::name(EmployeePendingTasksForToday::TIMEZONE))
                 ->locale('ar')
                 ->translatedFormat('g:i a');
 
@@ -355,7 +355,7 @@ class AdminNotificationService
                     'work_date' => $workDate,
                     'employee_count' => (string) $count,
                     'employees' => $absentEmployees,
-                    'checked_at' => now(EmployeePendingTasksForToday::TIMEZONE)->toIso8601String(),
+                    'checked_at' => now(\App\Support\StoreTimezone::name(EmployeePendingTasksForToday::TIMEZONE))->toIso8601String(),
                 ],
                 null,
                 'attendance_absent_reminder',
@@ -907,7 +907,7 @@ class AdminNotificationService
 
     protected function formatNotificationTime(?string $isoOrDatetime = null): string
     {
-        $tz = EmployeePendingTasksForToday::TIMEZONE;
+        $tz = \App\Support\StoreTimezone::name(EmployeePendingTasksForToday::TIMEZONE);
 
         if ($isoOrDatetime !== null && trim($isoOrDatetime) !== '') {
             try {

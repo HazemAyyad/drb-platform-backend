@@ -43,7 +43,7 @@ class MaintenanceDailyNotifyPreviousDayOpenSessions extends Command
             },
             'maintenance-daily:notify-previous-day-open',
             [
-                'timezone' => 'Asia/Hebron',
+                'timezone' => \App\Support\StoreTimezone::name(),
                 'force' => $force,
             ],
         );

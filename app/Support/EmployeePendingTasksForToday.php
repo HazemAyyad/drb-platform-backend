@@ -30,7 +30,7 @@ class EmployeePendingTasksForToday
 
     public static function todayDateString(): string
     {
-        return Carbon::now()->timezone(self::TIMEZONE)->toDateString();
+        return Carbon::now()->timezone(StoreTimezone::name(self::TIMEZONE))->toDateString();
     }
 
     /** مهام اليوم التي يراها الموظف في التطبيق (نفس منطق EmployeeData). */
@@ -109,10 +109,10 @@ class EmployeePendingTasksForToday
             return false;
         }
 
-        $today = Carbon::now()->timezone(self::TIMEZONE)->startOfDay();
+        $today = Carbon::now()->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
 
         return Carbon::parse($task->start_time)
-            ->timezone(self::TIMEZONE)
+            ->timezone(StoreTimezone::name(self::TIMEZONE))
             ->startOfDay()
             ->lte($today);
     }

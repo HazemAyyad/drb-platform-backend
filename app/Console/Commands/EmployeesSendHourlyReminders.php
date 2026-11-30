@@ -41,7 +41,7 @@ class EmployeesSendHourlyReminders extends Command
             },
             'employees:send-hourly-reminders',
             [
-                'timezone' => 'Asia/Hebron',
+                'timezone' => \App\Support\StoreTimezone::name(),
                 'force' => $force,
             ],
         );

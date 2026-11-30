@@ -43,7 +43,7 @@ class SalesDailyNotifyPreviousDayOpenSessions extends Command
             },
             'sales-daily:notify-previous-day-open',
             [
-                'timezone' => 'Asia/Hebron',
+                'timezone' => \App\Support\StoreTimezone::name(),
                 'force' => $force,
             ],
         );

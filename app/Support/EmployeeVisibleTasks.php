@@ -82,8 +82,8 @@ class EmployeeVisibleTasks
             return false;
         }
 
-        $day = Carbon::parse($task->start_time)->timezone(self::TIMEZONE)->startOfDay();
-        $today = Carbon::now()->timezone(self::TIMEZONE)->startOfDay();
+        $day = Carbon::parse($task->start_time)->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
+        $today = Carbon::now()->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
         $min = $today->copy()->subDays(self::OCCURRENCE_VISIBILITY_DAYS_BACK);
         $max = $today->copy()->addDays(self::OCCURRENCE_VISIBILITY_DAYS_FORWARD);
 
@@ -162,10 +162,10 @@ class EmployeeVisibleTasks
             return false;
         }
 
-        $today = Carbon::now()->timezone(self::TIMEZONE)->startOfDay();
+        $today = Carbon::now()->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
 
         return Carbon::parse($task->start_time)
-            ->timezone(self::TIMEZONE)
+            ->timezone(StoreTimezone::name(self::TIMEZONE))
             ->startOfDay()
             ->lte($today);
     }
@@ -185,10 +185,10 @@ class EmployeeVisibleTasks
             return false;
         }
 
-        $today = Carbon::now()->timezone(self::TIMEZONE)->startOfDay();
+        $today = Carbon::now()->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
 
         return Carbon::parse($start)
-            ->timezone(self::TIMEZONE)
+            ->timezone(StoreTimezone::name(self::TIMEZONE))
             ->startOfDay()
             ->lte($today);
     }
@@ -214,9 +214,9 @@ class EmployeeVisibleTasks
             return true;
         }
 
-        $today = Carbon::now()->timezone(self::TIMEZONE)->startOfDay();
+        $today = Carbon::now()->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
         $scheduled = Carbon::parse($task->scheduled_date ?? $task->start_time)
-            ->timezone(self::TIMEZONE)
+            ->timezone(StoreTimezone::name(self::TIMEZONE))
             ->startOfDay();
 
         $from = $today->copy()->subDays(self::OCCURRENCE_VISIBILITY_DAYS_BACK);
@@ -227,7 +227,7 @@ class EmployeeVisibleTasks
 
     public static function todayDateString(): string
     {
-        return Carbon::now()->timezone(self::TIMEZONE)->toDateString();
+        return Carbon::now()->timezone(StoreTimezone::name(self::TIMEZONE))->toDateString();
     }
 
     public static function localDateTimeString(mixed $value): ?string
@@ -237,7 +237,7 @@ class EmployeeVisibleTasks
         }
 
         return Carbon::parse($value)
-            ->timezone(self::TIMEZONE)
+            ->timezone(StoreTimezone::name(self::TIMEZONE))
             ->format('Y-m-d H:i:s');
     }
 
@@ -350,7 +350,7 @@ class EmployeeVisibleTasks
      */
     public static function todaySummaryForEmployee(int $employeeId): array
     {
-        $today = Carbon::now()->timezone(self::TIMEZONE)->startOfDay();
+        $today = Carbon::now()->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
         $employee = EmployeeDetail::find($employeeId);
         $tasks = self::dashboardPayload($employeeId)->filter(function ($row) use ($today, $employee) {
             return self::taskAppliesOnDate($row, $today, $employee);
@@ -381,8 +381,8 @@ class EmployeeVisibleTasks
             return false;
         }
 
-        $startCarbon = Carbon::parse($start)->timezone(self::TIMEZONE)->startOfDay();
-        $check = $date->copy()->timezone(self::TIMEZONE)->startOfDay();
+        $startCarbon = Carbon::parse($start)->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
+        $check = $date->copy()->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
 
         $recurrence = $row['task_recurrence'] ?? 'noRepeat';
 
@@ -418,7 +418,7 @@ class EmployeeVisibleTasks
 
         $end = $row['end_time'] ?? null;
         if (! empty($end)) {
-            $endCarbon = Carbon::parse($end)->timezone(self::TIMEZONE)->startOfDay();
+            $endCarbon = Carbon::parse($end)->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
             if ($check->gt($endCarbon)) {
                 return false;
             }
@@ -455,8 +455,8 @@ class EmployeeVisibleTasks
             return $progress;
         }
 
-        $anchor = Carbon::parse($start)->timezone(self::TIMEZONE)->startOfDay();
-        $check = $date->copy()->timezone(self::TIMEZONE)->startOfDay();
+        $anchor = Carbon::parse($start)->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
+        $check = $date->copy()->timezone(StoreTimezone::name(self::TIMEZONE))->startOfDay();
 
         if ($check->toDateString() === $anchor->toDateString()) {
             return $progress;

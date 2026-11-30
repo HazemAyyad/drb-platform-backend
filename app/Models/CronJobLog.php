@@ -6,6 +6,18 @@ use Illuminate\Database\Eloquent\Model;
 
 class CronJobLog extends Model
 {
+    protected static function booted(): void
+    {
+        // Internal reminder receipts share the journal transaction, but are not
+        // scheduled jobs and must not appear in the original log screens.
+        static::addGlobalScope('visible_cron_jobs', function ($query): void {
+            if (config('platform.mode') === 'platform') {
+                $query->where(fn ($visible) => $visible->whereNull('command_name')
+                    ->orWhere('command_name', '!=', 'platform.runtime.notification-marker'));
+            }
+        });
+    }
+
     protected $table = 'cron_job_logs';
 
     protected $fillable = [

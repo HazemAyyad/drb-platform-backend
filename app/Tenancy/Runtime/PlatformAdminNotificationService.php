@@ -9,6 +9,17 @@ use App\Services\AdminNotificationService;
 /** Reuse original inbox/policies, replace only legacy device lookup/delivery. */
 class PlatformAdminNotificationService extends AdminNotificationService
 {
+    public function create(string $type, string $title, string $body, array $data = [], ?int $employeeId = null,
+        ?string $relatedType = null, ?int $relatedId = null, bool $sendPush = true, ?int $recipientUserId = null): AdminNotification
+    {
+        try {
+            return parent::create($type, $title, $body, $data, $employeeId, $relatedType, $relatedId, $sendPush, $recipientUserId);
+        } catch (\Throwable $error) {
+            app(NotificationRunGuard::class)->failed();
+            throw $error;
+        }
+    }
+
     public function pushToAdminDevices(AdminNotification $notification): array
     {
         $query = User::where('type', 'admin')->where(fn ($q) => $q->where('is_blocked', false)->orWhereNull('is_blocked'));

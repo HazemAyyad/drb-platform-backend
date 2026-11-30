@@ -42,6 +42,11 @@ class TaskHandlers
         foreach ($spec['requires'] ?? [] as $provider) {
             app(IntegrationConnections::class)->require($store->id, $provider);
         }
+        if (ScheduledNotificationCommands::handles($run->task)) {
+            app(ScheduledNotificationCommands::class)->execute($store, $run->task);
+
+            return;
+        }
         if ($run->task === 'employees:dispatch-operational-reminders') {
             app(RuntimeScope::class)->run($store, fn ($db) => $db->transaction(function () {
                 $stats = app(EmployeeReminderService::class)->sendDueNotifications();
