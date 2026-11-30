@@ -34,16 +34,18 @@ class AdditionalSchemaSourceTest(unittest.TestCase):
             target=Path(directory)/'backup.rtb'
             sftp=MagicMock();sftp.lstat.return_value=SimpleNamespace(st_mode=stat.S_IFREG|0o600,st_size=len(data))
             sftp.normalize.side_effect=lambda value:value
-            sftp.getfo.side_effect=lambda remote,stream,**kwargs:stream.write(data)
+            ssh=MagicMock();output=io.BytesIO(data);output.channel=MagicMock();output.channel.recv_exit_status.return_value=0
+            ssh.exec_command.return_value=(MagicMock(),output,MagicMock())
             with patch.object(snapshot,'LOCAL_RECOVERY',target),patch('sys.stdout',new=io.StringIO()):
-                snapshot.download_recovery(sftp,report)
+                snapshot.download_recovery(sftp,report,ssh)
                 self.assertTrue(report['local_copy_verified'])
                 self.assertEqual(data,target.read_bytes())
-                snapshot.download_recovery(sftp,report)
-                self.assertEqual(1,sftp.getfo.call_count)
+                snapshot.download_recovery(sftp,report,ssh)
+                self.assertEqual(1,ssh.exec_command.call_count)
+                self.assertIn('/shared/legacy-drbike-20261130/precutover-backup.rtb',ssh.exec_command.call_args.args[0])
                 target.write_bytes(b'preserve this different file')
                 with self.assertRaisesRegex(ValueError,'existing_recovery_copy_changed'):
-                    snapshot.download_recovery(sftp,report)
+                    snapshot.download_recovery(sftp,report,ssh)
                 self.assertEqual(b'preserve this different file',target.read_bytes())
 
     def test_only_exact_pending_committed_and_deployed_migration_bodies_are_accepted(self):

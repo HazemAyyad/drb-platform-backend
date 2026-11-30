@@ -42,7 +42,7 @@ def recovery_sources(release):
     return result
 
 
-def download_recovery(sftp,report):
+def download_recovery(sftp,report,ssh):
     if report.get('database')!=DATABASE or not report.get('archive_authenticated') or not report.get('all_entry_hashes_verified') \
             or type(report.get('artifact_bytes')) is not int or not 0<report['artifact_bytes']<=10*1024**3:
         raise ValueError('verified_quarantine_backup_required')
@@ -58,9 +58,16 @@ def download_recovery(sftp,report):
             raise ValueError('private_recovery_artifact_required')
         temporary=target.with_suffix('.partial-'+uuid.uuid4().hex)
         print(json.dumps({'stage':'copying_encrypted_backup','bytes':report['artifact_bytes']}),flush=True)
+        incoming,output,errors=ssh.exec_command('/bin/cat '+shlex.quote(remote),timeout=60)
+        incoming.close()
+        size=0;digest=hashlib.sha256()
         with temporary.open('xb') as outgoing:
-            sftp.getfo(remote,outgoing,prefetch=True,max_concurrent_prefetch_requests=16)
-        if temporary.stat().st_size!=report['artifact_bytes'] or file_hash(temporary)!=report['artifact_sha256']:
+            while chunk:=output.read(1024*1024):
+                size+=len(chunk)
+                if size>report['artifact_bytes']:
+                    raise ValueError('recovery_download_size_changed')
+                outgoing.write(chunk);digest.update(chunk)
+        if output.channel.recv_exit_status()!=0 or size!=report['artifact_bytes'] or digest.hexdigest()!=report['artifact_sha256']:
             raise ValueError('recovery_download_checksum_changed')
         temporary.rename(target)
     if target.stat().st_size!=report['artifact_bytes'] or file_hash(target)!=report['artifact_sha256']:
@@ -185,7 +192,7 @@ def main():
         report = json.loads(output.read()); code = output.channel.recv_exit_status()
         if code==0 and args.action=='recovery-backup':
             with client.open_sftp() as sftp:
-                download_recovery(sftp,report)
+                download_recovery(sftp,report,client)
         args.output.write_text(json.dumps(report, indent=2), encoding='utf-8')
         print(json.dumps({k:v for k,v in report.items() if k!='table_counts'}))
         return code
