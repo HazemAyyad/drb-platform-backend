@@ -67,6 +67,7 @@ class OffsiteBackupVerificationTest extends TestCase
 
         return ['artifact' => $artifact, 'workspace' => $workspace,
             'key' => base64_encode(str_repeat('k', 32)), 'key_sha256' => hash('sha256', str_repeat('k', 32)),
+            'archive_bytes' => filesize($zipPath), 'archive_sha256' => hash_file('sha256', $zipPath),
             'artifact_bytes' => filesize($artifact), 'artifact_sha256' => hash_file('sha256', $artifact)];
     }
 
@@ -105,6 +106,19 @@ class OffsiteBackupVerificationTest extends TestCase
             $this->fail('Another store accepted.');
         } catch (\RuntimeException $error) {
             $this->assertSame('offsite_manifest_scope', $error->getMessage());
+        }
+        $this->assertSame(['.', '..'], scandir($input['workspace']));
+    }
+
+    public function test_remote_plaintext_archive_digest_must_match_the_decrypted_offsite_copy(): void
+    {
+        $input = $this->fixture();
+        $input['archive_sha256'] = str_repeat('0', 64);
+        try {
+            \obVerify($input);
+            $this->fail('Changed plaintext archive digest accepted.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('offsite_plaintext_archive_changed', $error->getMessage());
         }
         $this->assertSame(['.', '..'], scandir($input['workspace']));
     }

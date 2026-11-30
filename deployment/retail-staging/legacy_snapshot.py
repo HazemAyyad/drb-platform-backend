@@ -9,6 +9,7 @@ from pathlib import Path
 import shlex
 import sys
 import stat
+import time
 import uuid
 
 from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
@@ -65,13 +66,16 @@ def download_recovery(sftp,report,ssh,full_media=False):
             ssh.get_transport().default_window_size=64*1024*1024
         incoming,output,errors=ssh.exec_command('/bin/cat '+shlex.quote(remote),timeout=60)
         incoming.close()
-        size=0;digest=hashlib.sha256()
+        size=0;digest=hashlib.sha256();last_progress=time.monotonic()
         with temporary.open('xb') as outgoing:
             while chunk:=output.read(1024*1024):
                 size+=len(chunk)
                 if size>report['artifact_bytes']:
                     raise ValueError('recovery_download_size_changed')
                 outgoing.write(chunk);digest.update(chunk)
+                if full_media and time.monotonic()-last_progress>=45:
+                    print(json.dumps({'stage':'copying_encrypted_backup','received_bytes':size,'total_bytes':report['artifact_bytes']}),flush=True)
+                    last_progress=time.monotonic()
         if output.channel.recv_exit_status()!=0 or size!=report['artifact_bytes'] or digest.hexdigest()!=report['artifact_sha256']:
             raise ValueError('recovery_download_checksum_changed')
         temporary.rename(target)

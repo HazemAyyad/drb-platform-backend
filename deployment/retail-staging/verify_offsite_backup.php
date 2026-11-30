@@ -42,6 +42,10 @@ function obVerify(array $input): array
     $opened = false;
     try {
         (new BackupCipher)->decrypt($artifact, $plain);
+        if (isset($input['archive_sha256'])) {
+            obAssert(is_int($input['archive_bytes'] ?? null) && filesize($plain) === $input['archive_bytes']
+                && is_string($input['archive_sha256']) && hash_file('sha256', $plain) === $input['archive_sha256'], 'offsite_plaintext_archive_changed');
+        }
         obAssert($zip->open($plain) === true, 'offsite_zip_invalid');
         $opened = true;
         $manifest = json_decode($zip->getFromName('manifest.json', 4 * 1024 * 1024) ?: '', true, 64, JSON_THROW_ON_ERROR);

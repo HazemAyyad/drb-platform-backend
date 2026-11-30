@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import uuid
 
 import private_backup_key
@@ -40,8 +41,16 @@ def verify(artifact, report):
     workspace = private_workspace()
     payload = dict(artifact=artifact.as_posix(), workspace=workspace.as_posix(), key=key,
                    key_sha256=KEY_SHA256, artifact_sha256=report['artifact_sha256'], artifact_bytes=report['artifact_bytes'])
+    if 'archive_sha256' in report:
+        payload.update(archive_sha256=report['archive_sha256'],archive_bytes=report['archive_bytes'])
     php = os.environ.get('RETAIL_PHP_BINARY', 'C:/laragon/bin/php/php-8.3.33-Win32-vs16-x64/php.exe')
     try:
+        # RTPB1 only adds framing/authentication bytes to the ZIP; it cannot
+        # make its plaintext ZIP larger than the ciphertext file.
+        if type(report['artifact_bytes']) is not int or not 0<report['artifact_bytes']<=11*1024**3:
+            raise ValueError('offsite_artifact_size_invalid')
+        if shutil.disk_usage(workspace).free < report['artifact_bytes']+1024**3:
+            raise ValueError('offsite_verification_disk_space_required')
         result = subprocess.run([php, '-d', 'extension=zip', str(Path(__file__).with_suffix('.php'))],
                                 input=json.dumps(payload), capture_output=True, encoding='utf-8', timeout=7200,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
