@@ -18,10 +18,10 @@ class AdditionalSchemaSourceTest(unittest.TestCase):
         self.assertNotIn(b'__RECOVERY_HASH__',source)
         self.assertIn(digest.encode(),source)
 
-    def test_recovery_requires_both_exact_deployed_implementations(self):
+    def test_recovery_requires_all_three_exact_deployed_implementations(self):
         digest=hashlib.sha256(b'reviewed').hexdigest()
         with patch.object(snapshot,'git',return_value=b'reviewed'),patch.object(snapshot,'expected_hash',return_value=digest):
-            self.assertEqual(2,len(snapshot.recovery_sources({})))
+            self.assertEqual(3,len(snapshot.recovery_sources({})))
         with patch.object(snapshot,'git',return_value=b'unreviewed'),patch.object(snapshot,'expected_hash',return_value=digest):
             with self.assertRaisesRegex(ValueError,'deploy_exact_recovery_source_first'):
                 snapshot.recovery_sources({})

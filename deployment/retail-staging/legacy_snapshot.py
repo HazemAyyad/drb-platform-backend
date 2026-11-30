@@ -16,6 +16,7 @@ from deploy_runtime import git, validate_manifest, expected_hash
 
 DATABASE = 'u227071417_rp_drbike_new'
 LOCAL_RECOVERY = Path('F:/retail-platform-build-cache/tenant-backups/drbike-new-precutover-20261130.rtb')
+LOCAL_FULL_MEDIA = Path('F:/retail-platform-build-cache/tenant-backups/drbike-new-full-media-20261130.rtb')
 
 
 def file_hash(path):
@@ -34,7 +35,8 @@ def operator_sources():
 
 def recovery_sources(release):
     result={}
-    for path in ['app/Tenancy/Operations/MysqlSnapshot.php','app/Tenancy/Operations/BackupCipher.php']:
+    for path in ['app/Tenancy/Operations/MysqlSnapshot.php','app/Tenancy/Operations/BackupCipher.php',
+                 'app/Tenancy/Operations/StreamingBackupArchive.php']:
         digest=hashlib.sha256(git('show','HEAD:'+path)).hexdigest()
         if expected_hash(release,path)!=digest:
             raise ValueError('deploy_exact_recovery_source_first')
@@ -42,22 +44,25 @@ def recovery_sources(release):
     return result
 
 
-def download_recovery(sftp,report,ssh):
-    if report.get('database')!=DATABASE or not report.get('archive_authenticated') or not report.get('all_entry_hashes_verified') \
+def download_recovery(sftp,report,ssh,full_media=False):
+    valid=report.get('streamed_inputs_verified') is True if full_media else report.get('archive_authenticated') and report.get('all_entry_hashes_verified')
+    if report.get('database')!=DATABASE or not valid \
             or type(report.get('artifact_bytes')) is not int or not 0<report['artifact_bytes']<=10*1024**3:
         raise ValueError('verified_quarantine_backup_required')
-    target=LOCAL_RECOVERY
+    target=LOCAL_FULL_MEDIA if full_media else LOCAL_RECOVERY
     if target.is_symlink() or not target.parent.is_dir() or target.parent.resolve()!=target.parent \
             or not target.resolve().is_relative_to(Path('F:/retail-platform-build-cache/tenant-backups').resolve()):
         raise ValueError('private_recovery_copy_required')
     if not target.exists():
-        remote=PRIVATE+'/shared/legacy-drbike-20261130/precutover-backup.rtb'
+        remote=PRIVATE+'/shared/legacy-drbike-20261130/'+('full-media-backup.rtb' if full_media else 'precutover-backup.rtb')
         info=sftp.lstat(remote)
         if not stat.S_ISREG(info.st_mode) or info.st_size!=report['artifact_bytes'] \
                 or sftp.normalize(remote.rsplit('/',1)[0])!=remote.rsplit('/',1)[0]:
             raise ValueError('private_recovery_artifact_required')
         temporary=target.with_suffix('.partial-'+uuid.uuid4().hex)
         print(json.dumps({'stage':'copying_encrypted_backup','bytes':report['artifact_bytes']}),flush=True)
+        if full_media:
+            ssh.get_transport().default_window_size=64*1024*1024
         incoming,output,errors=ssh.exec_command('/bin/cat '+shlex.quote(remote),timeout=60)
         incoming.close()
         size=0;digest=hashlib.sha256()
@@ -92,14 +97,18 @@ def schema_payload(snapshot, release):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','recovery-backup','recovery-restore'])
+    parser.add_argument('action', choices=['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','recovery-backup','recovery-restore','recovery-media-backup'])
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--snapshot', type=Path)
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--release', type=Path)
     parser.add_argument('--account-free-bytes',type=int,help='Current account quota free space from hPanel, never filesystem df')
+    parser.add_argument('--streamed-offsite',action='store_true',help='Reserve one streamed encrypted archive; verify the complete archive on F')
+    parser.add_argument('--download-full-media',action='store_true',help='Download and deeply verify the complete encrypted media backup on F')
     args = parser.parse_args()
     payload=dict(action=args.action)
+    if args.download_full_media and args.action!='recovery-media-backup':
+        raise ValueError('full_media_download_scope_required')
     if args.account_free_bytes is not None:
         if args.account_free_bytes<0: raise ValueError('invalid_account_quota')
         payload['account_free_bytes']=args.account_free_bytes
@@ -114,7 +123,15 @@ def main():
                 or args.archive.stat().st_size!=payload['snapshot']['gzip_bytes'] \
                 or hashlib.sha256(args.archive.read_bytes()).hexdigest()!=payload['snapshot']['gzip_sha256']:
             raise ValueError('validated_archive_required')
-    if args.action.startswith(('schema-','recovery-')) or args.action=='identity-plan':
+    if args.streamed_offsite:
+        if args.action not in ['readiness','copy-employee-media']:
+            raise ValueError('streamed_media_copy_scope_required')
+        proof=json.loads(Path('F:/retail-platform-build-cache/phase9-logs/drbike-new-offsite-verified-20261130.json').read_text(encoding='utf-8'))
+        if proof.get('artifact_sha256')!='80a2df7d5fe9226f4e1c610950a612f5c647eae1a452e56184dfaa776666095b' \
+                or proof.get('all_entry_hashes_verified') is not True or proof.get('database_connection_opened') is not False:
+            raise ValueError('successful_file_only_offsite_verification_required')
+        payload.update(backup_storage_mode='streamed-offsite',offsite_proof=proof)
+    if args.action.startswith(('schema-','recovery-')) or args.action=='identity-plan' or args.streamed_offsite:
         if not args.release:
             raise ValueError('claimed_release_required')
         payload['release']=json.loads(args.release.read_text(encoding='utf-8'))
@@ -131,6 +148,8 @@ def main():
             if not LOCAL_RECOVERY.is_file() or LOCAL_RECOVERY.is_symlink():
                 raise ValueError('offsite_encrypted_copy_required')
             payload['offsite_sha256']=file_hash(LOCAL_RECOVERY)
+    elif args.streamed_offsite:
+        payload['recovery_sources']=recovery_sources(payload['release'])
     private = json.load(sys.stdin)
     if private.get('username') != 'u227071417' or private.get('database', {}).get('name') != DATABASE \
             or private['database'].get('username') != DATABASE:
@@ -194,9 +213,18 @@ def main():
         incoming.write(json.dumps(payload))
         incoming.flush(); incoming.channel.shutdown_write()
         report = json.loads(output.read()); code = output.channel.recv_exit_status()
+        args.output.write_text(json.dumps(report, indent=2), encoding='utf-8')
         if code==0 and args.action=='recovery-backup':
             with client.open_sftp() as sftp:
                 download_recovery(sftp,report,client)
+        if code==0 and args.action=='recovery-media-backup' and args.download_full_media:
+            with client.open_sftp() as sftp:
+                download_recovery(sftp,report,client,full_media=True)
+            import verify_offsite_backup
+            verified=verify_offsite_backup.verify(LOCAL_FULL_MEDIA,report)
+            if verified['file_count']!=report['file_count'] or verified['table_count']!=report['table_count']:
+                raise ValueError('full_media_offsite_scope_changed')
+            report.update(verified,offsite_verification_required=False)
         args.output.write_text(json.dumps(report, indent=2), encoding='utf-8')
         print(json.dumps({k:v for k,v in report.items() if k!='table_counts'}))
         return code

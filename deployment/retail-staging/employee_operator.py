@@ -11,7 +11,7 @@ from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
 from deploy_runtime import EMPLOYEE_MIGRATIONS, git, validate_manifest, expected_hash
 
 BACKUP_SOURCES = ['app/Tenancy/Operations/'+name+'.php' for name in
-                  ['TenantBackup','TenantOperations','MysqlSnapshot','BackupCipher','TenantDatabaseAllocator','TenantFiles','StoreOperationLock','TenantExecution']]+['config/tenant_operations.php']
+                  ['TenantBackup','TenantOperations','MysqlSnapshot','BackupCipher','StreamingBackupArchive','TenantDatabaseAllocator','TenantFiles','StoreOperationLock','TenantExecution']]+['config/tenant_operations.php']
 BACKUP_STORES = {'doctor_bike_preview':'11111111-1111-4111-8111-111111111111',
                  'altamayoz_preview':'33333333-3333-4333-8333-333333333333'}
 

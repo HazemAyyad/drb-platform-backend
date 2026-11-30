@@ -46,7 +46,7 @@ function epDumpClient(): ?array {
 }
 function epBackupSources(array $input, string $release): void {
     $names=array_map(fn($name)=>'app/Tenancy/Operations/'.$name.'.php',
-        ['TenantBackup','TenantOperations','MysqlSnapshot','BackupCipher','TenantDatabaseAllocator','TenantFiles','StoreOperationLock','TenantExecution']);
+        ['TenantBackup','TenantOperations','MysqlSnapshot','BackupCipher','StreamingBackupArchive','TenantDatabaseAllocator','TenantFiles','StoreOperationLock','TenantExecution']);
     $names[]='config/tenant_operations.php';
     epAssert(array_keys($input['backup_sources']??[])===$names,'backup_source_scope');
     foreach($input['backup_sources'] as $name=>$digest) epAssert(is_file($release.'/'.$name) && !is_link($release.'/'.$name)

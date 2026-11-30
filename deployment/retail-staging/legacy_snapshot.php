@@ -140,7 +140,7 @@ function lsSchema(PDO $db, array $manifest, array $input, string $directory): ar
     lsSave($directory.'/schema-complete.json',$report);
     return $report;
 }
-function lsReadiness(PDO $db, string $directory, bool $copy=false, ?int $accountFreeBytes=null): array {
+function lsReadiness(PDO $db, string $directory, bool $copy=false, ?int $accountFreeBytes=null, bool $streamedOffsite=false): array {
     $types=$db->query('SELECT type,COUNT(*) AS total FROM users GROUP BY type')->fetchAll(PDO::FETCH_ASSOC);
     $staff=$db->query("SELECT id,email,password,type,is_blocked,deleted_at FROM users WHERE type IN ('admin','employee','inventory') ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
     $summary=['staff'=>count($staff),'active'=>0,'blocked_or_deleted'=>0,'invalid_email'=>0,
@@ -223,9 +223,11 @@ function lsReadiness(PDO $db, string $directory, bool $copy=false, ?int $account
     // Reserve the current full-backup verification peak as well as room for
     // the original site's normal writes. df is not the shared account quota.
     $requiredFree=$additional+3*($bytes+150*1024*1024)+2*1024*1024*1024;
+    if($streamedOffsite)$requiredFree=$additional+(int)ceil($bytes*1.02)+150*1024*1024+2*1024*1024*1024;
     $copied=0;
     if($copy) {
         lsAssert($missing===0 && $ambiguous===0,'complete_media_sources_required');
+        lsAssert($unresolved===0,'resolved_media_values_required');
         if($bytes>1024*1024*1024) {
             lsAssert($accountFreeBytes!==null && $accountFreeBytes>=$requiredFree,'verified_account_quota_headroom_required');
         }
@@ -276,7 +278,9 @@ function lsReadiness(PDO $db, string $directory, bool $copy=false, ?int $account
     return ['user_type_counts'=>$types,'identity_readiness'=>$summary,'employee_media'=>['unique_references'=>count($references),
         'existing'=>$existing,'missing'=>$missing,'ambiguous'=>$ambiguous,'unresolved_values'=>$unresolved,
         'unresolved_shapes'=>$unresolvedShapes,'source_bytes'=>$bytes,'private_copies_verified'=>$copied,
-        'additional_copy_bytes'=>$additional,'required_account_free_bytes'=>$requiredFree],
+        'additional_copy_bytes'=>$additional,'required_account_free_bytes'=>$requiredFree,
+        'backup_storage_mode'=>$streamedOffsite?'streamed-offsite':'server-full-verification',
+        'full_archive_offsite_verification_required'=>$streamedOffsite],
         'original_files_read_only'=>true,'central_identities_changed'=>false,'application_bound'=>false];
 }
 function lsIdentityPlan(PDO $db, array $input, string $directory): array {
@@ -346,7 +350,7 @@ $stage='input';
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
     $action=$input['action']??'';
-    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','recovery-backup','recovery-restore'],true), 'action_rejected');
+    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','recovery-backup','recovery-restore','recovery-media-backup'],true), 'action_rejected');
     lsAssert(realpath(LS_ROOT.'/shared') === LS_ROOT.'/shared', 'private_root_required');
     $scope = json_decode(file_get_contents(LS_ROOT.'/scope.json'), true, 16, JSON_THROW_ON_ERROR);
     lsAssert($scope === ['schema'=>1, 'domain'=>'retail-platform.dr-bike.shop',
@@ -403,7 +407,18 @@ try {
     if(in_array($action,['readiness','copy-employee-media'],true)) {
         lsAssert(is_file($directory.'/schema-complete.json') && !is_link($directory.'/schema-complete.json'),'completed_additional_schema_required');
         $quota=$input['account_free_bytes']??null;lsAssert($quota===null || is_int($quota) && $quota>=0,'invalid_account_quota');
-        $stage=$action;echo json_encode(array_replace($report,lsReadiness($db,$directory,$action==='copy-employee-media',$quota)),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
+        $streamed=($input['backup_storage_mode']??'')==='streamed-offsite';
+        if($streamed) {
+            $helper=__DIR__.'/snapshot-recovery-'.LS_RECOVERY_HELPER.'.php';
+            lsAssert(is_file($helper) && !is_link($helper) && hash_file('sha256',$helper)===LS_RECOVERY_HELPER,'recovery_helper_changed');
+            require $helper;lsRecoverySources($input);
+            $proof=$input['offsite_proof']??[];
+            $saved=json_decode(file_get_contents($directory.'/precutover-backup.json'),true,64,JSON_THROW_ON_ERROR);
+            lsAssert(($proof['artifact_sha256']??null)===$saved['artifact_sha256'] && ($proof['artifact_bytes']??null)===$saved['artifact_bytes']
+                && ($proof['all_entry_hashes_verified']??false)===true && ($proof['archive_authenticated']??false)===true
+                && ($proof['database_connection_opened']??null)===false,'successful_offsite_verification_required');
+        }
+        $stage=$action;echo json_encode(array_replace($report,lsReadiness($db,$directory,$action==='copy-employee-media',$quota,$streamed)),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
     }
     if(str_starts_with($action,'schema-')) {
         lsAssert(is_file($claim) && !is_link($claim) && is_file($complete) && !is_link($complete),'completed_import_required');

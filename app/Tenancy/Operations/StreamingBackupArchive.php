@@ -43,12 +43,15 @@ final class StreamingBackupArchive
         $digest = hash_init('sha256');
         $bytes = 0;
         $stream = new FnStream([
-            'read' => static function (int $length) use ($input, $digest, &$bytes): string {
+            'read' => static function (int $length) use ($input, $digest, &$bytes, $metadata): string {
                 $data = fread($input, $length);
                 if ($data === false) {
                     throw new OperationFailed('backup_read_failed');
                 }
                 $bytes += strlen($data);
+                if ($bytes > $metadata['bytes']) {
+                    throw new OperationFailed('snapshot_changed_or_too_large');
+                }
                 hash_update($digest, $data);
 
                 return $data;

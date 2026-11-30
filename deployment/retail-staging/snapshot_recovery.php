@@ -43,18 +43,72 @@ function lsRecoveryZip(ZipArchive $zip, array $manifest, ?string $extract=null):
         lsAssert($size===$metadata['bytes'] && hash_final($digest)===$metadata['sha256'],'backup_entry_checksum_changed');
     }
 }
-function lsRecovery(PDO $db, array $profile, array $input, string $directory): array {
+function lsRecoverySources(array $input): string {
     $release=$input['release']['private_release']??'';
     lsAssert(preg_match('~^'.preg_quote(LS_ROOT,'~').'/releases/[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}-[a-f0-9]{8}$~D',$release)===1
         && realpath($release)===$release,'claimed_release_required');
     lsAssert(json_decode(file_get_contents($release.'/staging-release.json'),true,64,JSON_THROW_ON_ERROR)===$input['release'],'release_manifest_mismatch');
     $active=json_decode(file_get_contents(LS_ROOT.'/shared/active-release.json'),true,16,JSON_THROW_ON_ERROR);
     lsAssert(($active['release']??'')===basename($release),'active_release_changed');
-    $sources=['app/Tenancy/Operations/MysqlSnapshot.php','app/Tenancy/Operations/BackupCipher.php'];
+    $sources=['app/Tenancy/Operations/MysqlSnapshot.php','app/Tenancy/Operations/BackupCipher.php',
+        'app/Tenancy/Operations/StreamingBackupArchive.php'];
     lsAssert(array_keys($input['recovery_sources']??[])===$sources,'recovery_source_scope');
     foreach($sources as $source)lsAssert(is_file($release.'/'.$source) && !is_link($release.'/'.$source)
         && hash_file('sha256',$release.'/'.$source)===$input['recovery_sources'][$source],'recovery_source_changed');
     require_once $release.'/vendor/autoload.php';
+    lsAssert(class_exists(ZipStream\ZipStream::class) && class_exists(GuzzleHttp\Psr7\FnStream::class),'streaming_backup_dependencies_required');
+    return $release;
+}
+function lsStreamedMediaBackup(PDO $db, array $profile, array $input, string $directory,
+    App\Tenancy\Operations\MysqlSnapshot $snapshot, array $connection): array {
+    $artifact=$directory.'/full-media-backup.rtb';$receipt=$directory.'/full-media-backup.json';
+    $mediaPath=$directory.'/employee-media-complete.json';
+    lsAssert(is_file($mediaPath) && !is_link($mediaPath),'prepared_media_receipt_required');
+    $files=json_decode(file_get_contents($mediaPath),true,64,JSON_THROW_ON_ERROR);
+    $mediaHash=hash_file('sha256',$mediaPath);$bytes=array_sum(array_column($files,'bytes'));
+    lsAssert(count($files)===2853 && $bytes===9136792130,'complete_audited_employee_media_required');
+    if(!is_file($receipt)) {
+        lsAssert(!file_exists($artifact),'unregistered_full_backup_requires_review');
+        $required=(int)ceil($bytes*1.02)+150*1024*1024+2*1024*1024*1024;
+        lsAssert(is_int($input['account_free_bytes']??null) && $input['account_free_bytes']>=$required,
+            'verified_account_quota_headroom_required');
+        $workspace=$directory.'/full-media-export';
+        lsAssert(!file_exists($workspace) && mkdir($workspace,0700),'new_full_media_workspace_required');
+        $before=lsRecoveryState($db);lsCounts($db,$input['snapshot'],true);
+        try {$sql=$snapshot->export($connection,$workspace);}finally{if(is_file($workspace.'/client.cnf'))unlink($workspace.'/client.cnf');}
+        lsAssert(filesize($sql)<=150*1024*1024,'review_sql_backup_budget');
+        $db=lsConnect($profile);lsAssert(lsRecoveryState($db)===$before,'database_changed_during_backup');
+        $manifest=['format'=>1,'store_id'=>'11111111-1111-4111-8111-111111111111','backup_id'=>$input['backup_id'],
+            'purpose'=>'unbound_employee_migration_rehearsal','database_sha256'=>hash_file('sha256',$sql),'database_bytes'=>filesize($sql),
+            'table_counts'=>array_map(fn($table)=>$table['rows'],$before),'table_checksums'=>array_map(fn($table)=>$table['checksum'],$before),
+            'migrations'=>$db->query('SELECT migration FROM migrations ORDER BY migration')->fetchAll(PDO::FETCH_COLUMN),'files'=>[]];
+        foreach($files as $name=>$metadata) {
+            lsAssert(!str_contains($name,'..') && !str_contains($name,'\\') && !str_contains($name,':')
+                && !str_starts_with($name,'/') && !str_contains($name,"\0"),'prepared_media_path_scope');
+            $manifest['files']['employee-media/'.$name]=$metadata;
+        }
+        $archive=(new App\Tenancy\Operations\StreamingBackupArchive)->create($artifact,$manifest,$sql,
+            fn(string $name)=>$directory.'/files/'.$name);
+        lsAssert(hash_file('sha256',$mediaPath)===$mediaHash && lsRecoveryState(lsConnect($profile))===$before,
+            'snapshot_changed_during_full_backup');
+        $saved=['database'=>LS_DATABASE,'source_sha256'=>$input['snapshot']['source_sha256'],'media_receipt_sha256'=>$mediaHash,
+            'artifact_sha256'=>hash_file('sha256',$artifact),'artifact_bytes'=>filesize($artifact),
+            'manifest'=>$manifest,'state'=>$before,'created_at'=>gmdate(DATE_ATOM)]+$archive;
+        lsSave($receipt,$saved);
+    }
+    lsAssert(is_file($artifact) && !is_link($artifact) && !is_link($receipt),'regular_full_backup_required');
+    $saved=json_decode(file_get_contents($receipt),true,64,JSON_THROW_ON_ERROR);
+    lsAssert($saved['database']===LS_DATABASE && $saved['source_sha256']===$input['snapshot']['source_sha256']
+        && $saved['media_receipt_sha256']===$mediaHash && $saved['artifact_bytes']===filesize($artifact)
+        && $saved['artifact_sha256']===hash_file('sha256',$artifact),'full_media_backup_changed');
+    return ['database'=>LS_DATABASE,'artifact_sha256'=>$saved['artifact_sha256'],'artifact_bytes'=>$saved['artifact_bytes'],
+        'archive_sha256'=>$saved['archive_sha256'],'archive_bytes'=>$saved['archive_bytes'],
+        'file_count'=>count($saved['manifest']['files']),'table_count'=>count($saved['state']),
+        'streamed_inputs_verified'=>true,'offsite_verification_required'=>true,'restore_executed'=>false,
+        'application_bound'=>false,'original_database_used'=>false];
+}
+function lsRecovery(PDO $db, array $profile, array $input, string $directory): array {
+    $release=lsRecoverySources($input);
     $env=Dotenv\Dotenv::parse(file_get_contents($release.'/.env'));
     lsAssert(($env['APP_ENV']??'')==='staging' && ($env['PLATFORM_MODE']??'')==='platform'
         && ($env['PLATFORM_DB_HOST']??'')==='localhost' && ($env['PLATFORM_DB_DATABASE']??'')==='u227071417_rp_central'
@@ -74,6 +128,7 @@ function lsRecovery(PDO $db, array $profile, array $input, string $directory): a
         'dump_binary'=>'/usr/bin/mariadb-dump','mysql_binary'=>'/usr/bin/mariadb','process_timeout'=>1800]]));
     $cipher=new App\Tenancy\Operations\BackupCipher;$snapshot=new App\Tenancy\Operations\MysqlSnapshot;
     $connection=['host'=>'localhost','port'=>3306,'database'=>LS_DATABASE,'username'=>LS_DATABASE,'password'=>$profile['password']];
+    if($input['action']==='recovery-media-backup')return lsStreamedMediaBackup($db,$profile,$input,$directory,$snapshot,$connection);
     $artifact=$directory.'/precutover-backup.rtb';$receipt=$directory.'/precutover-backup.json';
     if(!is_file($receipt)) {
         lsAssert($input['action']==='recovery-backup' && !file_exists($artifact),'completed_quarantine_backup_required');

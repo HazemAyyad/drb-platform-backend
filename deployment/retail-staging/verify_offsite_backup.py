@@ -31,20 +31,14 @@ def private_workspace():
     return path
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--artifact', type=Path, required=True)
-    parser.add_argument('--receipt', type=Path, required=True)
-    parser.add_argument('--output', type=Path, required=True)
-    args = parser.parse_args()
-    if args.artifact.parent != ROOT or args.artifact.is_symlink() or not args.artifact.is_file():
+def verify(artifact, report):
+    if artifact.parent != ROOT or artifact.is_symlink() or not artifact.is_file():
         raise ValueError('offsite_artifact_required')
-    report = json.loads(args.receipt.read_text(encoding='utf-8'))
     key = private_backup_key.load()
     if private_backup_key.validate(key) != KEY_SHA256:
         raise ValueError('protected_backup_key_mismatch')
     workspace = private_workspace()
-    payload = dict(artifact=args.artifact.as_posix(), workspace=workspace.as_posix(), key=key,
+    payload = dict(artifact=artifact.as_posix(), workspace=workspace.as_posix(), key=key,
                    key_sha256=KEY_SHA256, artifact_sha256=report['artifact_sha256'], artifact_bytes=report['artifact_bytes'])
     php = os.environ.get('RETAIL_PHP_BINARY', 'C:/laragon/bin/php/php-8.3.33-Win32-vs16-x64/php.exe')
     try:
@@ -53,13 +47,22 @@ def main():
                                 creationflags=subprocess.CREATE_NO_WINDOW)
         if result.returncode != 0:
             raise ValueError('offsite_backup_verification_failed')
-        verified = json.loads(result.stdout)
-        args.output.write_text(json.dumps(verified, indent=2)+'\n', encoding='utf-8')
-        print(json.dumps(verified))
+        return json.loads(result.stdout)
     finally:
         # Never recursively delete: PHP removes its one private plaintext ZIP.
         if workspace.exists() and not any(workspace.iterdir()):
             workspace.rmdir()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--artifact', type=Path, required=True)
+    parser.add_argument('--receipt', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    verified = verify(args.artifact, json.loads(args.receipt.read_text(encoding='utf-8')))
+    args.output.write_text(json.dumps(verified, indent=2)+'\n', encoding='utf-8')
+    print(json.dumps(verified))
 
 
 if __name__ == '__main__':
