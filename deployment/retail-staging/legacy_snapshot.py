@@ -1,0 +1,106 @@
+"""Operate only the user's separately supplied, quarantined DRB snapshot database.
+
+SSH/database credentials arrive on stdin. No credential arguments or report values.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shlex
+import sys
+import stat
+
+from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
+
+DATABASE = 'u227071417_rp_drbike_new'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=['preflight','import','verify'])
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--snapshot', type=Path)
+    parser.add_argument('--archive', type=Path)
+    args = parser.parse_args()
+    payload=dict(action=args.action)
+    if args.action!='preflight':
+        if not args.snapshot:
+            raise ValueError('validated_manifest_required')
+        payload['snapshot']=json.loads(args.snapshot.read_text(encoding='utf-8'))
+        if payload['snapshot'].get('source_sha256')!='2b0efafe9de55384a7fbf0d1e01160b9ad77a406fe285197f973297b27aa48b3':
+            raise ValueError('pinned_snapshot_required')
+    if args.action=='import':
+        if not args.archive or args.archive.is_symlink() or not args.archive.is_file() \
+                or args.archive.stat().st_size!=payload['snapshot']['gzip_bytes'] \
+                or hashlib.sha256(args.archive.read_bytes()).hexdigest()!=payload['snapshot']['gzip_sha256']:
+            raise ValueError('validated_archive_required')
+    private = json.load(sys.stdin)
+    if private.get('username') != 'u227071417' or private.get('database', {}).get('name') != DATABASE \
+            or private['database'].get('username') != DATABASE:
+        raise ValueError('named_quarantine_required')
+    source = Path(__file__).with_suffix('.php').read_bytes()
+    target = PRIVATE+'/shared/legacy-snapshot-'+hashlib.sha256(source).hexdigest()+'.php'
+    import paramiko
+    client = paramiko.SSHClient()
+    client.load_host_keys(str(Path.home()/'.ssh/known_hosts'))
+    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    try:
+        client.connect('147.93.54.40', port=65002, username=private['username'],
+                       password=private.pop('password'), look_for_keys=False, allow_agent=False,
+                       timeout=25, banner_timeout=45, auth_timeout=30)
+        with client.open_sftp() as sftp:
+            if sftp.normalize(PRIVATE+'/shared') != PRIVATE+'/shared':
+                raise ValueError('private_root_required')
+            with sftp.open(PRIVATE+'/scope.json', 'rb') as stream:
+                if json.load(stream) != dict(schema=1, domain=DOMAIN, public_root=PUBLIC):
+                    raise ValueError('scope_mismatch')
+            try:
+                with sftp.open(target, 'rb') as stream:
+                    if stream.read() != source:
+                        raise ValueError('operator_source_changed')
+            except FileNotFoundError:
+                write_new(sftp, target, source, 0o600)
+            if args.action in ['import','verify']:
+                directory=PRIVATE+'/shared/legacy-drbike-20261130'
+                try:
+                    info=sftp.lstat(directory)
+                    if not stat.S_ISDIR(info.st_mode) or sftp.normalize(directory)!=directory:
+                        raise ValueError('private_snapshot_directory_required')
+                except FileNotFoundError:
+                    if args.action!='import': raise
+                    sftp.mkdir(directory,0o700)
+                if args.action=='import':
+                    remote=directory+'/validated.sql.gz'
+                    try:
+                        info=sftp.lstat(remote)
+                        if not stat.S_ISREG(info.st_mode) or info.st_size!=payload['snapshot']['gzip_bytes']:
+                            raise ValueError('existing_private_archive_changed')
+                        digest=hashlib.sha256()
+                        with sftp.open(remote,'rb') as stream:
+                            while chunk:=stream.read(1024*1024): digest.update(chunk)
+                        if digest.hexdigest()!=payload['snapshot']['gzip_sha256']:
+                            raise ValueError('existing_private_archive_changed')
+                    except FileNotFoundError:
+                        # Exclusive mode, private umask/chmod before writing row data.
+                        with sftp.open(remote,'wx') as outgoing, args.archive.open('rb') as incoming:
+                            sftp.chmod(remote,0o600)
+                            while chunk:=incoming.read(1024*1024): outgoing.write(chunk)
+        incoming, output, _ = client.exec_command('/opt/alt/php83/usr/bin/php -d display_errors=0 -d log_errors=0 '
+                                                +shlex.quote(target), timeout=1800)
+        payload['database']=private.pop('database')
+        incoming.write(json.dumps(payload))
+        incoming.flush(); incoming.channel.shutdown_write()
+        report = json.loads(output.read()); code = output.channel.recv_exit_status()
+        args.output.write_text(json.dumps(report, indent=2), encoding='utf-8')
+        print(json.dumps({k:v for k,v in report.items() if k!='table_counts'}))
+        return code
+    finally:
+        client.close()
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except Exception as error:
+        print(json.dumps(dict(error='legacy_snapshot_operator_failed', type=type(error).__name__)))
+        sys.exit(3)
