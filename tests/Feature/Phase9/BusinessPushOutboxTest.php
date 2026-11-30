@@ -319,4 +319,50 @@ class BusinessPushOutboxTest extends Phase9RuntimeTestCase
         $this->assertSame('succeeded', DB::connection('platform')->table('platform_task_runs')->value('status'));
         $this->assertSame(0, DB::connection('platform')->table('platform_jobs')->count());
     }
+
+    public function test_employee_support_push_and_realtime_use_only_scoped_sessions_without_legacy_events_or_text(): void
+    {
+        config()->set('platform.storefront_support_enabled', true);
+        config()->set('platform_runtime.realtime_delivery_enabled', true);
+        app(IntegrationConnections::class)->save($this->stores['a']->id, 'pusher',
+            ['app_id' => '123', 'key' => 'synthetickey', 'secret' => 'syntheticsecret', 'cluster' => 'ap2'], true);
+        \Illuminate\Support\Facades\Event::fake([\App\Events\Support\SupportMessageCreated::class, \App\Events\Support\SupportConversationRead::class]);
+        $realtime = new class extends \App\Tenancy\Runtime\SupportRealtime {
+            public array $sent = [];
+            protected function publish(array $settings, array $channels, array $payload): void { $this->sent[] = [$channels, $payload]; }
+        };
+        $this->app->instance(\App\Tenancy\Runtime\SupportRealtime::class, $realtime);
+        $headers = ['Authorization' => 'Bearer '.$this->employeeToken, 'X-Operation-ID' => (string) Str::uuid()];
+        $created = $this->postJson('/api/platform-employee-support/conversations', ['message' => 'Sensitive private employee text'], $headers)->assertCreated();
+        $thread = $created->json('conversation.id');
+        $this->assertSame(1, $this->countRows('employee_push_outbox'));
+        $this->assertSame(0, DB::connection('platform')->table('platform_jobs')->count());
+        $this->assertCount(1, $realtime->sent);
+        [$channels, $payload] = $realtime->sent[0];
+        $this->assertCount(2, $channels); // employee and technical-support owner, never customer/other shop
+        foreach ($channels as $channel) {
+            $this->assertStringStartsWith('private-rp-v1-testing-'.$this->stores['a']->id.'-admin-', $channel);
+        }
+        $this->assertSame(['schema', 'store_id', 'event_id', 'type'], array_keys($payload));
+        $this->assertStringNotContainsString('Sensitive', json_encode($payload));
+        $this->postJson('/api/platform-employee-support/conversations/'.$thread.'/messages',
+            ['message' => 'Sensitive private support text', 'client_message_id' => (string) Str::uuid()],
+            ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Operation-ID' => (string) Str::uuid()])->assertCreated();
+        $this->assertSame(2, $this->countRows('employee_push_outbox'));
+        $this->assertSame(0, $this->countRows('employee_push_outbox', 'b'));
+        foreach ($this->anchors['a']->query('SELECT encrypted_payload FROM employee_push_outbox')->fetchAll(\PDO::FETCH_COLUMN) as $encrypted) {
+            $this->assertStringNotContainsString('Sensitive', Crypt::decryptString($encrypted));
+        }
+        \Illuminate\Support\Facades\Event::assertNotDispatched(\App\Events\Support\SupportMessageCreated::class);
+        \Illuminate\Support\Facades\Event::assertNotDispatched(\App\Events\Support\SupportConversationRead::class);
+        app(TenantExecution::class)->run($this->stores['a'], fn () => $this->assertCount(2, $realtime->recipients($this->stores['a']->id, 20, 'employee')));
+        StoreMembership::where('store_id', $this->stores['a']->id)->where('platform_user_id', $this->staff->id)->update(['status' => 'suspended']);
+        app(TenantExecution::class)->run($this->stores['a'], fn () => $this->assertCount(1, $realtime->recipients($this->stores['a']->id, 20, 'employee')));
+        try {
+            app(TenantExecution::class)->run($this->stores['a'], fn () => $realtime->recipients($this->stores['b']->id, 20, 'employee'));
+            $this->fail('A mismatched store context must not produce channels.');
+        } catch (\App\Tenancy\Operations\OperationFailed $error) {
+            $this->assertSame('support_store_context_required', $error->getMessage());
+        }
+    }
 }

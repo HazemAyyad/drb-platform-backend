@@ -45,7 +45,8 @@ final class TenantRuntime
         $release = null;
         $support = null;
         try {
-            if ($request->allFiles() !== [] && ! in_array($request->method().' '.$request->path(), EmployeePrivateMedia::UPLOAD_ROUTES, true)) {
+            if ($request->allFiles() !== [] && ! in_array($request->method().' '.$request->path(), EmployeePrivateMedia::UPLOAD_ROUTES, true)
+                && ! \App\Services\Platform\EmployeeSupportWorkspace::upload($request)) {
                 throw new TenantAccessDenied('tenant_uploads_not_available', 503);
             }
             $token = EmployeePrivateMedia::matches($request)
@@ -104,6 +105,8 @@ final class TenantRuntime
             $response = response()->json(['message' => 'تعذر التحقق من المدخلات.', 'errors' => $error->errors()], 422);
         } catch (HttpExceptionInterface $error) {
             $response = response()->json(['code' => 'tenant_request_rejected'], $error->getStatusCode());
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException) {
+            $response = response()->json(['code' => 'tenant_resource_unavailable'], 404);
         } catch (\Throwable $error) {
             Log::warning('tenant.request_failed', ['exception_type' => class_basename($error)]);
             $response = response()->json(['code' => 'tenant_request_failed', 'message' => 'تعذر تنفيذ الطلب.'], 500);

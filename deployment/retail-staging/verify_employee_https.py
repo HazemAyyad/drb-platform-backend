@@ -25,7 +25,9 @@ def main():
     parser.add_argument('--access',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--communications-only',action='store_true',help='Exercise reminders/suggestions without attendance, loans or tasks')
+    parser.add_argument('--support-only',action='store_true',help='Exercise synthetic employee help desk threads and private attachments')
     args=parser.parse_args()
+    if args.communications_only and args.support_only: raise ValueError('one_acceptance_mode_required')
     access=json.loads(args.access.read_text(encoding='utf-8-sig'))
     if access['domain']!=DOMAIN: raise ValueError('access_scope_mismatch')
     opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
@@ -99,6 +101,46 @@ def main():
             call(slug+':foreign_employee_selector_denied','/api/employee/home/data?employee_id=999',store,token=token,expected=(403,))
             call(slug+':payroll_privilege_denied','/api/payroll/employees',store,token=token,expected=(403,))
             call(slug+':foreign_store_header_denied','/api/employee/home/data',SHOPS[1-index][2],token=token,expected=(401,403))
+            if args.support_only:
+                context['token']=token
+                prefix='/api/platform-employee-support/conversations'
+                body=dict(subject='QA '+slug+' help '+run,message='Synthetic employee help message')
+                nonce=str(uuid.uuid4())
+                created=write(slug+':create_help_thread',prefix,store,body,token,nonce)
+                replay=write(slug+':replay_help_thread',prefix,store,body,token,nonce)
+                thread=created['conversation']['id']
+                first=created['support_message']['id']
+                check(slug+':same_help_thread_after_replay',created==replay)
+                own=call(slug+':own_help_thread',prefix+'/'+str(thread),store,token=token)
+                check(slug+':own_help_role',own['can_manage_support'] is False and own['conversation']['employee_id']==employee_id)
+                call(slug+':customer_inbox_excludes_employee_thread','/api/platform-support/conversations/'+str(thread),store,token=owner,expected=(404,))
+                call(slug+':legacy_help_endpoint_denied','/api/support/conversations',store,token=token,expected=(503,))
+                boundary='qa-'+uuid.uuid4().hex
+                message_id=str(uuid.uuid4())
+                multipart=('--'+boundary+'\r\nContent-Disposition: form-data; name="message"\r\n\r\nSynthetic attached help message\r\n--'+boundary+'\r\nContent-Disposition: form-data; name="client_message_id"\r\n\r\n'+message_id+'\r\n--'+boundary+'\r\nContent-Disposition: form-data; name="attachments[0]"; filename="synthetic-proof.png"\r\nContent-Type: image/png\r\n\r\n').encode()+PNG+('\r\n--'+boundary+'--\r\n').encode()
+                path=prefix+'/'+str(thread)+'/messages'
+                uploaded=call(slug+':upload_help_attachment',path,store,token=token,operation=str(uuid.uuid4()),raw=multipart,
+                              content_type='multipart/form-data; boundary='+boundary,expected=(201,))
+                url=uploaded['support_message']['attachments'][0]['url']
+                image,headers=media(slug+':private_help_attachment_read',url)
+                check(slug+':private_help_exact_bytes',image==PNG and 'no-store' in headers.get('cache-control','') and headers.get('x-content-type-options')=='nosniff')
+                retry=call(slug+':help_message_identity_replay',path,store,token=token,operation=str(uuid.uuid4()),raw=multipart,
+                           content_type='multipart/form-data; boundary='+boundary,expected=(200,))
+                check(slug+':no_duplicate_help_attachment_message',retry['replayed'] is True and retry['support_message']['id']==uploaded['support_message']['id'])
+                reply=write(slug+':owner_help_reply',path,store,dict(message='Synthetic support reply',client_message_id=str(uuid.uuid4())),owner)
+                last=reply['support_message']['id']
+                result=write(slug+':owner_partial_help_read',prefix+'/'+str(thread)+'/read',store,dict(last_seen_message_id=first),owner)
+                check(slug+':later_help_message_stays_unread',result['conversation']['support_unread_count']==1)
+                write(slug+':employee_help_read',prefix+'/'+str(thread)+'/read',store,dict(last_seen_message_id=last),token)
+                write(slug+':employee_help_typing',prefix+'/'+str(thread)+'/typing',store,dict(is_typing=True),token)
+                write(slug+':help_reaction',prefix+'/'+str(thread)+'/messages/'+str(last)+'/reaction',store,dict(reaction='👍'),token)
+                call(slug+':employee_close_help_denied',prefix+'/'+str(thread)+'/status',store,dict(status='closed'),token,
+                     method='PUT',operation=str(uuid.uuid4()),expected=(403,))
+                write(slug+':owner_close_help',prefix+'/'+str(thread)+'/status',store,dict(status='closed'),owner,method='PUT')
+                call(slug+':closed_help_send_denied',path,store,dict(message='Closed',client_message_id=str(uuid.uuid4())),token,
+                     operation=str(uuid.uuid4()),expected=(409,))
+                context.update(proof=url,thread=thread)
+                continue
             if args.communications_only:
                 context['token']=token
                 marker='QA '+slug+' communications '+run
@@ -177,6 +219,13 @@ def main():
             context.update(token=token,proof=url,qr=code)
         if args.communications_only:
             print(json.dumps(dict(complete=True,mode='communications',checks=len(checks),passed=all(c['passed'] for c in checks),real_employees_touched=False)))
+            return
+        if args.support_only:
+            call('end_first_help_session','/api/platform/auth/logout',body={},token=contexts[0]['session'])
+            contexts[0]['session']=None
+            media('revoked_help_attachment_denied',contexts[0]['proof'],expected=(404,))
+            call('second_help_store_still_available','/api/platform-employee-support/conversations/'+str(contexts[1]['thread']),contexts[1]['store'],token=contexts[1]['token'])
+            print(json.dumps(dict(complete=True,mode='employee_support',checks=len(checks),passed=all(c['passed'] for c in checks),real_employees_touched=False)))
             return
         foreign=call('cross_store_qr_denied','/api/qr-scan',contexts[1]['store'],dict(qr_data=contexts[0]['qr'],request_id=str(uuid.uuid4())),contexts[1]['token'])
         check('cross_store_qr_business_denied',foreign.get('status')=='error')

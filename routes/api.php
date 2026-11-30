@@ -151,6 +151,12 @@ Route::get('/platform-media/{store}/{token}/{path}', [\App\Http\Controllers\Plat
     ->whereUuid(['store', 'token'])->where('path', '.+');
 Route::get('/platform-realtime', [\App\Http\Controllers\API\PlatformRealtimeController::class, 'handle'])->middleware('auth:sanctum');
 Route::post('/platform-realtime/auth', [\App\Http\Controllers\API\PlatformRealtimeController::class, 'handle'])->middleware('auth:sanctum');
+Route::match(['get', 'post'], '/platform-employee-support/conversations', [\App\Http\Controllers\API\PlatformEmployeeSupportController::class, 'handle'])->middleware('auth:sanctum');
+Route::get('/platform-employee-support/conversations/unread-count', [\App\Http\Controllers\API\PlatformEmployeeSupportController::class, 'handle'])->defaults('conversation', 'unread-count')->middleware('auth:sanctum');
+Route::get('/platform-employee-support/conversations/{conversation}', [\App\Http\Controllers\API\PlatformEmployeeSupportController::class, 'handle'])->whereNumber('conversation')->middleware('auth:sanctum');
+Route::post('/platform-employee-support/conversations/{conversation}/{action}', [\App\Http\Controllers\API\PlatformEmployeeSupportController::class, 'handle'])->whereNumber('conversation')->whereIn('action', ['messages', 'read', 'typing', 'presence'])->middleware('auth:sanctum');
+Route::post('/platform-employee-support/conversations/{conversation}/messages/{message}/reaction', [\App\Http\Controllers\API\PlatformEmployeeSupportController::class, 'reaction'])->whereNumber(['conversation', 'message'])->middleware('auth:sanctum');
+Route::put('/platform-employee-support/conversations/{conversation}/{action}', [\App\Http\Controllers\API\PlatformEmployeeSupportController::class, 'handle'])->whereNumber('conversation')->where('action', 'status')->middleware('auth:sanctum');
 Route::get('/platform-support/conversations', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->middleware('auth:sanctum');
 Route::get('/platform-support/conversations/{conversation}', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->whereNumber('conversation')->middleware('auth:sanctum');
 Route::post('/platform-support/conversations/{conversation}/{action}', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->whereNumber('conversation')->whereIn('action', ['messages', 'read'])->middleware('auth:sanctum');

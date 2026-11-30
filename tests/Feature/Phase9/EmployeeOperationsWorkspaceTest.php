@@ -326,4 +326,153 @@ class EmployeeOperationsWorkspaceTest extends Phase8StorefrontTestCase
             $this->assertSame(0, $this->rows('a', $table));
         }
     }
+
+    private function employeeSupport(string $suffix = '', array $body = [], ?string $nonce = null, bool $admin = false)
+    {
+        config()->set('platform.storefront_support_enabled', true);
+
+        return $this->operation('platform-employee-support/conversations'.$suffix, $body, $nonce, admin: $admin);
+    }
+
+    public function test_employee_help_desk_is_owned_reviewable_and_separate_from_customer_and_legacy_threads(): void
+    {
+        $nonce = (string) Str::uuid();
+        $body = ['subject' => 'Synthetic help', 'message' => 'Private employee message'];
+        $created = $this->employeeSupport(body: $body, nonce: $nonce)->assertCreated();
+        $thread = $created->json('conversation.id');
+        $first = $created->json('support_message.id');
+        $this->employeeSupport(body: $body, nonce: $nonce)->assertCreated()->assertJsonPath('conversation.id', $thread);
+        $this->assertSame(1, $this->rows('a', 'support_conversations'));
+        $this->assertSame(1, $this->rows('a', 'support_messages'));
+        $this->assertSame(0, $this->rows('b', 'support_messages'));
+        $this->getJson('/api/platform-employee-support/conversations?source=employee', ['Authorization' => 'Bearer '.$this->tokens['a']])
+            ->assertOk()->assertJsonCount(1, 'conversations.data')->assertJsonPath('can_manage_support', false);
+        $this->getJson('/api/platform-employee-support/conversations/'.$thread, ['Authorization' => 'Bearer '.$this->adminToken])
+            ->assertOk()->assertJsonPath('can_manage_support', true)->assertJsonPath('messages.data.0.body', 'Private employee message');
+        $this->getJson('/api/platform-employee-support/conversations/'.$thread, ['Authorization' => 'Bearer '.$this->tokens['b']])->assertNotFound();
+        $this->getJson('/api/platform-support/conversations/'.$thread, ['Authorization' => 'Bearer '.$this->adminToken])->assertNotFound();
+        $this->getJson('/api/support/conversations', ['Authorization' => 'Bearer '.$this->tokens['a']])->assertStatus(503);
+        $reply = $this->employeeSupport('/'.$thread.'/messages', ['message' => 'Private support response', 'client_message_id' => (string) Str::uuid()], admin: true)->assertCreated();
+        $last = $reply->json('support_message.id');
+        $this->getJson('/api/platform-employee-support/conversations/unread-count', ['Authorization' => 'Bearer '.$this->tokens['a']])->assertJsonPath('unread_count', 1);
+        $this->employeeSupport('/'.$thread.'/read', ['last_seen_message_id' => $first], admin: true)->assertJsonPath('conversation.support_unread_count', 0);
+        $this->employeeSupport('/'.$thread.'/read', ['last_seen_message_id' => $last])->assertJsonPath('conversation.employee_unread_count', 0);
+        $this->postJson('/api/platform-employee-support/conversations/'.$thread.'/typing', ['is_typing' => true],
+            ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Operation-ID' => (string) Str::uuid()])->assertOk();
+        $this->getJson('/api/platform-employee-support/conversations/'.$thread, ['Authorization' => 'Bearer '.$this->adminToken])->assertJsonPath('typing.is_typing', true);
+        $this->employeeSupport('/'.$thread.'/messages/'.$last.'/reaction', ['reaction' => '👍'])->assertJsonPath('support_message.my_reaction', '👍');
+        $this->assertSame(1, $this->rows('a', 'support_message_reactions'));
+        $this->putJson('/api/platform-employee-support/conversations/'.$thread.'/status', ['status' => 'closed'],
+            ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Operation-ID' => (string) Str::uuid()])->assertForbidden();
+        $this->putJson('/api/platform-employee-support/conversations/'.$thread.'/status', ['status' => 'closed'],
+            ['Authorization' => 'Bearer '.$this->adminToken, 'X-Operation-ID' => (string) Str::uuid()])->assertOk();
+        $this->employeeSupport('/'.$thread.'/messages', ['message' => 'Closed', 'client_message_id' => (string) Str::uuid()])->assertStatus(409);
+        $this->anchors['a']->exec('UPDATE support_conversations SET employee_id=2 WHERE id='.(int) $thread);
+        $this->employeeSupport(body: $body, nonce: $nonce)->assertCreated(); // creation snapshot, not a resource mutation
+        $this->employeeSupport('/'.$thread.'/read', ['last_seen_message_id' => $last])->assertForbidden();
+        $this->getJson('/api/platform-employee-support/conversations/'.$thread, ['Authorization' => 'Bearer '.$this->tokens['a']])->assertForbidden();
+    }
+
+    private function employeeSupportProof(array $body, ?string $nonce = null, string $suffix = '')
+    {
+        config()->set('platform.storefront_support_enabled', true);
+        $file = UploadedFile::fake()->createWithContent('proof.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS2sAAAAASUVORK5CYII='));
+        try {
+            return $this->post('/api/platform-employee-support/conversations'.$suffix, $body + ['attachments' => [$file]],
+                ['Authorization' => 'Bearer '.$this->tokens['a'], 'Accept' => 'application/json', 'X-Operation-ID' => $nonce ?? (string) Str::uuid()]);
+        } finally {
+            fclose($file->tempFile);
+        }
+    }
+
+    public function test_employee_help_attachments_are_private_refresh_on_replay_and_compare_content(): void
+    {
+        $nonce = (string) Str::uuid();
+        $created = $this->employeeSupportProof(['message' => 'Image'], $nonce)->assertCreated();
+        $url = $created->json('support_message.attachments.0.url');
+        $this->assertStringStartsWith('https://platform.example/api/platform-media/', $url);
+        $this->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, no-transform, private');
+        $this->assertStringContainsString('/SupportAttachments/', $url);
+        $this->assertStringNotContainsString('https://platform.example', $this->anchors['a']->query('SELECT response_data FROM employee_operation_requests LIMIT 1')->fetchColumn());
+        $this->assertFileDoesNotExist(public_path('support/attachments/1'));
+        $this->travel(16)->minutes();
+        $this->get($url)->assertNotFound();
+        $fresh = $this->employeeSupportProof(['message' => 'Image'], $nonce)->assertCreated()->json('support_message.attachments.0.url');
+        $this->get($fresh)->assertOk();
+        $this->travelBack();
+        $thread = $created->json('conversation.id');
+        $id = (string) Str::uuid();
+        $body = ['message' => 'Attached reply', 'client_message_id' => $id];
+        $sent = $this->employeeSupportProof($body, suffix: '/'.$thread.'/messages')->assertCreated();
+        $this->employeeSupportProof($body, suffix: '/'.$thread.'/messages')->assertOk()->assertJsonPath('replayed', true)
+            ->assertJsonPath('support_message.id', $sent->json('support_message.id'));
+        $this->employeeSupport('/'.$thread.'/messages', $body)->assertStatus(422);
+        $this->assertSame(2, $this->rows('a', 'support_message_attachments'));
+        $this->assertSame(0, $this->rows('b', 'support_message_attachments'));
+    }
+
+    public function test_help_ledger_failure_rolls_back_threads_notifications_and_new_private_files(): void
+    {
+        $this->anchors['a']->exec("CREATE TRIGGER reject_help BEFORE INSERT ON employee_operation_requests BEGIN SELECT RAISE(ABORT, 'synthetic-help-ledger-failure'); END");
+        $this->employeeSupportProof(['message' => 'Rollback'])->assertStatus(500);
+        foreach (['support_conversations', 'support_messages', 'support_message_attachments', 'admin_notifications'] as $table) {
+            $this->assertSame(0, $this->rows('a', $table));
+        }
+        $root = $this->mediaRoot.'/files/tenants/'.$this->stores['a']->id.'/employee-media';
+        $this->assertSame([], is_dir($root) ? File::allFiles($root) : []);
+    }
+
+    public function test_help_desk_rechecks_delegation_before_replay_and_denies_source_or_identity_injection(): void
+    {
+        config()->set('platform.storefront_support_enabled', true);
+        $this->anchors['a']->exec("INSERT INTO permissions(id,name_en) VALUES(81,'Technical Support')");
+        $this->anchors['a']->exec('INSERT INTO employee_permissions(employee_id,permission_id) VALUES(1,81)');
+        app(TenantExecution::class)->run($this->stores['a'], fn () => \App\Models\SupportConversation::forceCreate([
+            'id' => 8, 'source' => 'employee', 'employee_id' => 2, 'requester_user_id' => 3, 'status' => 'open',
+            'employee_unread_count' => 0, 'requester_unread_count' => 0, 'support_unread_count' => 0]));
+        $nonce = (string) Str::uuid();
+        $body = ['message' => 'Delegated reply', 'client_message_id' => (string) Str::uuid()];
+        $this->employeeSupport('/8/messages', $body, $nonce)->assertCreated();
+        $this->anchors['a']->exec('DELETE FROM employee_permissions WHERE permission_id=81');
+        $this->employeeSupport('/8/messages', $body, $nonce)->assertForbidden();
+        $this->assertSame(1, $this->rows('a', 'support_messages'));
+        $this->employeeSupport(body: ['message' => 'Spoof', 'employee_id' => 2])->assertForbidden();
+        $this->getJson('/api/platform-employee-support/conversations?source=online_store', ['Authorization' => 'Bearer '.$this->tokens['a']])->assertForbidden();
+        config()->set('platform.storefront_support_enabled', false);
+        $this->getJson('/api/platform-employee-support/conversations', ['Authorization' => 'Bearer '.$this->tokens['a']])->assertStatus(503);
+    }
+
+    public function test_employee_support_rejects_executable_media_without_creating_threads_or_files(): void
+    {
+        config()->set('platform.storefront_support_enabled', true);
+        $file = UploadedFile::fake()->createWithContent('attack.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+        try {
+            $this->post('/api/platform-employee-support/conversations', ['message' => 'Unsafe file', 'attachments' => [$file]],
+                ['Authorization' => 'Bearer '.$this->tokens['a'], 'Accept' => 'application/json', 'X-Operation-ID' => (string) Str::uuid()])->assertStatus(422);
+        } finally {
+            fclose($file->tempFile);
+        }
+        $this->assertSame(0, $this->rows('a', 'support_conversations'));
+        $this->assertSame(0, $this->rows('a', 'support_messages'));
+    }
+
+    public function test_help_media_type_uses_detected_content_instead_of_the_client_filename(): void
+    {
+        config()->set('platform.storefront_support_enabled', true);
+        $wav = pack('a4Va4a4VvvVVvva4V', 'RIFF', 36, 'WAVE', 'fmt ', 16, 1, 1, 8000, 16000, 2, 16, 'data', 0);
+        File::ensureDirectoryExists($this->mediaRoot);
+        $inputFile = $this->mediaRoot.'/synthetic-upload';
+        file_put_contents($inputFile, $wav);
+        // The fake factory guesses MIME from its filename; use the real detector.
+        $file = new UploadedFile($inputFile, 'misleading-image.jpg', null, UPLOAD_ERR_OK, true);
+        try {
+            $result = $this->post('/api/platform-employee-support/conversations', ['attachments' => [$file]],
+                ['Authorization' => 'Bearer '.$this->tokens['a'], 'Accept' => 'application/json', 'X-Operation-ID' => (string) Str::uuid()])
+                ->assertCreated()->assertJsonPath('support_message.message_type', 'audio')->assertJsonPath('support_message.attachments.0.type', 'audio');
+            $this->assertStringEndsWith('.wav', $result->json('support_message.attachments.0.url'));
+            $this->get($result->json('support_message.attachments.0.url'))->assertOk();
+        } finally {
+            if (is_file($inputFile)) unlink($inputFile);
+        }
+    }
 }

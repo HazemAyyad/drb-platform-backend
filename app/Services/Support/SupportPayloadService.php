@@ -105,6 +105,10 @@ final class SupportPayloadService
 
     private function attachmentUrl(SupportMessageAttachment $attachment): string
     {
+        if (config('platform.mode') === 'platform') {
+            return $attachment->disk === 'tenant-private' && str_starts_with($attachment->path, 'SupportAttachments/')
+                ? $attachment->path : '';
+        }
         if ($attachment->disk !== 'local') {
             return (string) ($attachment->url ?: Storage::disk($attachment->disk)->url($attachment->path));
         }

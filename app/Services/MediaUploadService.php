@@ -38,6 +38,7 @@ class MediaUploadService
         'audio/wav' => 'wav',
         'audio/x-wav' => 'wav',
         'application/pdf' => 'pdf',
+        'text/plain' => 'txt',
         'application/msword' => 'doc',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
         'application/vnd.ms-excel' => 'xls',

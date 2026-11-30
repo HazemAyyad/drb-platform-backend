@@ -23,7 +23,7 @@ final class EmployeePrivateMedia
 
     public const FOLDERS = ['EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
         'EmployeeSubTasks/EmployeeImages', 'EmployeeSubTasks/AdminImages', 'employeeTasksAudio',
-        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures'];
+        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments'];
 
     private const FIELDS = ['employee_image', 'employee_img', 'admin_img', 'image', 'image_url', 'image_path',
         'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'document_img', 'document_image', 'url', 'path',
@@ -131,7 +131,9 @@ final class EmployeePrivateMedia
             'image/tiff', 'image/x-ms-bmp', 'image/heic', 'image/heif',
             'video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo', 'video/x-matroska', 'video/x-ms-wmv', 'video/3gpp',
             'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/x-m4a', 'audio/aac', 'audio/x-hx-aac'], true);
-        if (! $inline && $mime !== 'application/pdf') {
+        if (! $inline && ! in_array($mime, ['application/pdf', 'text/plain', 'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], true)) {
             Log::warning('tenant.private_media_denied', ['phase' => 'media_type']);
             throw new TenantAccessDenied('private_media_unavailable', 404);
         }
@@ -144,12 +146,25 @@ final class EmployeePrivateMedia
         return $response;
     }
 
+    public function url(string $relative): string
+    {
+        $this->assertRelative($relative);
+        $context = app(TenantContext::class);
+        $token = $context->token();
+        $expiry = min(now()->timestamp + 900, $token->expires_at->timestamp);
+        $store = $context->store()->id;
+
+        return rtrim((string) config('app.url'), '/').'/api/platform-media/'.$store.'/'.$token->id.'/'.$expiry.'/'.
+            $this->signature($store, $token, $relative, $expiry).'/'.
+            implode('/', array_map('rawurlencode', explode('/', $relative)));
+    }
+
     public function rewrite(mixed $response): void
     {
         if (! $response instanceof Response && ! $response instanceof JsonResponse) {
             return;
         }
-        if ($response->getStatusCode() !== 200 || ! str_contains((string) $response->headers->get('Content-Type'), 'application/json')) {
+        if (! in_array($response->getStatusCode(), [200, 201], true) || ! str_contains((string) $response->headers->get('Content-Type'), 'application/json')) {
             return;
         }
         $context = app(TenantContext::class);
@@ -157,8 +172,7 @@ final class EmployeePrivateMedia
         if (! $context->active() || ! is_array($data)) {
             return;
         }
-        $token = $context->token();
-        $walk = function ($value, string $field = '', string $container = '') use (&$walk, $context, $token) {
+        $walk = function ($value, string $field = '', string $container = '') use (&$walk) {
             if (is_array($value)) {
                 $result = [];
                 foreach ($value as $key => $item) {
@@ -177,11 +191,7 @@ final class EmployeePrivateMedia
             if ($relative === null) {
                 return $value;
             }
-            $expiry = min(now()->timestamp + 900, $token->expires_at->timestamp);
-            $store = $context->store()->id;
-            return rtrim((string) config('app.url'), '/').'/api/platform-media/'.$store.'/'.$token->id.'/'.$expiry.'/'.
-                $this->signature($store, $token, $relative, $expiry).'/'.
-                implode('/', array_map('rawurlencode', explode('/', $relative)));
+            return $this->url($relative);
         };
         $data = $walk($data);
         if ($response instanceof JsonResponse) {

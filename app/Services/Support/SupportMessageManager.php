@@ -27,12 +27,21 @@ final class SupportMessageManager
         bool $platformCustomerText = false,
         bool $platformCustomerImage = false,
         bool $platformSupportText = false,
+        bool $platformEmployee = false,
     ): SupportMessage {
         $platformCustomer = $platformCustomerText || $platformCustomerImage;
         if ($platformSupportText && ($platformCustomer || $attachments !== [] || $senderType !== SupportMessage::SENDER_SUPPORT)) {
             throw new \LogicException('Unsupported platform staff message mode.');
         }
-        $platform = $platformCustomer || $platformSupportText;
+        if ($platformEmployee && ($platformCustomer || $platformSupportText || ! $actor instanceof User
+            || $conversation->source !== SupportConversation::SOURCE_EMPLOYEE
+            || ! in_array($senderType, [SupportMessage::SENDER_EMPLOYEE, SupportMessage::SENDER_SUPPORT], true))) {
+            throw new \LogicException('Unsupported platform employee message mode.');
+        }
+        $platform = $platformCustomer || $platformSupportText || $platformEmployee;
+        if (config('platform.mode') === 'platform' && ! $platform) {
+            throw new \LogicException('Explicit platform message mode required.');
+        }
         if (($platformCustomerText && $platformCustomerImage) || $platformCustomer && ($attachments !== [] || $senderType !== SupportMessage::SENDER_STORE_CUSTOMER)) {
             throw new \LogicException('Unsupported platform customer message mode.');
         }
@@ -48,6 +57,7 @@ final class SupportMessageManager
                     || ($platformCustomerText && $existing->message_type !== SupportMessage::TYPE_TEXT)
                     || ($platformSupportText && ($existing->sender_type !== SupportMessage::SENDER_SUPPORT || $existing->message_type !== SupportMessage::TYPE_TEXT))
                     || ($platformCustomerImage && $existing->message_type !== SupportMessage::TYPE_IMAGE)
+                    || ($platformEmployee && ($existing->sender_type !== $senderType || ! $this->samePrivateAttachments($existing, $attachments)))
                     || trim((string) $existing->body) !== trim((string) $body)) {
                     throw ValidationException::withMessages([
                         'client_message_id' => ['The message identity is already used for different content.'],
@@ -58,24 +68,30 @@ final class SupportMessageManager
             }
         }
 
-        $employeeId = ! $platform && $actor instanceof User ? $actor->employee?->id : null;
+        $employeeId = (! $platform || $platformEmployee) && $actor instanceof User ? $actor->employee?->id : null;
+        $messageType = $platformCustomerImage ? SupportMessage::TYPE_IMAGE : $this->messageType($attachments);
+        if ($platformEmployee && ($attachments[0] ?? null) instanceof UploadedFile) {
+            $messageType = $this->privateAttachmentType((string) $attachments[0]->getMimeType());
+        }
         $message = SupportMessage::query()->create([
             'support_conversation_id' => $conversation->getKey(),
             'client_message_id' => $clientMessageId,
             'sender_user_id' => $actor->getAuthIdentifier(),
             'sender_employee_id' => $employeeId,
             'sender_type' => $senderType,
-            'message_type' => $platformCustomerImage ? SupportMessage::TYPE_IMAGE : $this->messageType($attachments),
+            'message_type' => $messageType,
             'body' => filled($body) ? trim((string) $body) : null,
         ]);
 
         foreach ($attachments as $attachment) {
             if ($attachment instanceof UploadedFile) {
-                $this->storeAttachment($conversation, $message, $attachment);
+                $this->storeAttachment($conversation, $message, $attachment, $platformEmployee);
             }
         }
 
-        $this->touchConversation($conversation, $message, $senderType, preserveRequesterUnread: $platformCustomer, preserveSupportUnread: $platformSupportText);
+        $this->touchConversation($conversation, $message, $senderType,
+            preserveRequesterUnread: $platformCustomer || $platformEmployee && $senderType === SupportMessage::SENDER_EMPLOYEE,
+            preserveSupportUnread: $platformSupportText || $platformEmployee && $senderType === SupportMessage::SENDER_SUPPORT);
         if ($platform && config('platform.mode') === 'platform') {
             app(\App\Tenancy\Runtime\PlatformSupportPush::class)->created($conversation, $message);
         }
@@ -87,7 +103,21 @@ final class SupportMessageManager
         SupportConversation $conversation,
         SupportMessage $message,
         UploadedFile $file,
+        bool $platformEmployee = false,
     ): void {
+        if ($platformEmployee) {
+            $mimes = array_values(array_unique([...\App\Services\MediaUploadService::imageMimes(true),
+                ...\App\Services\MediaUploadService::videoMimes(), ...\App\Services\MediaUploadService::audioMimes(),
+                ...\App\Services\MediaUploadService::documentMimes(), 'text/plain']));
+            $mime = $file->getMimeType();
+            $size = $file->getSize();
+            $name = app(\App\Services\MediaUploadService::class)->storePublic($file, 'SupportAttachments', $mimes);
+            $message->attachments()->create(['disk' => 'tenant-private', 'path' => 'SupportAttachments/'.$name, 'url' => null,
+                'original_name' => mb_substr(basename($file->getClientOriginalName()), 0, 255), 'mime_type' => $mime, 'size' => $size,
+                'attachment_type' => $this->privateAttachmentType($mime)]);
+
+            return;
+        }
         $private = $conversation->source === SupportConversation::SOURCE_ONLINE_STORE;
         $disk = $private ? 'local' : 'public';
         $directory = $private
@@ -106,6 +136,37 @@ final class SupportMessageManager
             'size' => (int) $file->getSize(),
             'attachment_type' => $this->attachmentType($file),
         ]);
+    }
+
+    private function samePrivateAttachments(SupportMessage $message, array $files): bool
+    {
+        $stored = $message->attachments()->orderBy('id')->get();
+        if ($stored->count() !== count($files)) {
+            return false;
+        }
+        foreach (array_values($files) as $index => $file) {
+            $attachment = $stored[$index];
+            if (! $file instanceof UploadedFile || $attachment->disk !== 'tenant-private'
+                || ! str_starts_with($attachment->path, 'SupportAttachments/')) {
+                return false;
+            }
+            $path = app(\App\Services\Platform\EmployeePrivateMedia::class)->path($attachment->path);
+            if (! is_file($path) || ! hash_equals(hash_file('sha256', $path), hash_file('sha256', $file->getPathname()))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function privateAttachmentType(string $mime): string
+    {
+        return match (true) {
+            str_starts_with($mime, 'image/') => SupportMessage::TYPE_IMAGE,
+            str_starts_with($mime, 'video/') => SupportMessage::TYPE_VIDEO,
+            str_starts_with($mime, 'audio/') => SupportMessage::TYPE_AUDIO,
+            default => SupportMessage::TYPE_DOCUMENT,
+        };
     }
 
     private function touchConversation(

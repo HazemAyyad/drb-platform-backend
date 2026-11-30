@@ -81,6 +81,9 @@ final class EmployeeOperationsWorkspace
         if (isset(self::ROUTES[$route])) {
             return self::ROUTES[$route];
         }
+        if ($action = EmployeeSupportWorkspace::action($request)) {
+            return $action;
+        }
         if (preg_match('~^POST api/employee/reminders/[1-9][0-9]{0,17}/(?:done|snooze)$~D', $route)) {
             return 'reminder_self';
         }
@@ -189,6 +192,11 @@ final class EmployeeOperationsWorkspace
     private function authorize(Request $request, string $action): void
     {
         $user = $request->user();
+        if (str_starts_with($action, 'employee_support_')) {
+            app(EmployeeSupportWorkspace::class)->authorize($request);
+
+            return;
+        }
         if (in_array($action, ['reminder_self', 'suggestion_self'], true)) {
             app(EmployeeAttendanceWorkspace::class)->assertSelf($request);
             preg_match('~/([1-9][0-9]{0,17})(?:/(?:done|snooze))?$~D', $request->path(), $parts);
