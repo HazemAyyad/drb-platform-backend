@@ -40,6 +40,16 @@ class SnapshotBindingTest(unittest.TestCase):
         library, _, _ = legacy_snapshot.operator_sources()
         self.assertIn(b"if (defined('LS_LIBRARY_ONLY')) return;", library)
 
+    def test_exif_rotation_and_edge_resize_preserve_aspect_but_reject_wrong_images(self):
+        php = 'C:/laragon/bin/php/php-8.3.33-Win32-vs16-x64/php.exe'
+        path = Path(binding.__file__).with_suffix('.php').as_posix()
+        code = "define('BD_LIBRARY_ONLY',true);require '"+path+"';echo json_encode([" \
+            "bdDimensions([4000,3000],[1600,2133],6),bdDimensions([4000,3000],[4000,3000],1)," \
+            "bdDimensions([4000,3000],[1600,2133],1),bdDimensions([4000,3000],[8000,6000],1)," \
+            "bdDimensions([4000,3000],[1,1],6)]);"
+        result = subprocess.run([php, '-r', code], capture_output=True, check=True)
+        self.assertEqual(b'[true,true,false,false,false]', result.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

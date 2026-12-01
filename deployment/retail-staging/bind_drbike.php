@@ -27,6 +27,73 @@ function bdSql(PDO $db,string $sql,array $args=[]): int { $s=$db->prepare($sql);
 function bdMarker(PDO $db,array $identity): void {
     bdAssert(bdRows($db,'SELECT resource_uuid,store_uuid FROM _retail_platform_identity')===[['resource_uuid'=>$identity['resource_uuid'],'store_uuid'=>$identity['store_uuid']]],'database_identity_changed');
 }
+function bdHttp(string $path,string $method='GET',?string $token=null,string $store=BD_STORE): array {
+    bdAssert(str_starts_with($path,'/api/') && !str_contains($path,"\r") && !str_contains($path,"\n"),'http_probe_path_rejected');
+    $curl=curl_init('https://retail-platform.dr-bike.shop'.$path);
+    $headers=['Accept: application/json','lang: ar','X-Store-ID: '.$store];if($token!==null)$headers[]='Authorization: Bearer '.$token;
+    $server=null;
+    curl_setopt_array($curl,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_TIMEOUT=>25,CURLOPT_HTTPHEADER=>$headers,
+        CURLOPT_HEADERFUNCTION=>function($handle,$line)use(&$server){if(str_starts_with(strtolower($line),'server:'))$server=trim(substr($line,7));return strlen($line);}]);
+    if($method==='POST') {curl_setopt($curl,CURLOPT_POST,true);curl_setopt($curl,CURLOPT_POSTFIELDS,'{}');$headers[]='Content-Type: application/json';curl_setopt($curl,CURLOPT_HTTPHEADER,$headers);}
+    $body=curl_exec($curl);$status=(int)curl_getinfo($curl,CURLINFO_HTTP_CODE);curl_close($curl);
+    bdAssert(is_string($body),'http_probe_transport_failed');return [$status,$body,['server'=>$server]];
+}
+function bdDimensions(array $source,array $served,int $orientation): bool {
+    [$width,$height]=$source;if(in_array($orientation,[5,6,7,8],true))[$width,$height]=[$height,$width];
+    [$w,$h]=$served;
+    return $width>0 && $height>0 && $w>=min(32,$width) && $h>=min(32,$height) && $w<=$width && $h<=$height
+        && abs(($w/$h)/($width/$height)-1)<0.005;
+}
+function bdReadChecks(PDO $central,array $members,array $users,array $registry,string $timezone,string $namespace): array {
+    $minted=[];$checks=['account_identity'=>0,'public_bootstrap'=>0,'public_catalog'=>0,'imported_images'=>0,'cross_shop_denials'=>0];
+    try {
+        foreach($users as $user) {
+            $member=array_values(array_filter($members,fn($m)=>(int)$m['tenant_user_id']===(int)$user['id']))[0];
+            $row=bdRows($central,'SELECT id,auth_version FROM store_memberships WHERE platform_user_id=? AND store_id=?',[$member['platform_user_id'],BD_STORE])[0];
+            $id=bdUuid();$secret=bin2hex(random_bytes(32));$token='rtp_'.$id.'.'.$secret;
+            $expires=(new DateTimeImmutable('now',new DateTimeZone($timezone)))->modify('+5 minutes')->format('Y-m-d H:i:s');
+            bdSql($central,'INSERT INTO platform_personal_access_tokens(id,platform_user_id,store_id,membership_id,membership_version,token_hash,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())',[$id,$member['platform_user_id'],BD_STORE,$row['id'],$row['auth_version'],hash('sha256',$secret),$expires]);$minted[]=$id;
+            [$status,$body]=bdHttp('/api/me','POST',$token);$payload=json_decode($body,true);
+            $GLOBALS['bdProbe']=['check'=>'account_identity','ordinal'=>$checks['account_identity']+1,'http_status'=>$status,
+                'body_status'=>is_string($payload['status']??null)?substr($payload['status'],0,30):null,
+                'body_code'=>preg_match('/^[a-z_]{1,90}$/D',(string)($payload['code']??''))?$payload['code']:null];
+            bdAssert($status===200 && ($payload['status']??'')==='success' && (int)($payload['user']['id']??0)===(int)$user['id'] && ($payload['user']['type']??'')===$user['type'],'account_identity_http_failed');$checks['account_identity']++;
+            if($checks['cross_shop_denials']===0) { [$status]=bdHttp('/api/me','POST',$token,'33333333-3333-4333-8333-333333333333');bdAssert(in_array($status,[401,403,404],true),'cross_shop_http_failed');$checks['cross_shop_denials']++; }
+        }
+        foreach(['store-a'=>BD_STORE,'altamayoz'=>'33333333-3333-4333-8333-333333333333'] as $slug=>$store) foreach(['bootstrap','catalog'] as $endpoint) {
+            [$status,$body]=bdHttp('/api/platform/public/stores/'.$slug.'/'.$endpoint,'GET',null,$store);$data=json_decode($body,true);
+            bdAssert($status===200 && ($data['store']['id']??'')===$store,'storefront_http_failed');$checks['public_'.$endpoint]++;
+        }
+        $selected=[];$largest=null;$largestName=null;
+        foreach($registry['files'] as $name=>$file)if(str_starts_with($file['path'],'public/imported/')) {
+            if(str_ends_with($name,'.svg') && !isset($selected['svg']))$selected['svg']=[$name,$file];
+            if(preg_match('/\.(png|jpe?g|webp|gif)$/D',$name) && ($largest===null || $file['bytes']>$largest['bytes'])) {$largest=$file;$largestName=$name;}
+        }
+        bdAssert($largest!==null,'imported_image_probe_missing');$selected['large']=[$largestName,$largest];
+        foreach($selected as $kind=>[$name,$file]) {
+            [$status,$body,$edge]=bdHttp('/api/platform/public/stores/store-a/media/imported/'.$name);
+            $GLOBALS['bdProbe']=['check'=>'imported_image','kind'=>$kind,'http_status'=>$status,'expected_bytes'=>$file['bytes'],'received_bytes'=>strlen($body),'hash_matches'=>hash('sha256',$body)===$file['sha256']];
+            $valid=$status===200 && strlen($body)===$file['bytes'] && hash('sha256',$body)===$file['sha256'];
+            if($kind==='large') {
+                $sourceSize=@getimagesize($namespace.'/'.$file['path']);$servedSize=@getimagesizefromstring($body);
+                $GLOBALS['bdProbe']['source_dimensions']=$sourceSize?[$sourceSize[0],$sourceSize[1]]:null;
+                $GLOBALS['bdProbe']['served_dimensions']=$servedSize?[$servedSize[0],$servedSize[1]]:null;
+                $exif=function_exists('exif_read_data')?@exif_read_data($namespace.'/'.$file['path'],'IFD0',true):false;
+                $orientation=(int)($exif['IFD0']['Orientation']??1);$GLOBALS['bdProbe']['orientation']=$orientation;$GLOBALS['bdProbe']['edge_server']=$edge['server'];
+                if(!$valid && $status===200 && $sourceSize && $servedSize && $edge['server']==='hcdn'
+                    && hash_file('sha256',$namespace.'/'.$file['path'])===$file['sha256']
+                    && bdDimensions([$sourceSize[0],$sourceSize[1]],[$servedSize[0],$servedSize[1]],$orientation)) {
+                    $valid=true;$checks['edge_optimized_image']=['source_bytes'=>$file['bytes'],'served_bytes'=>strlen($body),'orientation'=>$orientation,
+                        'source_dimensions'=>[$sourceSize[0],$sourceSize[1]],'served_dimensions'=>[$servedSize[0],$servedSize[1]],'stored_original_hash_verified'=>true];
+                }
+            }
+            bdAssert($valid,'imported_image_http_failed');$checks['imported_images']++;
+            [$status]=bdHttp('/api/platform/public/stores/altamayoz/media/imported/'.$name,'GET',null,'33333333-3333-4333-8333-333333333333');
+            bdAssert(in_array($status,[403,404],true),'imported_image_cross_shop_failed');$checks['cross_shop_denials']++;
+        }
+        return $checks+['disposable_tokens_removed'=>true,'business_mutations'=>false];
+    } finally { foreach($minted as $id)bdSql($central,'DELETE FROM platform_personal_access_tokens WHERE id=?',[$id]); }
+}
 if (defined('BD_LIBRARY_ONLY')) return;
 $central=null;$committed=false;$markerCreated=false;$moves=[];$claimBefore=null;$oldRunnerBefore=null;$oldRunnerPath=null;$claimPath=BD_ROOT.'/shared/database-claim.json';$backup=null;
 try {
@@ -95,7 +162,9 @@ try {
             bdAssert($account['status']==='active' && !$account['is_super_admin'] && strtolower($account['email'])===strtolower(trim($user['email'])) && hash_equals($account['password'],$user['password']),'central_credentials_changed');
         }
         bdAssert(hash_file('sha256',$oldRunnerPath)===$input['forwarder_sha256'] && is_file($namespace.'/imported-media.json') && is_dir($namespace.'/employee-media') && is_dir($namespace.'/public/imported'),'bound_files_or_runner_missing');
-        echo json_encode(['application_bound'=>true,'database'=>BD_DATABASE,'active_accounts'=>9,'owners'=>2,'managers'=>1,'employees'=>6,'password_hashes_preserved'=>true,'original_changed'=>false,'database_writes'=>false],JSON_THROW_ON_ERROR).PHP_EOL; exit;
+        $report=['application_bound'=>true,'database'=>BD_DATABASE,'active_accounts'=>9,'owners'=>2,'managers'=>1,'employees'=>6,'password_hashes_preserved'=>true,'original_changed'=>false,'database_writes'=>false];
+        if($input['http_checks']??false) { $report['http_checks']=bdReadChecks($central,$members,$users,bdJson($namespace.'/imported-media.json'),$env['APP_TIMEZONE']??'Asia/Hebron',$namespace);$report['database_writes']=true;$report['write_scope']='disposable_auth_metadata_only'; }
+        echo json_encode($report,JSON_THROW_ON_ERROR).PHP_EOL; exit;
     }
     bdAssert(!is_file($donePath) && $store['database_name']==='u227071417_rp_bike' && hash('sha256',$store['connection_config'])===$identity['store_profile_fingerprint'],'current_store_profile_changed');
     bdAssert(($claim['databases']['doctor_bike_preview']['database']??'')==='u227071417_rp_bike','old_database_claim_changed');
@@ -179,5 +248,5 @@ try {
         }
     }
     $code=preg_match('/^[a-z_]{1,90}$/D',$error->getMessage())?$error->getMessage():'binding_unavailable';
-    echo json_encode(['error'=>$code,'application_bound'=>$committed,'original_changed'=>false],JSON_THROW_ON_ERROR).PHP_EOL;exit(3);
+    echo json_encode(['error'=>$code,'application_bound'=>$committed || ($store['database_name']??'')===BD_DATABASE,'original_changed'=>false,'probe'=>$GLOBALS['bdProbe']??null],JSON_THROW_ON_ERROR).PHP_EOL;exit(3);
 }

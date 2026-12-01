@@ -1,5 +1,6 @@
 """Bind only the prepared Doctor Bike snapshot; credentials arrive on stdin."""
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -39,9 +40,12 @@ def main():
     p.add_argument('--snapshot', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--plan-sha256')
+    p.add_argument('--http-checks', action='store_true', help='Verify read endpoints with disposable authentication tokens')
     args = p.parse_args()
     if args.action == 'apply' and re.fullmatch('[a-f0-9]{64}', args.plan_sha256 or '') is None:
         raise ValueError('reviewed_binding_plan_required')
+    if args.http_checks and args.action != 'verify':
+        raise ValueError('http_verification_scope_required')
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     validate_manifest(manifest)
     snapshot = json.loads(args.snapshot.read_text(encoding='utf-8'))
@@ -80,7 +84,7 @@ def main():
         payload = dict(action=args.action, release=manifest, snapshot=snapshot, database=private.pop('database'),
                        library=library_path, library_sha256=library_hash, media_sources=media_sources(manifest),
                        plan_sha256=args.plan_sha256, runner=runner_path, runner_sha256=runner_hash,
-                       old_runner_sha256=OLD_RUNNER_HASH, forwarder=shim.decode(), forwarder_sha256=hashlib.sha256(shim).hexdigest())
+                       old_runner_sha256=OLD_RUNNER_HASH, forwarder=shim.decode(), forwarder_sha256=hashlib.sha256(shim).hexdigest(), http_checks=args.http_checks)
         for path in [target, library_path, runner_path]:
             _, out, err = client.exec_command('/opt/alt/php83/usr/bin/php -l '+shlex.quote(path), timeout=30)
             out.read(); err.read()
@@ -90,6 +94,20 @@ def main():
         incoming.write(json.dumps(payload)); incoming.flush(); incoming.channel.shutdown_write()
         raw = out.read(); err.read(); code = out.channel.recv_exit_status()
         report = json.loads(raw)
+        if code == 0 and args.action == 'verify':
+            _, out, err = client.exec_command('/opt/alt/php83/usr/bin/php -d display_errors=0 '+shlex.quote(runner_path)+' --dry-run', timeout=90)
+            data = out.read(); err.read(); runner_code = out.channel.recv_exit_status()
+            preflight = json.loads(data)
+            report['push_runner_verified'] = runner_code == 0 and preflight.get('identity_verified') is True and preflight.get('mode') == 'dry-run'
+            if not report['push_runner_verified']:
+                code = 3
+            with client.open_sftp() as sftp:
+                with sftp.open(PRIVATE+'/shared/retail-runtime-push-health.json', 'rb') as stream:
+                    health = json.load(stream)
+            finished = datetime.fromisoformat(health['finished_at'].replace('Z', '+00:00'))
+            report['push_cron_health'] = dict(identity_verified=health.get('identity_verified') is True,
+                                             mode=health.get('mode'), finished_at=health['finished_at'],
+                                             recent=(datetime.now(timezone.utc)-finished).total_seconds() < 180)
         args.output.write_text(json.dumps(report, indent=2), encoding='utf-8')
         print(json.dumps(report))
         if code != 0:
