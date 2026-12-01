@@ -369,7 +369,14 @@ final class PublicStoreController extends StoreItemsController
                     'Content-Security-Policy' => "sandbox; default-src 'none'; style-src 'unsafe-inline'",
                     'Content-Disposition' => 'attachment; filename="'.basename($path).'"']);
             }
-            abort_unless(filesize($file) > 0 && filesize($file) <= ($video ? 52428800 : 5242880)
+            $limit = $video ? 52428800 : 5242880;
+            // Preserve original snapshot images without broadening ordinary uploads.
+            if (! $video && filesize($file) > $limit && preg_match('~^imported/[a-f0-9]{64}\.(?:jpg|jpeg|png|webp|gif)$~D', $path)) {
+                $approved = app(ImportedMedia::class)->path('ImportedAssets/'.basename($path));
+                abort_unless(self::pathKey($approved) === self::pathKey($file), 404);
+                $limit = 10485760;
+            }
+            abort_unless(filesize($file) > 0 && filesize($file) <= $limit
                 && in_array($mime, $video ? ['video/mp4'] : ['image/png', 'image/jpeg', 'image/webp', 'image/gif'], true), 404);
 
             return response()->file($file, ['Content-Type' => $mime, 'X-Content-Type-Options' => 'nosniff']);

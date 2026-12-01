@@ -82,9 +82,19 @@ function lmPlan(PDO $db,string $directory,array $receipt): array {
         'updates'=>$updates,'update_counts'=>$counts,'public_file_count'=>count($public),'unsupported_public_mimes'=>$unsupported];
 }
 function lmSummary(array $plan,string $hash,bool $applied): array {
+    $oversize=[];$largest=[];$safeSvg=0;
+    foreach($plan['registry']['files'] as $name=>$file)if(str_starts_with($file['path'],'public/')) {
+        $kind=str_ends_with($name,'.mp4')?'video':(str_ends_with($name,'.svg')?'svg':'image');
+        $limit=($kind==='video'?50:($kind==='svg'?1:10))*1024*1024;
+        $largest[$kind]=max($largest[$kind]??0,$file['bytes']);
+        if($file['bytes']>$limit)$oversize[$kind]=($oversize[$kind]??0)+1;
+        if(($file['safe_svg']??false)===true)$safeSvg++;
+    }
     return ['media_plan_sha256'=>$hash,'imported_files'=>count($plan['registry']['files']),'public_files'=>$plan['public_file_count'],
         'private_files'=>count($plan['registry']['files'])-$plan['public_file_count'],'catalog_url_updates'=>$plan['update_counts'],
-        'unsupported_public_mimes'=>$plan['unsupported_public_mimes'],'media_prepared'=>$applied,'application_bound'=>false,'original_files_changed'=>false];
+        'unsupported_public_mimes'=>$plan['unsupported_public_mimes'],'public_over_delivery_limit'=>$oversize,
+        'largest_public_bytes'=>$largest,'approved_static_svg_files'=>$safeSvg,
+        'media_prepared'=>$applied,'application_bound'=>false,'original_files_changed'=>false];
 }
 function lsMediaPrepare(PDO $db,array $input,string $directory): array {
     lmRelease($input);
