@@ -283,6 +283,156 @@ function lsReadiness(PDO $db, string $directory, bool $copy=false, ?int $account
         'full_archive_offsite_verification_required'=>$streamedOffsite],
         'original_files_read_only'=>true,'central_identities_changed'=>false,'application_bound'=>false];
 }
+function lsDiscardGeneratedBackup(string $directory): array {
+    // Only the optional, generated full archive cancelled by the user. The
+    // imported DB, copied media, SQL export and earlier verified archive stay.
+    $target=$directory.'/full-media-backup.rtb';$marker=$directory.'/full-media-backup-discarded.json';
+    $receipt=$directory.'/full-media-backup.json';
+    lsAssert(is_file($receipt) && !is_link($receipt),'generated_backup_receipt_required');
+    $saved=json_decode(file_get_contents($receipt),true,64,JSON_THROW_ON_ERROR);
+    lsAssert(($saved['database']??'')===LS_DATABASE && ($saved['artifact_sha256']??'')==='78045529de724f6e87938f709396178956eb7a332f7da47cdae6f37bc4c6a275'
+        && ($saved['artifact_bytes']??0)===9171175277 && count($saved['manifest']['files']??[])===2853,'exact_cancelled_generated_archive_required');
+    if(is_file($marker) && !file_exists($target))return ['generated_archive_removed'=>true,'already_removed'=>true,'database_writes'=>false];
+    lsAssert(is_file($target) && !is_link($target) && realpath($target)===$target && filesize($target)===$saved['artifact_bytes']
+        && file_get_contents($target,false,null,0,6)==="RTPB1\0",'generated_archive_changed');
+    foreach($saved['manifest']['files'] as $name=>$metadata) {
+        lsAssert(str_starts_with($name,'employee-media/') && !str_contains($name,'..') && !str_contains($name,'\\'),'copied_media_scope');
+        $path=$directory.'/files/'.$name;
+        lsAssert(is_file($path) && !is_link($path) && realpath($path)===$path && filesize($path)===$metadata['bytes'],'copied_media_must_remain');
+    }
+    if(!is_file($marker))lsSave($marker,['artifact_sha256'=>$saved['artifact_sha256'],'artifact_bytes'=>$saved['artifact_bytes'],
+        'reason'=>'user_cancelled_optional_offsite_backup','created_at'=>gmdate(DATE_ATOM)]);
+    lsAssert(unlink($target),'generated_archive_cleanup_failed');
+    return ['generated_archive_removed'=>true,'freed_bytes'=>$saved['artifact_bytes'],'copied_media_files_retained'=>2853,
+        'database_writes'=>false,'original_files_changed'=>false];
+}
+function lsAssetAudit(PDO $db, ?string $directory=null, bool $copy=false, ?int $accountFreeBytes=null): array {
+    // Fixed schema/fields only. Inspect copied DB references and original files;
+    // never fetch external URLs, copy a file, or expose filenames/row values.
+    $fields=[
+        'app_development_task_attachments'=>['path'=>null], 'note_attachments'=>['path'=>null],
+        'support_message_attachments'=>['path'=>null], 'assets'=>['media'=>'AssetsMedia'],
+        'categories'=>['imageUrl'=>null], 'sub_categories'=>['imageUrl'=>null],
+        'customers'=>['ID_image'=>'customerImages/ID','license_image'=>'customerImages/License'],
+        'sellers'=>['ID_image'=>'sellerImages/ID','license_image'=>'sellerImages/License'],
+        'debts'=>['receipt_image'=>'DebtsReceipts'], 'debt_transactions'=>['receipt_images'=>'DebtsReceipts'],
+        'deposits'=>['receipt_image'=>null], 'draws'=>['receipt_image'=>null],
+        'destructions'=>['media'=>'DestructionsMedia'], 'expenses'=>['media'=>'Expenses/ExpensesMedia','invoice_img'=>'Expenses/InvoiceImages'],
+        'maintenance'=>['files'=>'MaintenanceFiles'],
+        'special_tasks'=>['admin_img'=>'SpecialTasksAdminImages','audio'=>'SpecialTasksAudio'],
+        'sub_tasks'=>['admin_img'=>'SupSpecialTasksAdminImages'],
+        'employee_points_logs'=>['image_path'=>null], 'users'=>['profile_image_path'=>'EmployeeImages'],
+        'incoming_checks'=>['front_image'=>'IncomingCheckImages/front','back_image'=>'IncomingCheckImages/back'],
+        'outgoing_checks'=>['back_image'=>null], 'normal_image_products'=>['imageUrl'=>null],
+        'view_image_products'=>['imageUrl'=>null], 'image3d_products'=>['imageUrl'=>null],
+        'notification_sounds'=>['file_path'=>null], 'offer_packages'=>['image_path'=>null],
+        'online_store_banners'=>['image_path'=>null], 'online_store_categories'=>['image_path'=>null],
+        'online_store_popup_campaigns'=>['image_path'=>null],
+        'online_store_media_presentations'=>['store_media_path'=>null,'media_metadata'=>null],
+        'products'=>['videoUrl'=>null,'inventory_web_image'=>null],
+        'profit_sales'=>['image_path'=>null,'video_path'=>null], 'projects'=>['images'=>null],
+        'salary_payment_batches'=>['media'=>null,'invoice_img'=>null], 'size_colors'=>['image_url'=>null],
+        'social_messages'=>['media_url'=>null], 'whatsapp_messages'=>['media_url'=>null],
+        'stock_image_exports'=>['file_path'=>null],
+    ];
+    $base='/home/u227071417/domains/dr-bike.shop/public_html/dr-bike';
+    $reports=[];$allFiles=[];$references=[];
+    foreach($fields as $table=>$columns)foreach($columns as $column=>$default) {
+        $stats=['nonempty_values'=>0,'file_references'=>0,'existing_references'=>0,'missing_references'=>0,
+            'ambiguous_references'=>0,'external_references'=>0,'inline_data'=>0,'bare_names_need_mapping'=>0,'rejected_paths'=>0];
+        $paths=[];
+        $walk=function($value,?string $folder) use (&$walk,&$stats,&$paths):void {
+            if(is_array($value)) {
+                foreach($value as $key=>$entry) {
+                    $hint=$folder;
+                    if(in_array($folder,['AssetsMedia','DestructionsMedia','Expenses/ExpensesMedia'],true) && in_array($key,['images','videos'],true))$hint.='/'.$key;
+                    if(is_int($key) || is_array($entry) || in_array($key,['path','url','image_path','image_url','imageUrl','video_path',
+                        'media_path','media_url','poster_path','poster_url','file_path','original_path','processed_path'],true))$walk($entry,$hint);
+                }
+                return;
+            }
+            if(!is_string($value) || $value==='' || $value==='null')return;
+            if(str_starts_with($value,'data:')) {$stats['inline_data']++;return;}
+            $decoded=json_decode($value,true);
+            if(is_array($decoded)) {$walk($decoded,$folder);return;}
+            if(is_string($decoded) && $decoded!==$value) {$walk($decoded,$folder);return;}
+            $url=parse_url($value);
+            if($url===false) {$stats['rejected_paths']++;return;}
+            if(isset($url['host']) && !in_array(strtolower($url['host']),['dr-bike.shop','www.dr-bike.shop'],true)) {
+                $stats['external_references']++;return;
+            }
+            if(isset($url['scheme']) && !in_array(strtolower($url['scheme']),['http','https'],true)) {$stats['rejected_paths']++;return;}
+            $path=ltrim(rawurldecode($url['path']??''),'/');
+            if(str_starts_with($path,'public/'))$path=substr($path,7);
+            if(!preg_match('/\.(?:jpe?g|png|webp|gif|avif|bmp|tiff?|heic|heif|svg|mp4|mov|webm|avi|mkv|wmv|3gp|mp3|m4a|aac|ogg|wav|pdf|docx?|xlsx?|zip|txt)$/iD',$path))return;
+            $stats['file_references']++;
+            if(!str_contains($path,'/')) {
+                if($folder===null) {$stats['bare_names_need_mapping']++;return;}
+                if(in_array($folder,['AssetsMedia','DestructionsMedia','Expenses/ExpensesMedia'],true))$folder.=(preg_match('/\.(?:mp4|mov|webm|avi|mkv|wmv|3gp)$/iD',$path)?'/videos':'/images');
+                $path=$folder.'/'.$path;
+            }
+            if(str_contains($path,'\\') || str_contains($path,':') || str_contains($path,"\0")
+                || array_intersect(explode('/',$path),['','.','..'])) {$stats['rejected_paths']++;return;}
+            $paths[$path]=true;
+        };
+        $query=$db->query('SELECT `'.$column.'` FROM `'.$table.'` WHERE `'.$column.'` IS NOT NULL AND `'.$column.'` NOT IN (\'\',\'[]\',\'null\')');
+        while(($value=$query->fetchColumn())!==false) {$stats['nonempty_values']++;$walk($value,$default);}
+        foreach(array_keys($paths) as $path) {
+            $candidates=[$base.'/public/'.$path,$base.'/storage/app/public/'.$path,$base.'/storage/app/'.$path,$base.'/storage/app/private/'.$path];
+            if(str_starts_with($path,'storage/'))$candidates[]=$base.'/storage/app/public/'.substr($path,8);
+            if($table==='expenses' && $column==='media')foreach(['Expenses/ExpensesMedia','ExpensesMedia','ExpensesMedia/images','ExpensesMedia/videos'] as $oldFolder)
+                $candidates[]=$base.'/public/'.$oldFolder.'/'.basename($path);
+            $found=[];
+            foreach(array_unique($candidates) as $candidate) if(is_file($candidate) && !is_link($candidate) && realpath($candidate)===$candidate)$found[$candidate]=filesize($candidate);
+            if(count($found)===0)$stats['missing_references']++;
+            elseif(count($found)>1)$stats['ambiguous_references']++;
+            else {$stats['existing_references']++;$allFiles+= $found;$references[$table.'.'.$column][$path]=array_key_first($found);}
+        }
+        $reports[$table.'.'.$column]=$stats;
+    }
+    $copied=0;
+    if($copy) {
+        lsAssert($directory!==null && realpath($directory)===$directory,'private_asset_directory_required');
+        lsAssert($accountFreeBytes!==null && $accountFreeBytes>=array_sum($allFiles)+2*1024*1024*1024,'verified_account_quota_headroom_required');
+        // Copy available references and report already-missing source files;
+        // never fabricate one or label its migration complete.
+        foreach($reports as $field=>$stats)lsAssert($stats['ambiguous_references']===0 && $stats['bare_names_need_mapping']===0
+            && $stats['rejected_paths']===0,'resolved_asset_sources_required');
+        $root=$directory.'/files/legacy-assets';
+        lsAssert(!is_link($root),'private_asset_link_rejected');
+        if(!is_dir($root))lsAssert(mkdir($root,0700),'private_asset_directory_failed');
+        lsAssert(realpath($root)===$root,'private_asset_directory_scope');
+        $files=[];
+        foreach($allFiles as $source=>$bytes) {
+            $relative=substr($source,strlen($base)+1);
+            $name=hash('sha256',$relative).'.'.strtolower(pathinfo($source,PATHINFO_EXTENSION));
+            lsAssert(preg_match('/^[a-f0-9]{64}\.[a-z0-9]{1,6}$/D',$name)===1 && $bytes>0,'asset_filename_scope');
+            $target=$root.'/'.$name;$before=stat($source);$digest=hash_file('sha256',$source);
+            lsAssert(!is_link($target),'private_asset_link_rejected');
+            if(!file_exists($target)) {
+                $temp=$root.'/.incoming-'.bin2hex(random_bytes(16));$incoming=fopen($source,'rb');$outgoing=fopen($temp,'x');
+                lsAssert(is_resource($incoming) && is_resource($outgoing),'asset_copy_stream_required');chmod($temp,0600);
+                try {lsAssert(stream_copy_to_stream($incoming,$outgoing)===$bytes,'asset_copy_incomplete');}
+                finally {fclose($incoming);fclose($outgoing);}
+                lsAssert(filesize($temp)===$bytes && hash_file('sha256',$temp)===$digest && !file_exists($target)
+                    && rename($temp,$target),'asset_copy_promotion_failed');
+            }
+            clearstatcache(true,$source);$after=stat($source);
+            lsAssert(is_file($target) && filesize($target)===$bytes && hash_file('sha256',$target)===$digest
+                && $before['size']===$after['size'] && $before['mtime']===$after['mtime'] && hash_file('sha256',$source)===$digest,'source_or_copied_asset_changed');
+            $files[$relative]=['path'=>'legacy-assets/'.$name,'bytes'=>$bytes,'sha256'=>$digest];$copied++;
+        }
+        $mapped=[];
+        foreach($references as $field=>$paths)foreach($paths as $reference=>$source)$mapped[$field][$reference]=substr($source,strlen($base)+1);
+        $receipt=['source_database'=>LS_DATABASE,'files'=>$files,'references'=>$mapped];$path=$directory.'/other-assets-complete.json';
+        if(is_file($path))lsAssert(!is_link($path) && json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR)===$receipt,'prior_copied_assets_changed');
+        else lsSave($path,$receipt);
+    }
+    return ['other_asset_fields'=>$reports,'unique_existing_files'=>count($allFiles),'existing_bytes'=>array_sum($allFiles),
+        'private_copies_verified'=>$copied,'source_missing_references'=>array_sum(array_column($reports,'missing_references')),
+        'original_files_read_only'=>true,'database_writes'=>false,
+        'external_urls_fetched'=>false,'application_bound'=>false];
+}
 function lsIdentityPlan(PDO $db, array $input, string $directory): array {
     $release=$input['release']['private_release']??'';
     lsAssert(preg_match('~^'.preg_quote(LS_ROOT,'~').'/releases/[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}-[a-f0-9]{8}$~D',$release)===1
@@ -350,7 +500,7 @@ $stage='input';
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
     $action=$input['action']??'';
-    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','recovery-backup','recovery-restore','recovery-media-backup'],true), 'action_rejected');
+    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','asset-audit','copy-other-assets','discard-generated-full-backup','recovery-backup','recovery-restore','recovery-media-backup'],true), 'action_rejected');
     lsAssert(realpath(LS_ROOT.'/shared') === LS_ROOT.'/shared', 'private_root_required');
     $scope = json_decode(file_get_contents(LS_ROOT.'/scope.json'), true, 16, JSON_THROW_ON_ERROR);
     lsAssert($scope === ['schema'=>1, 'domain'=>'retail-platform.dr-bike.shop',
@@ -376,7 +526,7 @@ try {
         $query->execute([LS_DATABASE]); $objects[strtolower($table)] = (int)$query->fetchColumn();
     }
     $empty = count($tables) === 0 && array_sum($objects) === 0;
-    $report=['action'=>$action,'read_only'=>in_array($action,['preflight','verify','inspect','schema-plan','schema-verify','readiness','identity-plan'],true),
+    $report=['action'=>$action,'read_only'=>in_array($action,['preflight','verify','inspect','schema-plan','schema-verify','readiness','identity-plan','asset-audit'],true),
         'database_writes'=>in_array($action,['import','schema-apply','recovery-restore'],true),'database'=>LS_DATABASE,
         'connection_verified'=>true,'account_confined'=>true,'table_count'=>count($tables),
         'objects'=>$objects,'empty'=>$empty,'application_binding_changed'=>false];
@@ -391,6 +541,12 @@ try {
     lsAssert(array_sum($objects)===0,'quarantine_programs_not_allowed');
     $directory=LS_ROOT.'/shared/legacy-drbike-20261130';
     lsAssert(realpath($directory)===$directory,'private_snapshot_directory_required');
+    if(in_array($action,['asset-audit','copy-other-assets'],true)) {
+        $stage='other_assets';echo json_encode(array_replace($report,lsAssetAudit($db,$directory,$action==='copy-other-assets',$input['account_free_bytes']??null)),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
+    }
+    if($action==='discard-generated-full-backup') {
+        $stage='cancelled_generated_archive';echo json_encode(array_replace($report,lsDiscardGeneratedBackup($directory)),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
+    }
     $claim=$directory.'/database-claim.json';
     $complete=$directory.'/import-complete.json';
     if(str_starts_with($action,'recovery-')) {
