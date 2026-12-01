@@ -497,6 +497,7 @@ function lsIdentityPlan(PDO $db, array $input, string $directory): array {
         'selected_owner_matches'=>array_map('count',$owners),'selected_owner_ids'=>$ownersMatched?[$owners['hazem'][0],$owners['mahmoud'][0]]:[],
         'accounts_changed'=>false,'application_bound'=>false];
 }
+if (defined('LS_LIBRARY_ONLY')) return;
 $stage='input';
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
