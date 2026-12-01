@@ -122,15 +122,21 @@ def main():
     parser.add_argument('--employee-completion', action='store_true', help='Deploy reviewed committed compatibility changes from the recorded staging baseline')
     parser.add_argument('--only-migrations', action='store_true', help='Stage the six additive schema files before activating dependent APIs')
     parser.add_argument('--employee-media-only', action='store_true', help='Promote only the reviewed private employee media service')
+    parser.add_argument('--imported-media-only', action='store_true', help='Promote only the five reviewed imported-media contracts')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     release = validate_manifest(manifest)
     revision = git('rev-parse', 'HEAD').decode().strip()
     limited = None
-    if args.only_migrations or args.employee_media_only:
-        if not args.employee_completion or args.only_migrations and args.employee_media_only:
+    if args.only_migrations or args.employee_media_only or args.imported_media_only:
+        if not args.employee_completion or sum([args.only_migrations,args.employee_media_only,args.imported_media_only])!=1:
             raise ValueError('single_completion_scope_required')
-        limited = {'database/migrations/'+name+'.php' for name in EMPLOYEE_MIGRATIONS} if args.only_migrations else {'app/Services/Platform/EmployeePrivateMedia.php'}
+        if args.imported_media_only:
+            limited={'app/Services/Platform/ImportedMedia.php','app/Services/Platform/EmployeePrivateMedia.php',
+                     'app/Services/Platform/SafeImportedSvg.php','app/Services/Storefront/PublicStoreProduct.php',
+                     'app/Http/Controllers/Platform/PublicStoreController.php'}
+        else:
+            limited = {'database/migrations/'+name+'.php' for name in EMPLOYEE_MIGRATIONS} if args.only_migrations else {'app/Services/Platform/EmployeePrivateMedia.php'}
     selected = completion_targets(manifest, revision, limited) if args.employee_completion else targets()
     payloads = {name: git('show', revision+':'+name) for name in selected}
     for name, data in payloads.items():
