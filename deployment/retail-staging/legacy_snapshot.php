@@ -283,6 +283,7 @@ function lsReadiness(PDO $db, string $directory, bool $copy=false, ?int $account
         'full_archive_offsite_verification_required'=>$streamedOffsite],
         'original_files_read_only'=>true,'central_identities_changed'=>false,'application_bound'=>false];
 }
+// __MEDIA_FUNCTIONS__
 function lsDiscardGeneratedBackup(string $directory): array {
     // Only the optional, generated full archive cancelled by the user. The
     // imported DB, copied media, SQL export and earlier verified archive stay.
@@ -500,7 +501,7 @@ $stage='input';
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
     $action=$input['action']??'';
-    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','asset-audit','copy-other-assets','discard-generated-full-backup','recovery-backup','recovery-restore','recovery-media-backup'],true), 'action_rejected');
+    lsAssert(in_array($action,['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','asset-audit','copy-other-assets','media-plan','media-prepare','discard-generated-full-backup','recovery-backup','recovery-restore','recovery-media-backup'],true), 'action_rejected');
     lsAssert(realpath(LS_ROOT.'/shared') === LS_ROOT.'/shared', 'private_root_required');
     $scope = json_decode(file_get_contents(LS_ROOT.'/scope.json'), true, 16, JSON_THROW_ON_ERROR);
     lsAssert($scope === ['schema'=>1, 'domain'=>'retail-platform.dr-bike.shop',
@@ -526,7 +527,7 @@ try {
         $query->execute([LS_DATABASE]); $objects[strtolower($table)] = (int)$query->fetchColumn();
     }
     $empty = count($tables) === 0 && array_sum($objects) === 0;
-    $report=['action'=>$action,'read_only'=>in_array($action,['preflight','verify','inspect','schema-plan','schema-verify','readiness','identity-plan','asset-audit'],true),
+    $report=['action'=>$action,'read_only'=>in_array($action,['preflight','verify','inspect','schema-plan','schema-verify','readiness','identity-plan','asset-audit','media-plan'],true),
         'database_writes'=>in_array($action,['import','schema-apply','recovery-restore'],true),'database'=>LS_DATABASE,
         'connection_verified'=>true,'account_confined'=>true,'table_count'=>count($tables),
         'objects'=>$objects,'empty'=>$empty,'application_binding_changed'=>false];
@@ -541,6 +542,9 @@ try {
     lsAssert(array_sum($objects)===0,'quarantine_programs_not_allowed');
     $directory=LS_ROOT.'/shared/legacy-drbike-20261130';
     lsAssert(realpath($directory)===$directory,'private_snapshot_directory_required');
+    if(in_array($action,['media-plan','media-prepare'],true)) {
+        $stage='prepared_media';echo json_encode(array_replace($report,lsMediaPrepare($db,$input,$directory)),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
+    }
     if(in_array($action,['asset-audit','copy-other-assets'],true)) {
         $stage='other_assets';echo json_encode(array_replace($report,lsAssetAudit($db,$directory,$action==='copy-other-assets',$input['account_free_bytes']??null)),JSON_THROW_ON_ERROR).PHP_EOL;exit(0);
     }

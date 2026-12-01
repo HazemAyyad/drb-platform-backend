@@ -10,6 +10,7 @@ import shlex
 import sys
 import stat
 import time
+import re
 import uuid
 
 from deploy_files import PRIVATE, PUBLIC, DOMAIN, write_new
@@ -31,7 +32,21 @@ def operator_sources():
     source=Path(__file__).with_suffix('.php').read_bytes()
     if source.count(b'__RECOVERY_HASH__')!=1:
         raise ValueError('pinned_recovery_helper_required')
+    media=Path(__file__).with_name('snapshot_media.php').read_bytes()
+    if not media.startswith(b'<?php') or source.count(b'// __MEDIA_FUNCTIONS__')!=1:
+        raise ValueError('pinned_media_helper_required')
+    source=source.replace(b'// __MEDIA_FUNCTIONS__',b'// media-helper-sha256:'+hashlib.sha256(media).hexdigest().encode()+b'\n'+media[5:])
     return source.replace(b'__RECOVERY_HASH__',digest.encode()),helper,digest
+
+
+def media_sources(release):
+    result={}
+    for path in ['app/Services/Platform/ImportedMedia.php','app/Services/Platform/EmployeePrivateMedia.php']:
+        digest=hashlib.sha256(git('show','HEAD:'+path)).hexdigest()
+        if expected_hash(release,path)!=digest:
+            raise ValueError('deploy_exact_media_contract_first')
+        result[path]=digest
+    return result
 
 
 def recovery_sources(release):
@@ -101,7 +116,7 @@ def schema_payload(snapshot, release):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','asset-audit','copy-other-assets','discard-generated-full-backup','recovery-backup','recovery-restore','recovery-media-backup'])
+    parser.add_argument('action', choices=['preflight','import','verify','inspect','finalize','schema-plan','schema-apply','schema-verify','readiness','copy-employee-media','identity-plan','asset-audit','copy-other-assets','media-plan','media-prepare','discard-generated-full-backup','recovery-backup','recovery-restore','recovery-media-backup'])
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--snapshot', type=Path)
     parser.add_argument('--archive', type=Path)
@@ -109,8 +124,13 @@ def main():
     parser.add_argument('--account-free-bytes',type=int,help='Current account quota free space from hPanel, never filesystem df')
     parser.add_argument('--streamed-offsite',action='store_true',help='Reserve one streamed encrypted archive; verify the complete archive on F')
     parser.add_argument('--download-full-media',action='store_true',help='Download and deeply verify the complete encrypted media backup on F')
+    parser.add_argument('--media-plan-sha256',help='Exact reviewed private media plan digest for preparation')
     args = parser.parse_args()
     payload=dict(action=args.action)
+    if args.action=='media-prepare':
+        if not args.media_plan_sha256 or re.fullmatch('[a-f0-9]{64}',args.media_plan_sha256) is None:
+            raise ValueError('reviewed_media_plan_digest_required')
+        payload['media_plan_sha256']=args.media_plan_sha256
     if args.download_full_media and args.action!='recovery-media-backup':
         raise ValueError('full_media_download_scope_required')
     if args.account_free_bytes is not None:
@@ -135,7 +155,7 @@ def main():
                 or proof.get('all_entry_hashes_verified') is not True or proof.get('database_connection_opened') is not False:
             raise ValueError('successful_file_only_offsite_verification_required')
         payload.update(backup_storage_mode='streamed-offsite',offsite_proof=proof)
-    if args.action.startswith(('schema-','recovery-')) or args.action=='identity-plan' or args.streamed_offsite:
+    if args.action.startswith(('schema-','recovery-','media-')) or args.action=='identity-plan' or args.streamed_offsite:
         if not args.release:
             raise ValueError('claimed_release_required')
         payload['release']=json.loads(args.release.read_text(encoding='utf-8'))
@@ -154,6 +174,8 @@ def main():
             payload['offsite_sha256']=file_hash(LOCAL_RECOVERY)
     elif args.streamed_offsite:
         payload['recovery_sources']=recovery_sources(payload['release'])
+    if args.action.startswith('media-'):
+        payload['media_sources']=media_sources(payload['release'])
     private = json.load(sys.stdin)
     if private.get('username') != 'u227071417' or private.get('database', {}).get('name') != DATABASE \
             or private['database'].get('username') != DATABASE:

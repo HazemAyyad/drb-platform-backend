@@ -1,0 +1,110 @@
+<?php
+
+namespace Tests\Feature\Phase9;
+
+use App\Models\Platform\StoreAccessToken;
+use App\Services\Platform\EmployeePrivateMedia;
+use App\Services\Platform\ImportedMedia;
+use App\Tenancy\Operations\TenantFiles;
+use App\Tenancy\TenantAccessDenied;
+use App\Tenancy\TenantContext;
+use Illuminate\Support\Str;
+use Tests\Support\Phase8MemoryTestCase;
+
+class ImportedMediaTest extends Phase8MemoryTestCase
+{
+    private string $name;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $root = 'F:/retail-platform-build-cache/imported-media-tests/'.Str::uuid();
+        config()->set('tenant_operations.files_root', $root.'/files');
+        config()->set('tenant_operations.backup_root', $root.'/backups');
+        config()->set('app.url', 'https://platform.example');
+        $this->name = str_repeat('a', 64).'.png';
+    }
+
+    private function activate(string $store): void
+    {
+        $context = app(TenantContext::class);
+        $context->clear();
+        $token = StoreAccessToken::findOrFail(explode('.', substr($this->tokens[$store], 4))[0]);
+        $context->activate($this->stores[$store], $this->memberships[$store], $token);
+    }
+
+    private function fixture(string $store, bool $public = false): string
+    {
+        $this->activate($store);
+        $path = ($public ? 'public/imported/' : 'employee-media/ImportedAssets/').$this->name;
+        $files = app(TenantFiles::class);
+        $target = $files->path($path);
+        mkdir(dirname($target), 0700, true);
+        file_put_contents($target, 'Synthetic bytes for '.$store);
+        $manifest = ['format' => 1, 'store_id' => $this->stores[$store]->id,
+            'files' => [$this->name => ['path' => $path, 'bytes' => filesize($target), 'sha256' => hash_file('sha256', $target)]],
+            'references' => ['IncomingCheckImages/front/example.png' => $this->name,
+                'tenants/'.$this->stores[$store]->id.'/public/imported/'.$this->name => $this->name]];
+        file_put_contents($files->path('imported-media.json'), json_encode($manifest, JSON_THROW_ON_ERROR));
+
+        return $target;
+    }
+
+    protected function tearDown(): void
+    {
+        app(TenantContext::class)->clear();
+        parent::tearDown();
+    }
+
+    public function test_imported_references_use_session_capabilities_and_preserve_business_values(): void
+    {
+        $target = $this->fixture('a');
+        $media = new ImportedMedia;
+        $relative = $media->reference('https://dr-bike.shop/public/IncomingCheckImages/front/example.png');
+        $this->assertSame('ImportedAssets/'.$this->name, $relative);
+        $this->assertSame($target, $media->path($relative));
+        $response = response()->json(['front_image' => 'public/IncomingCheckImages/front/example.png', 'total' => '199.95']);
+        app(EmployeePrivateMedia::class)->rewrite($response);
+        $url = $response->getData(true)['front_image'];
+        $this->assertStringContainsString('/api/platform-media/'.$this->stores['a']->id.'/', $url);
+        $this->assertStringContainsString('/ImportedAssets/'.$this->name, $url);
+        $this->assertStringNotContainsString('IncomingCheckImages', $url);
+        $this->assertSame('199.95', $response->getData(true)['total']);
+    }
+
+    public function test_public_catalog_and_staff_resolve_the_same_owned_file_without_source_fallback(): void
+    {
+        $target = $this->fixture('a', true);
+        $media = new ImportedMedia;
+        $relative = $media->reference('tenants/'.$this->stores['a']->id.'/public/imported/'.$this->name);
+        $this->assertSame($target, $media->path($relative));
+        $this->assertNull($media->reference('https://other.example/IncomingCheckImages/front/example.png'));
+        $this->assertNull($media->reference('public/IncomingCheckImages/../front/example.png'));
+        $this->assertNull($media->reference('public/IncomingCheckImages/front/missing.png'));
+        $this->expectException(TenantAccessDenied::class);
+        $media->path('ImportedAssets/'.str_repeat('b', 64).'.png');
+    }
+
+    public function test_reused_reader_clears_its_mapping_between_shops_with_colliding_imported_names(): void
+    {
+        $targetA = $this->fixture('a');
+        $reader = new ImportedMedia;
+        $this->assertSame($targetA, $reader->path('ImportedAssets/'.$this->name));
+        $targetB = $this->fixture('b');
+        $this->assertSame($targetB, $reader->path('ImportedAssets/'.$this->name));
+        $this->assertSame('Synthetic bytes for b', file_get_contents($reader->path('ImportedAssets/'.$this->name)));
+        $this->assertNull($reader->reference('tenants/'.$this->stores['a']->id.'/public/imported/'.$this->name));
+        $this->assertNotSame($targetA, $targetB);
+    }
+
+    public function test_changed_store_or_unsafe_manifest_path_cannot_escape_its_namespace(): void
+    {
+        $this->fixture('a');
+        $path = app(TenantFiles::class)->path('imported-media.json');
+        $manifest = json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+        $manifest['files'][$this->name]['path'] = '../../another-store/secret.png';
+        file_put_contents($path, json_encode($manifest));
+        $this->expectException(TenantAccessDenied::class);
+        (new ImportedMedia)->path('ImportedAssets/'.$this->name);
+    }
+}

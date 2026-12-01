@@ -23,11 +23,13 @@ final class EmployeePrivateMedia
 
     public const FOLDERS = ['EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
         'EmployeeSubTasks/EmployeeImages', 'EmployeeSubTasks/AdminImages', 'employeeTasksAudio',
-        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments'];
+        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments', 'ImportedAssets'];
 
     private const FIELDS = ['employee_image', 'employee_img', 'admin_img', 'image', 'image_url', 'image_path',
         'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'document_img', 'document_image', 'url', 'path',
-        'original_path', 'processed_path', 'employee_signature_path', 'employee_signature_original_path'];
+        'original_path', 'processed_path', 'employee_signature_path', 'employee_signature_original_path',
+        'imageUrl', 'videoUrl', 'profile_image_path', 'ID_image', 'license_image', 'receipt_image', 'receipt_images',
+        'front_image', 'back_image', 'invoice_img', 'media', 'files', 'file_path', 'poster_path'];
 
     public static function matches(Request $request): bool
     {
@@ -95,6 +97,9 @@ final class EmployeePrivateMedia
     public function path(string $relative): string
     {
         $this->assertRelative($relative);
+        if (str_starts_with($relative, 'ImportedAssets/')) {
+            return app(ImportedMedia::class)->path($relative);
+        }
 
         return app(TenantFiles::class)->path('employee-media/'.$relative);
     }
@@ -173,7 +178,8 @@ final class EmployeePrivateMedia
         if (! $context->active() || ! is_array($data)) {
             return;
         }
-        $walk = function ($value, string $field = '', string $container = '') use (&$walk) {
+        $imported = app(ImportedMedia::class);
+        $walk = function ($value, string $field = '', string $container = '') use (&$walk, $imported) {
             if (is_array($value)) {
                 $result = [];
                 foreach ($value as $key => $item) {
@@ -188,10 +194,11 @@ final class EmployeePrivateMedia
             if (! is_string($value) || ! in_array($field, self::FIELDS, true)) {
                 return $value;
             }
-            $relative = $this->relativeReference($value, $field, $container);
+            $relative = $imported->reference($value, $field) ?? $this->relativeReference($value, $field, $container);
             if ($relative === null) {
                 return $value;
             }
+
             return $this->url($relative);
         };
         $data = $walk($data);

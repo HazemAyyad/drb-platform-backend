@@ -18,6 +18,22 @@ class AdditionalSchemaSourceTest(unittest.TestCase):
         self.assertNotIn(b'__RECOVERY_HASH__',source)
         self.assertIn(digest.encode(),source)
 
+    def test_operator_embeds_exact_media_code_without_a_second_php_opening_tag(self):
+        media=Path(snapshot.__file__).with_name('snapshot_media.php').read_bytes()
+        source,_,_=snapshot.operator_sources()
+        self.assertIn(b'// media-helper-sha256:'+hashlib.sha256(media).hexdigest().encode(),source)
+        self.assertIn(media[5:],source)
+        self.assertNotIn(b'// __MEDIA_FUNCTIONS__',source)
+        self.assertEqual(1,source.count(b'<?php'))
+
+    def test_media_preparation_requires_exact_deployed_gateway_bodies(self):
+        digest=hashlib.sha256(b'reviewed').hexdigest()
+        with patch.object(snapshot,'git',return_value=b'reviewed'),patch.object(snapshot,'expected_hash',return_value=digest):
+            self.assertEqual(2,len(snapshot.media_sources({})))
+        with patch.object(snapshot,'git',return_value=b'changed'),patch.object(snapshot,'expected_hash',return_value=digest):
+            with self.assertRaisesRegex(ValueError,'deploy_exact_media_contract_first'):
+                snapshot.media_sources({})
+
     def test_recovery_requires_all_three_exact_deployed_implementations(self):
         digest=hashlib.sha256(b'reviewed').hexdigest()
         with patch.object(snapshot,'git',return_value=b'reviewed'),patch.object(snapshot,'expected_hash',return_value=digest):
