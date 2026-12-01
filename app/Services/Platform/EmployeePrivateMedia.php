@@ -137,7 +137,8 @@ final class EmployeePrivateMedia
             'image/tiff', 'image/x-ms-bmp', 'image/heic', 'image/heif',
             'video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo', 'video/x-matroska', 'video/x-ms-wmv', 'video/3gpp',
             'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/x-m4a', 'audio/aac', 'audio/x-hx-aac'], true);
-        if (! $inline && ! in_array($mime, ['application/pdf', 'text/plain', 'application/msword',
+        $importedSvg = str_starts_with($relative, 'ImportedAssets/') && str_ends_with($relative, '.svg') && $mime === 'image/svg+xml';
+        if (! $inline && ! $importedSvg && ! in_array($mime, ['application/pdf', 'text/plain', 'application/msword',
             'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel',
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], true)) {
             Log::warning('tenant.private_media_denied', ['phase' => 'media_type']);

@@ -12,7 +12,8 @@ final class PublicStoreProduct
         $prefix = 'tenants/'.$store->id.'/public/';
 
         return is_string($path) && str_starts_with($path, $prefix) && ! str_contains($path, '..')
-            && preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif)$~D', $path)
+            && (preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif)$~D', $path)
+                || preg_match('~^'.preg_quote($prefix, '~').'imported/[a-f0-9]{64}\.svg$~D', $path))
                 ? 'api/platform/public/stores/'.$store->slug.'/media/'.substr($path, strlen($prefix)) : '';
     }
 
@@ -41,9 +42,8 @@ final class PublicStoreProduct
 
                 continue;
             }
-            if (str_starts_with($path, $prefix) && ! str_contains($path, '..')
-                && preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif)$~D', $path)) {
-                $media[] = ['id' => (int) $image['id'], 'path' => 'api/platform/public/stores/'.$store->slug.'/media/'.substr($path, strlen($prefix)), 'source_type' => $image['source_type'],
+            if ($this->mediaPath($path, $store) !== '') {
+                $media[] = ['id' => (int) $image['id'], 'path' => $this->mediaPath($path, $store), 'source_type' => $image['source_type'],
                     'is_main' => (bool) ($image['is_main'] ?? false), 'is_visible' => true,
                     'sort_order' => count($media), 'media_metadata' => ['media_type' => 'image']];
             }

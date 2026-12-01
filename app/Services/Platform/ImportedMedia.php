@@ -59,6 +59,11 @@ final class ImportedMedia
         if (! is_file($path) || is_link($path) || filesize($path) !== $file['bytes']) {
             throw new TenantAccessDenied('private_media_unavailable', 404);
         }
+        if (str_ends_with($relative, '.svg') && (($file['safe_svg'] ?? false) !== true
+            || ! hash_equals($file['sha256'], hash_file('sha256', $path))
+            || ! SafeImportedSvg::valid(file_get_contents($path)))) {
+            throw new TenantAccessDenied('private_media_unavailable', 404);
+        }
 
         return $path;
     }

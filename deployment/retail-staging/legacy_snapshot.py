@@ -41,7 +41,9 @@ def operator_sources():
 
 def media_sources(release):
     result={}
-    for path in ['app/Services/Platform/ImportedMedia.php','app/Services/Platform/EmployeePrivateMedia.php']:
+    for path in ['app/Services/Platform/ImportedMedia.php','app/Services/Platform/EmployeePrivateMedia.php',
+                 'app/Services/Platform/SafeImportedSvg.php','app/Services/Storefront/PublicStoreProduct.php',
+                 'app/Http/Controllers/Platform/PublicStoreController.php']:
         digest=hashlib.sha256(git('show','HEAD:'+path)).hexdigest()
         if expected_hash(release,path)!=digest:
             raise ValueError('deploy_exact_media_contract_first')

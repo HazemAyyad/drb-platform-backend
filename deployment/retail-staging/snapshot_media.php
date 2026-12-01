@@ -8,7 +8,8 @@ function lmRelease(array $input): void {
     lsAssert(json_decode(file_get_contents($release.'/staging-release.json'),true,64,JSON_THROW_ON_ERROR)===$input['release'],'media_release_manifest_changed');
     $active=json_decode(file_get_contents(LS_ROOT.'/shared/active-release.json'),true,16,JSON_THROW_ON_ERROR);
     lsAssert(($active['release']??'')===basename($release),'active_media_release_changed');
-    $sources=['app/Services/Platform/ImportedMedia.php','app/Services/Platform/EmployeePrivateMedia.php'];
+    $sources=['app/Services/Platform/ImportedMedia.php','app/Services/Platform/EmployeePrivateMedia.php',
+        'app/Services/Platform/SafeImportedSvg.php','app/Services/Storefront/PublicStoreProduct.php','app/Http/Controllers/Platform/PublicStoreController.php'];
     lsAssert(array_keys($input['media_sources']??[])===$sources,'media_source_scope');
     foreach($sources as $source)lsAssert(is_file($release.'/'.$source) && !is_link($release.'/'.$source)
         && hash_file('sha256',$release.'/'.$source)===$input['media_sources'][$source],'deploy_exact_media_contract_first');
@@ -51,10 +52,12 @@ function lmPlan(PDO $db,string $directory,array $receipt): array {
         lsAssert(is_file($path) && !is_link($path) && realpath($path)===$path && filesize($path)===$metadata['bytes']
             && hash_file('sha256',$path)===$metadata['sha256'],'copied_media_changed_before_plan');
         $mime=mime_content_type($path);$extension=pathinfo($name,PATHINFO_EXTENSION);
+        $safeSvg=$mime==='image/svg+xml' && $extension==='svg' && App\Services\Platform\SafeImportedSvg::valid(file_get_contents($path));
         if(isset($public[$source]) && !(in_array($mime,['image/jpeg','image/png','image/webp','image/gif'],true)
-            && in_array($extension,['jpg','jpeg','png','webp','gif'],true) || $mime==='video/mp4' && $extension==='mp4'))$unsupported[$mime]=($unsupported[$mime]??0)+1;
+            && in_array($extension,['jpg','jpeg','png','webp','gif'],true) || $mime==='video/mp4' && $extension==='mp4' || $safeSvg))$unsupported[$mime]=($unsupported[$mime]??0)+1;
         $files[$name]=['path'=>(isset($public[$source])?'public/imported/':'employee-media/ImportedAssets/').$name,
             'bytes'=>$metadata['bytes'],'sha256'=>$metadata['sha256']];
+        if($safeSvg)$files[$name]['safe_svg']=true;
         if(isset($public[$source]))$references['tenants/'.$id.'/public/imported/'.$name]=$name;
     }
     foreach($receipt['references'] as $field=>$paths)foreach($paths as $reference=>$source) {
@@ -89,20 +92,27 @@ function lsMediaPrepare(PDO $db,array $input,string $directory): array {
     lsAssert(is_file($receiptPath) && !is_link($receiptPath),'copied_asset_receipt_required');
     $receipt=json_decode(file_get_contents($receiptPath),true,64,JSON_THROW_ON_ERROR);
     lsAssert(($receipt['source_database']??'')===LS_DATABASE && count($receipt['files']??[])===2512,'audited_asset_receipt_required');
-    $planPath=$directory.'/imported-media-plan.json';
+    $snapshotHash=$input['snapshot']['source_sha256'];
+    $planPath=$directory.'/imported-media-plan-v2-'.$snapshotHash.'.json';
     if(is_file($planPath)) {
         lsAssert(!is_link($planPath),'private_media_plan_required');$plan=json_decode(file_get_contents($planPath),true,64,JSON_THROW_ON_ERROR);
         lsAssert($plan['source_receipt_sha256']===hash_file('sha256',$receiptPath),'copied_asset_plan_changed');
-    } else {$plan=lmPlan($db,$directory,$receipt);lsSave($planPath,$plan);}
+    } else {$plan=lmPlan($db,$directory,$receipt);$plan['source_snapshot_sha256']=$snapshotHash;lsSave($planPath,$plan);}
     $hash=hash_file('sha256',$planPath);
     lsAssert(($plan['format']??null)===1 && ($plan['source_database']??'')===LS_DATABASE
         && ($plan['registry']['store_id']??'')==='11111111-1111-4111-8111-111111111111'
-        && count($plan['registry']['files']??[])===2512,'media_plan_scope');
+        && count($plan['registry']['files']??[])===2512 && ($plan['source_snapshot_sha256']??'')===$snapshotHash,'media_plan_scope');
     if($input['action']==='media-plan')return lmSummary($plan,$hash,false);
     lsAssert(($input['media_plan_sha256']??'')===$hash && $plan['unsupported_public_mimes']===[],'reviewed_compatible_media_plan_required');
-    $finished=$directory.'/imported-media-prepared.json';
+    $finished=$directory.'/imported-media-prepared-'.$snapshotHash.'.json';
     if(is_file($finished)) {
         lsAssert(!is_link($finished) && json_decode(file_get_contents($finished),true,64,JSON_THROW_ON_ERROR)['media_plan_sha256']===$hash,'prepared_media_plan_changed');
+        lsCounts($db,$input['snapshot'],true);
+        foreach($plan['updates'] as $update) {
+            lsAssert(in_array(($update['table']??'').'.'.($update['column']??''),lmPublicFields(),true),'media_plan_update_scope');
+            $query=$db->prepare('SELECT `'.$update['column'].'` FROM `'.$update['table'].'` WHERE id=?');$query->execute([$update['id']]);
+            lsAssert($query->fetchColumn()===$update['after'],'prepared_catalog_reference_changed');
+        }
         return lmSummary($plan,$hash,true)+['replayed'=>true];
     }
     foreach($plan['registry']['files'] as $name=>$metadata) {

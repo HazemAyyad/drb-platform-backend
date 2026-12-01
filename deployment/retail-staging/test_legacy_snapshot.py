@@ -29,7 +29,7 @@ class AdditionalSchemaSourceTest(unittest.TestCase):
     def test_media_preparation_requires_exact_deployed_gateway_bodies(self):
         digest=hashlib.sha256(b'reviewed').hexdigest()
         with patch.object(snapshot,'git',return_value=b'reviewed'),patch.object(snapshot,'expected_hash',return_value=digest):
-            self.assertEqual(2,len(snapshot.media_sources({})))
+            self.assertEqual(5,len(snapshot.media_sources({})))
         with patch.object(snapshot,'git',return_value=b'changed'),patch.object(snapshot,'expected_hash',return_value=digest):
             with self.assertRaisesRegex(ValueError,'deploy_exact_media_contract_first'):
                 snapshot.media_sources({})

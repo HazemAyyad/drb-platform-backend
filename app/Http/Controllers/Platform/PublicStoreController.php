@@ -13,6 +13,7 @@ use App\Services\OnlineStore\StoreCatalogQuery;
 use App\Services\OnlineStore\StorefrontCatalogService;
 use App\Services\OnlineStore\StorefrontReadBatch;
 use App\Services\Platform\Branding;
+use App\Services\Platform\ImportedMedia;
 use App\Services\Storefront\PublicStoreProduct;
 use App\Services\Storefront\PublicStoreRead;
 use Illuminate\Http\Request;
@@ -328,7 +329,8 @@ final class PublicStoreController extends StoreItemsController
     {
         return $read->run($request, $slug, function (Store $store) use ($path) {
             $video = str_ends_with($path, '.mp4');
-            abort_if(str_contains($path, '..') || ! preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif|mp4)$~D', $path), 404);
+            $svg = preg_match('~^imported/[a-f0-9]{64}\.svg$~D', $path) === 1;
+            abort_if(str_contains($path, '..') || ! $svg && ! preg_match('~^[a-zA-Z0-9/_.-]+\.(?:jpg|jpeg|png|webp|gif|mp4)$~D', $path), 404);
             abort_if($video && ! config('platform.storefront_video_enabled'), 404);
             $configured = config('tenant_operations.files_root');
             abort_unless(is_string($configured) && $configured !== '', 404);
@@ -358,6 +360,15 @@ final class PublicStoreController extends StoreItemsController
             abort_unless($root && $file && is_file($file)
                 && str_starts_with(self::pathKey($file), self::pathKey($root).'/'), 404);
             $mime = mime_content_type($file);
+            if ($svg) {
+                abort_unless($mime === 'image/svg+xml', 404);
+                $approved = app(ImportedMedia::class)->path('ImportedAssets/'.basename($path));
+                abort_unless(self::pathKey($approved) === self::pathKey($file), 404);
+
+                return response()->file($file, ['Content-Type' => 'image/svg+xml', 'X-Content-Type-Options' => 'nosniff',
+                    'Content-Security-Policy' => "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+                    'Content-Disposition' => 'attachment; filename="'.basename($path).'"']);
+            }
             abort_unless(filesize($file) > 0 && filesize($file) <= ($video ? 52428800 : 5242880)
                 && in_array($mime, $video ? ['video/mp4'] : ['image/png', 'image/jpeg', 'image/webp', 'image/gif'], true), 404);
 
