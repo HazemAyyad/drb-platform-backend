@@ -23,7 +23,7 @@ final class EmployeePrivateMedia
 
     public const FOLDERS = ['EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
         'EmployeeSubTasks/EmployeeImages', 'EmployeeSubTasks/AdminImages', 'employeeTasksAudio',
-        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments', 'ImportedAssets', 'profit-sale-media', 'SalesOrderMedia', 'SalesOrderNotes'];
+        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments', 'ImportedAssets', 'profit-sale-media', 'SalesOrderMedia', 'SalesOrderNotes', 'CustomerSupportImages'];
 
     private const FIELDS = ['employee_image', 'employee_img', 'admin_img', 'image', 'image_url', 'image_path',
         'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'document_img', 'document_image', 'url', 'path',
@@ -97,6 +97,9 @@ final class EmployeePrivateMedia
     public function path(string $relative): string
     {
         $this->assertRelative($relative);
+        if (str_starts_with($relative, 'CustomerSupportImages/')) {
+            return app(CustomerSupportImages::class)->path($relative);
+        }
         if (str_starts_with($relative, 'ImportedAssets/')) {
             return app(ImportedMedia::class)->path($relative);
         }

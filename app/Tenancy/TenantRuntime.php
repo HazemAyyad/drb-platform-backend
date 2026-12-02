@@ -47,7 +47,8 @@ final class TenantRuntime
         try {
             if ($request->allFiles() !== [] && ! in_array($request->method().' '.$request->path(), EmployeePrivateMedia::UPLOAD_ROUTES, true)
                 && ! \App\Services\Platform\EmployeeSupportWorkspace::upload($request)
-                && ! \App\Services\Platform\SalesOperationsWorkspace::upload($request)) {
+                && ! \App\Services\Platform\SalesOperationsWorkspace::upload($request)
+                && ! \App\Services\Platform\CustomerSupportImages::upload($request)) {
                 throw new TenantAccessDenied('tenant_uploads_not_available', 503);
             }
             $token = EmployeePrivateMedia::matches($request)

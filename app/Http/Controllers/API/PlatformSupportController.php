@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\SupportConversation;
 use App\Models\SupportMessage;
 use App\Models\User;
+use App\Services\Platform\CustomerSupportImages;
+use App\Services\Storefront\CustomerImages;
 use App\Services\Support\SupportAccessService;
 use App\Services\Support\SupportMessageManager;
 use App\Tenancy\Runtime\SupportRealtime;
@@ -13,7 +15,7 @@ use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/** Store-customer inbox only. No employee threads, uploads or legacy broadcasts. */
+/** Store-customer inbox only. Private images; no employee threads or legacy broadcasts. */
 final class PlatformSupportController extends Controller
 {
     public function handle(Request $request, ?string $conversation = null, ?string $action = null)
@@ -47,46 +49,62 @@ final class PlatformSupportController extends Controller
                 'messages' => ['data' => $row->messages()->orderByDesc('id')->limit(100)->get()->map(fn ($message) => $this->message($message))]]);
         }
 
-        return DB::transaction(function () use ($request, $context, $id, $action) {
-            $row = $this->threads()->lockForUpdate()->findOrFail($id);
-            if ($action === 'messages') {
-                if (is_string($request->input('message'))) {
-                    $request->merge(['message' => trim($request->input('message'))]);
+        $images = app(CustomerImages::class);
+        try {
+            return DB::transaction(function () use ($request, $context, $id, $action, $images) {
+                $row = $this->threads()->lockForUpdate()->findOrFail($id);
+                if ($action === 'messages') {
+                    if (is_string($request->input('message'))) {
+                        $request->merge(['message' => trim($request->input('message'))]);
+                    }
+                    $data = $request->validate(['message' => 'nullable|string|max:5000', 'client_message_id' => 'required|uuid',
+                        'attachments' => 'nullable|array|max:1', 'attachments.*' => 'required|file|max:5120']);
+                    abort_if(array_diff(array_keys($request->all()), array_keys($data)) !== [], 422);
+                    $files = array_values($request->file('attachments', []));
+                    abort_if(! filled($data['message'] ?? null) && $files === [], 422);
+                    $data['client_message_id'] = strtolower($data['client_message_id']);
+                    $existing = $row->messages()->where('client_message_id', $data['client_message_id'])->first();
+                    abort_if(! $existing && $row->status === 'closed', 409);
+                    abort_if(! $existing && SupportMessage::where('sender_type', 'support')->where('sender_user_id', $request->user()->id)
+                        ->where('created_at', '>=', now()->subMinute())->count() >= 60, 429);
+                    if ($files !== []) {
+                        $owner = User::findOrFail($row->requester_user_id);
+                        $receipt = $images->upload($context->store(), $owner, $files[0], $data['client_message_id'],
+                            (int) $row->id, $data['message'] ?? null, supportActor: $request->user());
+                        $message = $row->messages()->findOrFail($receipt['message']['id']);
+                    } else {
+                        $message = app(SupportMessageManager::class)->create($row, $request->user(), SupportMessage::SENDER_SUPPORT,
+                            $data['message'], [], $data['client_message_id'], platformSupportText: true);
+                    }
+                    if (! $existing) {
+                        app(SupportRealtime::class)->changed($context->store()->id, (int) $row->requester_user_id);
+                    }
+
+                    return $this->response($context, ['conversation' => $this->thread($row->fresh()),
+                        'support_message' => $this->message($message), 'replayed' => $existing !== null], $existing ? 200 : 201);
                 }
-                $data = $request->validate(['message' => 'required|string|min:1|max:5000', 'client_message_id' => 'required|uuid']);
-                abort_if(array_diff(array_keys($request->all()), array_keys($data)) !== [], 422);
-                $data['client_message_id'] = strtolower($data['client_message_id']);
-                $existing = $row->messages()->where('client_message_id', $data['client_message_id'])->first();
-                abort_if(! $existing && $row->status === 'closed', 409);
-                abort_if(! $existing && SupportMessage::where('sender_type', 'support')->where('sender_user_id', $request->user()->id)
-                    ->where('created_at', '>=', now()->subMinute())->count() >= 60, 429);
-                $message = app(SupportMessageManager::class)->create($row, $request->user(), SupportMessage::SENDER_SUPPORT,
-                    $data['message'], [], $data['client_message_id'], platformSupportText: true);
-                if (! $existing) {
+                if ($action === 'read') {
+                    $data = $request->validate(['last_seen_message_id' => 'required|integer|min:1']);
+                    $row->messages()->findOrFail($data['last_seen_message_id']);
+                    $row->messages()->where('sender_type', 'store_customer')->where('id', '<=', $data['last_seen_message_id'])
+                        ->whereNull('read_at')->update(['read_at' => now()]);
+                    $row->update(['support_unread_count' => $row->messages()->where('sender_type', 'store_customer')->whereNull('read_at')->count()]);
+                } elseif ($action === 'status') {
+                    $data = $request->validate(['status' => 'required|in:open,pending,closed', 'assign_to_me' => 'sometimes|boolean']);
+                    $row->update(['status' => $data['status'], 'closed_at' => $data['status'] === 'closed' ? now() : null,
+                        'closed_by_user_id' => $data['status'] === 'closed' ? $request->user()->id : null,
+                        'assigned_to_user_id' => ($data['assign_to_me'] ?? false) ? $request->user()->id : $row->assigned_to_user_id]);
                     app(SupportRealtime::class)->changed($context->store()->id, (int) $row->requester_user_id);
+                } else {
+                    abort(404);
                 }
 
-                return $this->response($context, ['conversation' => $this->thread($row->fresh()),
-                    'support_message' => $this->message($message), 'replayed' => $existing !== null], $existing ? 200 : 201);
-            }
-            if ($action === 'read') {
-                $data = $request->validate(['last_seen_message_id' => 'required|integer|min:1']);
-                $row->messages()->findOrFail($data['last_seen_message_id']);
-                $row->messages()->where('sender_type', 'store_customer')->where('id', '<=', $data['last_seen_message_id'])
-                    ->whereNull('read_at')->update(['read_at' => now()]);
-                $row->update(['support_unread_count' => $row->messages()->where('sender_type', 'store_customer')->whereNull('read_at')->count()]);
-            } elseif ($action === 'status') {
-                $data = $request->validate(['status' => 'required|in:open,pending,closed', 'assign_to_me' => 'sometimes|boolean']);
-                $row->update(['status' => $data['status'], 'closed_at' => $data['status'] === 'closed' ? now() : null,
-                    'closed_by_user_id' => $data['status'] === 'closed' ? $request->user()->id : null,
-                    'assigned_to_user_id' => ($data['assign_to_me'] ?? false) ? $request->user()->id : $row->assigned_to_user_id]);
-                app(SupportRealtime::class)->changed($context->store()->id, (int) $row->requester_user_id);
-            } else {
-                abort(404);
-            }
-
-            return $this->response($context, ['conversation' => $this->thread($row->fresh())]);
-        });
+                return $this->response($context, ['conversation' => $this->thread($row->fresh())]);
+            });
+        } catch (\Throwable $error) {
+            $images->rollbackFiles();
+            throw $error;
+        }
     }
 
     private function threads()
@@ -113,7 +131,8 @@ final class PlatformSupportController extends Controller
         return ['id' => (int) $row->id, 'conversation_id' => (int) $row->support_conversation_id,
             'client_message_id' => $row->client_message_id, 'sender_type' => $row->sender_type,
             'sender_user_id' => (int) $row->sender_user_id, 'sender_name' => User::find($row->sender_user_id)?->name ?? '',
-            'message_type' => $row->message_type, 'body' => $row->body, 'attachments' => [], 'reactions' => [],
+            'message_type' => $row->message_type, 'body' => $row->body,
+            'attachments' => app(CustomerSupportImages::class)->attachments($row), 'reactions' => [],
             'created_at' => $row->created_at?->toIso8601String()];
     }
 

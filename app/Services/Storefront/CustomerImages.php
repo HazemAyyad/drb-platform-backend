@@ -6,6 +6,7 @@ use App\Models\Platform\Store;
 use App\Models\SupportConversation;
 use App\Models\SupportMessage;
 use App\Models\User;
+use App\Services\Support\SupportAccessService;
 use App\Services\Support\SupportMessageManager;
 use App\Tenancy\Operations\TenantFiles;
 use App\Tenancy\TenantAccessDenied;
@@ -45,12 +46,16 @@ final class CustomerImages
         return DB::table('online_store_customer_images')->where('store_uuid', app(TenantContext::class)->store()->id)->where('user_id', $actor->id)->where('kind', 'support')->where('support_message_id', $message->id)->limit(1)->get()->map(fn ($row) => $this->reference($row))->all();
     }
 
-    public function upload(Store $store, User $actor, UploadedFile $file, string $requestId, ?int $conversationId = null, ?string $body = null, bool $newSupport = false, ?int $listingId = null): array
+    public function upload(Store $store, User $actor, UploadedFile $file, string $requestId, ?int $conversationId = null, ?string $body = null, bool $newSupport = false, ?int $listingId = null, ?User $supportActor = null): array
     {
         if (! config('platform.storefront_images_enabled')) {
             throw new TenantAccessDenied('customer_images_unavailable', 503);
         }
         $kind = $conversationId === null && ! $newSupport ? 'avatar' : 'support';
+        if ($supportActor !== null && ($conversationId === null || $newSupport || $listingId !== null
+            || ! app(SupportAccessService::class)->canManageStore($supportActor))) {
+            throw new TenantAccessDenied('customer_support_permission_required');
+        }
         $body = trim((string) $body);
         $conversation = $conversationId === null ? null : SupportConversation::where('source', SupportConversation::SOURCE_ONLINE_STORE)->where('requester_user_id', $actor->id)->lockForUpdate()->findOrFail($conversationId);
         $bytes = $file->getSize();
@@ -61,7 +66,11 @@ final class CustomerImages
             throw ValidationException::withMessages(['image' => ['Select a JPEG, PNG or WebP image up to 5 MB and 4096 pixels per side.']]);
         }
         $hash = hash_file('sha256', $file->getRealPath());
-        $fingerprint = hash('sha256', json_encode([$kind, $conversationId, $body, $hash, $newSupport, $listingId], JSON_THROW_ON_ERROR));
+        $identity = [$kind, $conversationId, $body, $hash, $newSupport, $listingId];
+        if ($supportActor !== null) {
+            $identity[] = ['support_actor_id' => (int) $supportActor->id];
+        }
+        $fingerprint = hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR));
         $owned = DB::table('online_store_customer_images')->where('store_uuid', $store->id)->where('user_id', $actor->id);
         $prior = (clone $owned)->where('kind', $kind)->where('client_request_id', $requestId)->first();
         if ($prior) {
@@ -81,7 +90,9 @@ final class CustomerImages
         if ($conversation && $conversation->messages()->where('client_message_id', $requestId)->exists()) {
             throw new TenantAccessDenied('support_request_changed', 409);
         }
-        if ($conversation && SupportMessage::where('sender_user_id', $actor->id)->where('sender_type', SupportMessage::SENDER_STORE_CUSTOMER)->where('created_at', '>=', now()->subMinute())->count() >= 30) {
+        if ($conversation && SupportMessage::where('sender_user_id', $supportActor?->id ?? $actor->id)
+            ->where('sender_type', $supportActor ? SupportMessage::SENDER_SUPPORT : SupportMessage::SENDER_STORE_CUSTOMER)
+            ->where('created_at', '>=', now()->subMinute())->count() >= 30) {
             throw new TenantAccessDenied('support_message_rate_limited', 429);
         }
         $resumed = false;
@@ -111,7 +122,9 @@ final class CustomerImages
         } finally {
             fclose($stream);
         }
-        $message = $conversation ? app(SupportMessageManager::class)->create($conversation, $actor, SupportMessage::SENDER_STORE_CUSTOMER, $body, [], $requestId, platformCustomerImage: true) : null;
+        $message = $conversation ? app(SupportMessageManager::class)->create($conversation, $supportActor ?? $actor,
+            $supportActor ? SupportMessage::SENDER_SUPPORT : SupportMessage::SENDER_STORE_CUSTOMER, $body, [], $requestId,
+            platformCustomerImage: $supportActor === null, platformSupportImage: $supportActor !== null) : null;
         DB::table('online_store_customer_images')->insert(['id' => $id, 'store_uuid' => $store->id, 'user_id' => $actor->id, 'kind' => $kind, 'client_request_id' => $requestId, 'fingerprint' => $fingerprint,
             'support_conversation_id' => $conversationId, 'support_message_id' => $message?->id, 'path' => $relative, 'mime' => $mime, 'bytes' => $bytes, 'sha256' => $hash, 'width' => $dimensions[0], 'height' => $dimensions[1], 'created_at' => now(), 'updated_at' => now()]);
         if ($newSupport) {

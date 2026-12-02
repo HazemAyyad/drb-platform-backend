@@ -5,6 +5,9 @@ namespace App\Services\Support;
 use App\Models\SupportConversation;
 use App\Models\SupportMessage;
 use App\Models\User;
+use App\Services\MediaUploadService;
+use App\Services\Platform\EmployeePrivateMedia;
+use App\Tenancy\Runtime\PlatformSupportPush;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -28,8 +31,15 @@ final class SupportMessageManager
         bool $platformCustomerImage = false,
         bool $platformSupportText = false,
         bool $platformEmployee = false,
+        bool $platformSupportImage = false,
     ): SupportMessage {
         $platformCustomer = $platformCustomerText || $platformCustomerImage;
+        if ($platformSupportImage && ($platformCustomer || $platformSupportText || $platformEmployee || $attachments !== []
+            || $senderType !== SupportMessage::SENDER_SUPPORT || ! $actor instanceof User
+            || $conversation->source !== SupportConversation::SOURCE_ONLINE_STORE
+            || ! app(SupportAccessService::class)->canManageStore($actor))) {
+            throw new \LogicException('Unsupported platform staff image mode.');
+        }
         if ($platformSupportText && ($platformCustomer || $attachments !== [] || $senderType !== SupportMessage::SENDER_SUPPORT)) {
             throw new \LogicException('Unsupported platform staff message mode.');
         }
@@ -38,7 +48,7 @@ final class SupportMessageManager
             || ! in_array($senderType, [SupportMessage::SENDER_EMPLOYEE, SupportMessage::SENDER_SUPPORT], true))) {
             throw new \LogicException('Unsupported platform employee message mode.');
         }
-        $platform = $platformCustomer || $platformSupportText || $platformEmployee;
+        $platform = $platformCustomer || $platformSupportText || $platformEmployee || $platformSupportImage;
         if (config('platform.mode') === 'platform' && ! $platform) {
             throw new \LogicException('Explicit platform message mode required.');
         }
@@ -56,6 +66,7 @@ final class SupportMessageManager
                     || ($platformCustomer && $existing->sender_type !== SupportMessage::SENDER_STORE_CUSTOMER)
                     || ($platformCustomerText && $existing->message_type !== SupportMessage::TYPE_TEXT)
                     || ($platformSupportText && ($existing->sender_type !== SupportMessage::SENDER_SUPPORT || $existing->message_type !== SupportMessage::TYPE_TEXT))
+                    || ($platformSupportImage && ($existing->sender_type !== SupportMessage::SENDER_SUPPORT || $existing->message_type !== SupportMessage::TYPE_IMAGE))
                     || ($platformCustomerImage && $existing->message_type !== SupportMessage::TYPE_IMAGE)
                     || ($platformEmployee && ($existing->sender_type !== $senderType || ! $this->samePrivateAttachments($existing, $attachments)))
                     || trim((string) $existing->body) !== trim((string) $body)) {
@@ -69,7 +80,7 @@ final class SupportMessageManager
         }
 
         $employeeId = (! $platform || $platformEmployee) && $actor instanceof User ? $actor->employee?->id : null;
-        $messageType = $platformCustomerImage ? SupportMessage::TYPE_IMAGE : $this->messageType($attachments);
+        $messageType = $platformCustomerImage || $platformSupportImage ? SupportMessage::TYPE_IMAGE : $this->messageType($attachments);
         if ($platformEmployee && ($attachments[0] ?? null) instanceof UploadedFile) {
             $messageType = $this->privateAttachmentType((string) $attachments[0]->getMimeType());
         }
@@ -91,9 +102,9 @@ final class SupportMessageManager
 
         $this->touchConversation($conversation, $message, $senderType,
             preserveRequesterUnread: $platformCustomer || $platformEmployee && $senderType === SupportMessage::SENDER_EMPLOYEE,
-            preserveSupportUnread: $platformSupportText || $platformEmployee && $senderType === SupportMessage::SENDER_SUPPORT);
+            preserveSupportUnread: $platformSupportText || $platformSupportImage || $platformEmployee && $senderType === SupportMessage::SENDER_SUPPORT);
         if ($platform && config('platform.mode') === 'platform') {
-            app(\App\Tenancy\Runtime\PlatformSupportPush::class)->created($conversation, $message);
+            app(PlatformSupportPush::class)->created($conversation, $message);
         }
 
         return $message->fresh($relations);
@@ -106,12 +117,12 @@ final class SupportMessageManager
         bool $platformEmployee = false,
     ): void {
         if ($platformEmployee) {
-            $mimes = array_values(array_unique([...\App\Services\MediaUploadService::imageMimes(true),
-                ...\App\Services\MediaUploadService::videoMimes(), ...\App\Services\MediaUploadService::audioMimes(),
-                ...\App\Services\MediaUploadService::documentMimes(), 'text/plain']));
+            $mimes = array_values(array_unique([...MediaUploadService::imageMimes(true),
+                ...MediaUploadService::videoMimes(), ...MediaUploadService::audioMimes(),
+                ...MediaUploadService::documentMimes(), 'text/plain']));
             $mime = $file->getMimeType();
             $size = $file->getSize();
-            $name = app(\App\Services\MediaUploadService::class)->storePublic($file, 'SupportAttachments', $mimes);
+            $name = app(MediaUploadService::class)->storePublic($file, 'SupportAttachments', $mimes);
             $message->attachments()->create(['disk' => 'tenant-private', 'path' => 'SupportAttachments/'.$name, 'url' => null,
                 'original_name' => mb_substr(basename($file->getClientOriginalName()), 0, 255), 'mime_type' => $mime, 'size' => $size,
                 'attachment_type' => $this->privateAttachmentType($mime)]);
@@ -150,7 +161,7 @@ final class SupportMessageManager
                 || ! str_starts_with($attachment->path, 'SupportAttachments/')) {
                 return false;
             }
-            $path = app(\App\Services\Platform\EmployeePrivateMedia::class)->path($attachment->path);
+            $path = app(EmployeePrivateMedia::class)->path($attachment->path);
             if (! is_file($path) || ! hash_equals(hash_file('sha256', $path), hash_file('sha256', $file->getPathname()))) {
                 return false;
             }
