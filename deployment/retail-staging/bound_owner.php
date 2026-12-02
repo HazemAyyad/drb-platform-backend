@@ -65,6 +65,7 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
             [$status,$body]=bdHttp('/api/platform/stores/'.$store['id'].'/switch','POST',$centralToken,'');$selection=json_decode($body,true);
             bdAssert($status===200 && is_string($selection['store_token']??null),'owner_store_switch_http_failed');$token=$selection['store_token'];
             bdAssert(preg_match('/^rtp_([a-f0-9-]{36})\.[a-f0-9]{64}$/D',$token,$match)===1,'owner_probe_token_invalid');$tokens[]=$match[1];
+            $probeProduct=null;
             foreach(['/api/employees','/api/admin/users','/api/working/times','/api/financial/dues','/api/all/instant/sales','/api/all/profit/sales',
                 '/api/sales/daily-session/current','/api/sales/daily-session/current?session_type=sales_orders','/api/sales/daily-closing/pending','/api/sales/cancellation/pending',
                 '/api/suspended/instant/sales/count','/api/ongoing/project','/api/all/products','/api/offer/packages/for-sale',
@@ -76,8 +77,18 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
                 '/api/products/quick-edit','/api/stock/size-option-presets','/api/store/sections','/api/product/tags',
                 '/api/product/stock/negative','/api/get/all/categories','/api/get/all/subcategories','/api/get/all/projects',
                 '/api/product/assembly/recipes','/api/product/assembly/operations','/api/product/assembly/products','/api/offer/packages'] as $path) {
+                if($path==='/api/product/assembly/operations') {
+                    if($probeProduct===null) {
+                        $report['checks'][]=['store_id'=>$store['id'],'path'=>$path,'http_status'=>0,'body_status'=>null,'code'=>'probe_product_unavailable'];
+                        continue;
+                    }
+                    $path.='?product_id='.$probeProduct;
+                }
                 $GLOBALS['bdProbe']=['phase'=>'owner_read','path'=>$path,'completed'=>count($report['checks'])];
                 [$status,$body]=bdHttp($path,'GET',$token,$store['id']);$payload=json_decode($body,true);
+                if($path==='/api/get/products/list' && $status===200 && ($payload['status']??null)==='success'
+                    && filter_var($payload['products'][0]['product_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]])!==false)
+                    $probeProduct=(int)$payload['products'][0]['product_id'];
                 $report['checks'][]=['store_id'=>$store['id'],'path'=>$path,'http_status'=>$status,'body_status'=>is_string($payload['status']??null)?substr($payload['status'],0,30):null,
                     'code'=>preg_match('/^[a-z_]{1,90}$/D',(string)($payload['code']??''))?$payload['code']:null];
             }
