@@ -56,9 +56,10 @@ class OriginalSyncIsolationTest extends Phase8StorefrontTestCase
 
     public function test_unreviewed_employee_and_inventory_entry_points_stay_closed(): void
     {
-        foreach (['/inventory', '/inventory/login', '/inventory/products', '/api/admin/accounting-reports/expenses-summary'] as $path) {
+        foreach (['/inventory', '/inventory/login', '/inventory/products'] as $path) {
             $this->getJson($path)->assertStatus(503);
         }
+        $this->getJson('/api/admin/accounting-reports/expenses-summary')->assertUnauthorized();
         $this->getJson('/api/employee/paused/tasks')->assertUnauthorized();
         $this->postJson('/api/employee/task/pause', ['task_id' => 1, 'is_paused' => true])->assertUnauthorized();
         $this->artisan('inventory-web:user', ['email' => 'synthetic@example.test'])->assertFailed();

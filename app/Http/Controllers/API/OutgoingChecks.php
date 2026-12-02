@@ -250,6 +250,22 @@ class OutgoingChecks extends Controller
         return $this->commonData('cashed_to_person');
     }
 
+    public function cancelledChecks() { return $this->commonData('cancelled'); }
+    public function returnedChecks() { return $this->commonData('returned'); }
+    public function cashedChecks() { return $this->commonData('cashed'); }
+
+    public function generalOutgoingChecksData()
+    {
+        return response()->json(['status' => 'success', 'data' => [
+            'outgoing_checks_count' => OutgoingCheck::checksCount(),
+            'total_outgoing_checks' => OutgoingCheck::totalAmount(), 'total_boxes' => Box::totalAmount(),
+            'coverage_percentage' => $this->coverPercentage('not_cashed'),
+            'not_cashed_checks_count' => OutgoingCheck::where('status', 'not_cashed')->count(),
+            'cashed_checks_count' => OutgoingCheck::where('status', 'cashed_to_person')->count(),
+            'archive_checks_count' => OutgoingCheck::whereIn('status', ['cancelled', 'returned', 'cashed'])->count(),
+        ]]);
+    }
+
     // public function cancelledChecks(){
     //     return $this->commonData('cancelled');
     // }

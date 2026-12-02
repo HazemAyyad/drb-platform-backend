@@ -129,4 +129,13 @@ class ChecksWorkspaceTest extends Phase8StorefrontTestCase
         $this->operation('not-cashed/outgoing/checks', [], '', 'GET')->assertForbidden();
         $this->operation('show/check', ['outgoing_check_id' => 1], '')->assertForbidden();
     }
+
+    public function test_archived_check_filters_and_summary_routes_have_real_controller_handlers(): void
+    {
+        foreach (['cancelled/incoming/checks', 'returned/incoming/checks', 'cashed/incoming/checks',
+            'cashed/to/box/incoming/checks', 'cancelled/outgoing/checks', 'returned/outgoing/checks',
+            'cashed/outgoing/checks', 'general/outgoing/checks/data'] as $path) {
+            $this->operation($path, [], '', 'GET')->assertOk()->assertJsonPath('status', 'success');
+        }
+    }
 }

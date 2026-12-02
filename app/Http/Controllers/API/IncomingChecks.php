@@ -305,6 +305,11 @@ private function handleBatchImages(Request $request, array $row, int $index): ar
         return $this->commonData('cashed_to_person');
     }
 
+    public function cancelledChecks() { return $this->commonData('cancelled'); }
+    public function returnedChecks() { return $this->commonData('returned'); }
+    public function cashedChecks() { return $this->commonData('cashed'); }
+    public function cashedToBoxChecks() { return $this->commonData('cashed_to_box'); }
+
     //     public function cancelledChecks(){
     //     return $this->commonData('cancelled');
     // }

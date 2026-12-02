@@ -103,6 +103,7 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
                 '/api/expenses/report','/api/get/all/expenses','/api/get/all/destructions','/api/get/all/treasuries','/api/all/file-boxes',
                 '/api/get/all/files','/api/get/all/pictures','/api/get/all/papers','/api/debt-ledger/summary','/api/debt-ledger/people',
                 '/api/debt-ledger/people-picker','/api/debt-ledger/categories'] as $path) {
+                if(in_array($path,['/api/debt-ledger/people','/api/debt-ledger/people-picker'],true))$path.='?type=customers';
                 if($path==='/api/product/assembly/operations') {
                     if($probeProduct===null) {
                         $report['checks'][]=['store_id'=>$store['id'],'path'=>$path,'http_status'=>0,'body_status'=>null,'code'=>'probe_product_unavailable'];
@@ -112,6 +113,7 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
                 }
                 $GLOBALS['bdProbe']=['phase'=>'owner_read','path'=>$path,'completed'=>count($report['checks'])];
                 [$status,$body]=bdHttp($path,'GET',$token,$store['id']);$payload=json_decode($body,true);
+                usleep(600000); // Honor the existing 120/minute tenant API limit.
                 // The long HTTPS sweep otherwise leaves this CLI connection idle
                 // until cleanup; keep it alive without touching business rows.
                 bdRows($central,'SELECT 1 AS probe_keepalive');
