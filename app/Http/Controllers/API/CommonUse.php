@@ -27,6 +27,13 @@ class CommonUse extends Controller
             $filename = basename(config('platform.mode') === 'platform' ? (parse_url($item, PHP_URL_PATH) ?? '') : $item);
             if (in_array($filename, $currentFiles)) {
                 $keepFiles[] = $filename;
+            } elseif (config('platform.mode') === 'platform' && str_contains($item, '/ImportedAssets/')) {
+                foreach ($currentFiles as $current) {
+                    if (app(\App\Services\Platform\ImportedMedia::class)->reference($path.'/'.$current, $field) === 'ImportedAssets/'.$filename) {
+                        $keepFiles[] = $current;
+                        break;
+                    }
+                }
             }
         }
     }

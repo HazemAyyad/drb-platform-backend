@@ -255,7 +255,9 @@ class MaintenanceServiceController extends Controller
             return;
         }
 
-        File::ensureDirectoryExists(public_path(self::MEDIA_DIR));
+        if (config('platform.mode') !== 'platform') {
+            File::ensureDirectoryExists(public_path(self::MEDIA_DIR));
+        }
         $sort = (int) $service->media()->max('sort_order');
         $allowedExtensions = [
             'jpg', 'jpeg', 'png', 'gif', 'tif', 'tiff', 'webp', 'avif', 'svg',
@@ -280,7 +282,12 @@ class MaintenanceServiceController extends Controller
                 ? 'video'
                 : 'image';
             $fileName = Str::uuid().'.'.$extension;
-            $file->move(public_path(self::MEDIA_DIR), $fileName);
+            if (config('platform.mode') === 'platform') {
+                $fileName = app(MediaUploadService::class)->storePublic($file, self::MEDIA_DIR,
+                    [...MediaUploadService::imageMimes(true), ...MediaUploadService::videoMimes()]);
+            } else {
+                $file->move(public_path(self::MEDIA_DIR), $fileName);
+            }
 
             $service->media()->create([
                 'file_name' => $fileName,
@@ -293,7 +300,7 @@ class MaintenanceServiceController extends Controller
     private function deleteMedia(MaintenanceServiceMedia $media): void
     {
         $path = public_path(self::MEDIA_DIR.DIRECTORY_SEPARATOR.$media->file_name);
-        if (File::exists($path)) {
+        if (config('platform.mode') !== 'platform' && File::exists($path)) {
             File::delete($path);
         }
         $media->delete();

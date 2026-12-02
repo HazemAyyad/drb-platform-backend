@@ -51,7 +51,8 @@ final class TenantRuntime
                 && ! \App\Services\Platform\CustomerSupportImages::upload($request)
                 && ! \App\Services\Platform\InventoryWorkspace::upload($request)
                 && ! \App\Services\Platform\PurchasesWorkspace::upload($request)
-                && ! \App\Services\Platform\ChecksWorkspace::upload($request)) {
+                && ! \App\Services\Platform\ChecksWorkspace::upload($request)
+                && ! \App\Services\Platform\MaintenanceWorkspace::upload($request)) {
                 throw new TenantAccessDenied('tenant_uploads_not_available', 503);
             }
             app(PlatformConnectionWarmup::class)->connect();

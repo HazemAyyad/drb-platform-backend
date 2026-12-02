@@ -21,7 +21,7 @@ final class EmployeePrivateMedia
 
     private array $created = [];
 
-    public const FOLDERS = ['IncomingCheckImages/front', 'IncomingCheckImages/back', 'OutgoingChecksImages', 'OutgoingChecksImages/back',
+    public const FOLDERS = ['MaintenanceFiles', 'MaintenanceServiceMedia', 'IncomingCheckImages/front', 'IncomingCheckImages/back', 'OutgoingChecksImages', 'OutgoingChecksImages/back',
         'PurchaseEvidence', 'DebtsReceipts', 'EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
         'EmployeeSubTasks/EmployeeImages', 'EmployeeSubTasks/AdminImages', 'employeeTasksAudio',
         'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments', 'ImportedAssets', 'profit-sale-media', 'SalesOrderMedia', 'SalesOrderNotes', 'CustomerSupportImages', 'PublicProductImages', 'PublicProductVideos'];
@@ -30,7 +30,7 @@ final class EmployeePrivateMedia
         'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'document_img', 'document_image', 'url', 'path',
         'original_path', 'processed_path', 'employee_signature_path', 'employee_signature_original_path',
         'imageUrl', 'videoUrl', 'profile_image_path', 'ID_image', 'license_image', 'receipt_image', 'receipt_images',
-        'front_image', 'back_image', 'img', 'invoice_img', 'media', 'files', 'file_path', 'poster_path', 'video_path',
+        'front_image', 'back_image', 'img', 'invoice_img', 'media', 'media_files', 'files', 'file_path', 'poster_path', 'video_path',
         'product_image', 'product_viewImages', 'product_normalImages', 'product_image3d', 'product_variantImages', 'product_video'];
 
     public static function matches(Request $request): bool

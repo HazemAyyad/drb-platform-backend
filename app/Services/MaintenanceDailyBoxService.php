@@ -52,7 +52,7 @@ class MaintenanceDailyBoxService
             ->first();
     }
 
-    public function ensureBox(User $user): Box
+    public function ensureBox(User $user, bool $create = true): ?Box
     {
         $owner = $this->resolveOwner($user);
         $displayName = $user->name ?? 'مستخدم';
@@ -69,7 +69,7 @@ class MaintenanceDailyBoxService
 
         $box = $query->first();
 
-        if ($box) {
+        if ($box || ! $create) {
             return $box;
         }
 
@@ -1086,7 +1086,7 @@ class MaintenanceDailyBoxService
             $session = $sessionQuery->orderByDesc('id')->first();
         }
 
-        $box = $session?->box ?: ($user ? $this->ensureBox($user) : null);
+        $box = $session?->box ?: ($user ? $this->ensureBox($user, config('platform.mode') !== 'platform') : null);
         $pendingClosing = $session
             ? $session->closingRequests->firstWhere('status', 'pending')
             : null;
