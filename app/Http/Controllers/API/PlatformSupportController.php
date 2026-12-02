@@ -8,8 +8,10 @@ use App\Models\SupportMessage;
 use App\Models\User;
 use App\Services\Platform\CustomerSupportImages;
 use App\Services\Storefront\CustomerImages;
+use App\Services\Storefront\SupportEngagement;
 use App\Services\Support\SupportAccessService;
 use App\Services\Support\SupportMessageManager;
+use App\Services\Support\SupportPresenceService;
 use App\Tenancy\Runtime\SupportRealtime;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
@@ -18,7 +20,12 @@ use Illuminate\Support\Facades\DB;
 /** Store-customer inbox only. Private images; no employee threads or legacy broadcasts. */
 final class PlatformSupportController extends Controller
 {
-    public function handle(Request $request, ?string $conversation = null, ?string $action = null)
+    public function reaction(Request $request, string $conversation, string $message)
+    {
+        return $this->handle($request, $conversation, 'reaction', $message);
+    }
+
+    public function handle(Request $request, ?string $conversation = null, ?string $action = null, ?string $message = null)
     {
         $context = app(TenantContext::class);
         abort_unless(config('platform.mode') === 'platform' && $context->active() && $context->support() === null, 403);
@@ -46,19 +53,25 @@ final class PlatformSupportController extends Controller
             $row = $this->threads()->findOrFail($id);
 
             return $this->response($context, ['can_manage_support' => true, 'conversation' => $this->thread($row),
+                'typing' => app(SupportEngagement::class)->typing($row, 'customer'),
                 'messages' => ['data' => $row->messages()->orderByDesc('id')->limit(100)->get()->map(fn ($message) => $this->message($message))]]);
         }
 
         $images = app(CustomerImages::class);
         try {
-            return DB::transaction(function () use ($request, $context, $id, $action, $images) {
+            return DB::transaction(function () use ($request, $context, $id, $action, $images, $message) {
                 $row = $this->threads()->lockForUpdate()->findOrFail($id);
+                if (in_array($action, ['typing', 'presence', 'reaction'], true)) {
+                    $item = app(SupportEngagement::class)->apply($request, $row, $request->user(), $action, true, $message === null ? null : (int) $message);
+
+                    return $this->response($context, $item ? ['support_message' => $this->message($item)] : ['conversation' => $this->thread($row)]);
+                }
                 if ($action === 'messages') {
                     if (is_string($request->input('message'))) {
                         $request->merge(['message' => trim($request->input('message'))]);
                     }
                     $data = $request->validate(['message' => 'nullable|string|max:5000', 'client_message_id' => 'required|uuid',
-                        'attachments' => 'nullable|array|max:1', 'attachments.*' => 'required|file|max:5120']);
+                        'attachments' => 'nullable|array|max:1', 'attachments.*' => 'required|file|max:51200']);
                     abort_if(array_diff(array_keys($request->all()), array_keys($data)) !== [], 422);
                     $files = array_values($request->file('attachments', []));
                     abort_if(! filled($data['message'] ?? null) && $files === [], 422);
@@ -116,7 +129,7 @@ final class PlatformSupportController extends Controller
     {
         $customer = User::find($row->requester_user_id);
 
-        return ['id' => (int) $row->id, 'source' => 'online_store', 'context_type' => $row->context_type,
+        return app(SupportPresenceService::class)->snapshot((int) $row->id) + ['id' => (int) $row->id, 'source' => 'online_store', 'context_type' => $row->context_type,
             'subject' => $row->subject, 'status' => $row->status, 'priority' => $row->priority,
             'requester_user_id' => (int) $row->requester_user_id, 'requester_name' => $customer?->name ?? '',
             'requester_email' => $customer?->email ?? '', 'requester_phone' => $customer?->phone ?? '',
@@ -128,11 +141,11 @@ final class PlatformSupportController extends Controller
 
     private function message(SupportMessage $row): array
     {
-        return ['id' => (int) $row->id, 'conversation_id' => (int) $row->support_conversation_id,
+        return app(SupportEngagement::class)->reactions($row, (int) request()->user()->id) + ['id' => (int) $row->id, 'conversation_id' => (int) $row->support_conversation_id,
             'client_message_id' => $row->client_message_id, 'sender_type' => $row->sender_type,
             'sender_user_id' => (int) $row->sender_user_id, 'sender_name' => User::find($row->sender_user_id)?->name ?? '',
             'message_type' => $row->message_type, 'body' => $row->body,
-            'attachments' => app(CustomerSupportImages::class)->attachments($row), 'reactions' => [],
+            'attachments' => app(CustomerSupportImages::class)->attachments($row),
             'created_at' => $row->created_at?->toIso8601String()];
     }
 

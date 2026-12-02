@@ -9,6 +9,7 @@ use App\Models\SupportMessage;
 use App\Models\User;
 use App\Services\OnlineStore\StorefrontCatalogService;
 use App\Services\Support\SupportMessageManager;
+use App\Services\Support\SupportPresenceService;
 use App\Tenancy\Runtime\SupportRealtime;
 use App\Tenancy\TenantAccessDenied;
 use App\Tenancy\TenantContext;
@@ -32,7 +33,7 @@ final class CustomerSupport
         $conversation = $this->owned($actor)->findOrFail($id);
         $rows = $conversation->messages()->when($before, fn ($q) => $q->where('id', '<', $before))->orderByDesc('id')->limit(41)->get();
 
-        return ['conversation' => $this->conversation($conversation),
+        return ['conversation' => $this->conversation($conversation), 'typing' => app(SupportEngagement::class)->typing($conversation, 'support'),
             'messages' => $rows->take(40)->reverse()->map(fn ($row) => $this->message($row, $actor))->values()->all(),
             'has_more' => $rows->count() > 40];
     }
@@ -157,7 +158,7 @@ final class CustomerSupport
         $snapshot = $row->context_snapshot;
         $name = is_array($snapshot) ? ($snapshot['name_ar'] ?? $snapshot['name_eng'] ?? null) : null;
 
-        return ['id' => (int) $row->id, 'subject' => (string) $row->subject, 'status' => (string) $row->status,
+        return app(SupportPresenceService::class)->snapshot((int) $row->id) + ['id' => (int) $row->id, 'subject' => (string) $row->subject, 'status' => (string) $row->status,
             'context_type' => (string) $row->context_type, 'product_name' => is_string($name) ? mb_substr($name, 0, 255) : null,
             'last_message' => $row->last_message, 'last_message_at' => $row->last_message_at?->toIso8601String(),
             'unread_count' => (int) $row->requester_unread_count, 'created_at' => $row->created_at->toIso8601String()];
@@ -165,7 +166,7 @@ final class CustomerSupport
 
     private function message(SupportMessage $row, User $actor): array
     {
-        return ['id' => (int) $row->id, 'conversation_id' => (int) $row->support_conversation_id,
+        return app(SupportEngagement::class)->reactions($row, (int) $actor->id) + ['id' => (int) $row->id, 'conversation_id' => (int) $row->support_conversation_id,
             'images' => app(CustomerImages::class)->messageImages($actor, $row),
             'client_message_id' => $row->sender_type === SupportMessage::SENDER_STORE_CUSTOMER && (int) $row->sender_user_id === (int) $actor->id ? $row->client_message_id : null,
             'mine' => $row->sender_type === SupportMessage::SENDER_STORE_CUSTOMER && (int) $row->sender_user_id === (int) $actor->id,

@@ -140,7 +140,7 @@ class CustomerSupportTest extends Phase8CustomerTestCase
         foreach ([['message' => '   '], ['message' => str_repeat('x', 5001)], ['attachments' => []], ['context_type' => 'employee'], ['listing_id' => 1]] as $invalid) {
             $this->requestSupport('POST', $token, data: $this->draft($invalid))->assertUnprocessable();
         }
-        $this->requestSupport('POST', $token, '/1/typing')->assertUnauthorized();
+        $this->requestSupport('POST', $token, '/1/unapproved')->assertUnauthorized();
         $this->requestSupport('GET', $token, '?after_id=1')->assertUnprocessable();
         config()->set('platform.storefront_support_enabled', false);
         $this->requestSupport('GET', $token)->assertStatus(503);

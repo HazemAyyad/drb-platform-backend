@@ -32,7 +32,11 @@ final class SupportMessageManager
         bool $platformSupportText = false,
         bool $platformEmployee = false,
         bool $platformSupportImage = false,
+        string $platformMediaType = 'image',
     ): SupportMessage {
+        if (! in_array($platformMediaType, ['image', 'video', 'audio', 'document'], true)) {
+            throw new \LogicException('Unsupported private customer media type.');
+        }
         $platformCustomer = $platformCustomerText || $platformCustomerImage;
         if ($platformSupportImage && ($platformCustomer || $platformSupportText || $platformEmployee || $attachments !== []
             || $senderType !== SupportMessage::SENDER_SUPPORT || ! $actor instanceof User
@@ -66,8 +70,8 @@ final class SupportMessageManager
                     || ($platformCustomer && $existing->sender_type !== SupportMessage::SENDER_STORE_CUSTOMER)
                     || ($platformCustomerText && $existing->message_type !== SupportMessage::TYPE_TEXT)
                     || ($platformSupportText && ($existing->sender_type !== SupportMessage::SENDER_SUPPORT || $existing->message_type !== SupportMessage::TYPE_TEXT))
-                    || ($platformSupportImage && ($existing->sender_type !== SupportMessage::SENDER_SUPPORT || $existing->message_type !== SupportMessage::TYPE_IMAGE))
-                    || ($platformCustomerImage && $existing->message_type !== SupportMessage::TYPE_IMAGE)
+                    || ($platformSupportImage && ($existing->sender_type !== SupportMessage::SENDER_SUPPORT || $existing->message_type !== $platformMediaType))
+                    || ($platformCustomerImage && $existing->message_type !== $platformMediaType)
                     || ($platformEmployee && ($existing->sender_type !== $senderType || ! $this->samePrivateAttachments($existing, $attachments)))
                     || trim((string) $existing->body) !== trim((string) $body)) {
                     throw ValidationException::withMessages([
@@ -80,7 +84,7 @@ final class SupportMessageManager
         }
 
         $employeeId = (! $platform || $platformEmployee) && $actor instanceof User ? $actor->employee?->id : null;
-        $messageType = $platformCustomerImage || $platformSupportImage ? SupportMessage::TYPE_IMAGE : $this->messageType($attachments);
+        $messageType = $platformCustomerImage || $platformSupportImage ? $platformMediaType : $this->messageType($attachments);
         if ($platformEmployee && ($attachments[0] ?? null) instanceof UploadedFile) {
             $messageType = $this->privateAttachmentType((string) $attachments[0]->getMimeType());
         }

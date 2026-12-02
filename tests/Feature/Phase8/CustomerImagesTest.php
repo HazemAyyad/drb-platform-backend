@@ -88,6 +88,31 @@ class CustomerImagesTest extends Phase8CustomerTestCase
         return $this->callStore('a', 'support', ['context_type' => 'general', 'message' => 'Synthetic support', 'client_message_id' => (string) Str::uuid()], $token)->assertCreated()->json('conversation.id');
     }
 
+    public function test_support_documents_audio_and_video_keep_owned_bytes_and_replay_identity(): void
+    {
+        $token = $this->ready();
+        $thread = $this->thread($token);
+        $this->ready('b');
+        $wav = 'RIFF'.pack('V', 38).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 8000, 16000, 2, 16).'data'.pack('V', 2)."\x00\x00";
+        $mp4 = pack('N', 24).'ftypmp42'.pack('N', 0).'mp42isom';
+        foreach ([['document.pdf', "%PDF-1.4\nPrivate\n%%EOF", 'document', 'application/pdf'], ['voice.wav', $wav, 'audio', 'audio/x-wav'], ['video.mp4', $mp4, 'video', 'video/mp4']] as [$name,$bytes,$type,$mime]) {
+            $request = (string) Str::uuid();
+            $file = fn () => UploadedFile::fake()->createWithContent($name, $bytes);
+            $created = $this->upload($token, $request, conversation: $thread, file: $file());
+            $this->assertSame(201, $created->getStatusCode(), $name.' '.$file()->getMimeType().' bytes='.strlen($bytes));
+            $created->assertJsonPath('message.message_type', $type);
+            $id = $created->json('message.images.0.id');
+            $this->upload($token, $request, conversation: $thread, file: $file())->assertOk()->assertJsonPath('replayed', true);
+            $response = $this->content($token, $id);
+            $this->assertSame(200, $response->getStatusCode(), $name.' '.$created->json('message.images.0.mime'));
+            $response->assertHeader('Content-Type', $created->json('message.images.0.mime'));
+            $this->upload($token, conversation: null, file: $file())->assertUnprocessable();
+            $other = $this->login('b');
+            $this->content($other, $id, 'b')->assertNotFound();
+        }
+        $this->assertSame(3, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM online_store_customer_images')->fetchColumn());
+    }
+
     public function test_avatar_is_private_replay_safe_and_bound_to_current_store_and_owner(): void
     {
         $token = $this->ready();
@@ -225,11 +250,11 @@ class CustomerImagesTest extends Phase8CustomerTestCase
             $file = UploadedFile::fake()->image('photo.png', 4, 4);
             $bundle[$shop]['base64'] = base64_encode(file_get_contents($file->getRealPath()));
             $this->flushHeaders();
-            $bundle[$shop]['support'] = $this->call('POST','/api/platform/customer/stores/store-'.$shop.'/support/images',['client_request_id' => (string) Str::uuid(), 'message' => 'Synthetic image caption'],[],['image' => $file],['HTTP_ACCEPT' => 'application/json', 'HTTP_X_STORE_ID' => $this->stores[$shop]->id, 'HTTP_AUTHORIZATION' => 'Bearer '.$token])->assertCreated()->json();
+            $bundle[$shop]['support'] = $this->call('POST', '/api/platform/customer/stores/store-'.$shop.'/support/images', ['client_request_id' => (string) Str::uuid(), 'message' => 'Synthetic image caption'], [], ['image' => $file], ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_STORE_ID' => $this->stores[$shop]->id, 'HTTP_AUTHORIZATION' => 'Bearer '.$token])->assertCreated()->json();
         }
-        $json = json_encode($bundle,JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)."\n";
-        $this->assertStringNotContainsString('rsc_',$json);
-        $this->assertStringNotContainsString('private/customer-images',$json);
+        $json = json_encode($bundle, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)."\n";
+        $this->assertStringNotContainsString('rsc_', $json);
+        $this->assertStringNotContainsString('private/customer-images', $json);
         if (getenv('RETAIL_PHASE8_IMAGES_EXPORT') === '1') {
             file_put_contents(base_path('.phase8/images-contract.json'),$json);
         }

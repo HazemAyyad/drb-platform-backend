@@ -159,7 +159,8 @@ Route::post('/platform-employee-support/conversations/{conversation}/messages/{m
 Route::put('/platform-employee-support/conversations/{conversation}/{action}', [\App\Http\Controllers\API\PlatformEmployeeSupportController::class, 'handle'])->whereNumber('conversation')->where('action', 'status')->middleware('auth:sanctum');
 Route::get('/platform-support/conversations', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->middleware('auth:sanctum');
 Route::get('/platform-support/conversations/{conversation}', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->whereNumber('conversation')->middleware('auth:sanctum');
-Route::post('/platform-support/conversations/{conversation}/{action}', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->whereNumber('conversation')->whereIn('action', ['messages', 'read'])->middleware('auth:sanctum');
+Route::post('/platform-support/conversations/{conversation}/{action}', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->whereNumber('conversation')->whereIn('action', ['messages', 'read', 'typing', 'presence'])->middleware('auth:sanctum');
+Route::post('/platform-support/conversations/{conversation}/messages/{message}/reaction', [\App\Http\Controllers\API\PlatformSupportController::class, 'reaction'])->whereNumber(['conversation','message'])->middleware('auth:sanctum');
 Route::put('/platform-support/conversations/{conversation}/{action}', [\App\Http\Controllers\API\PlatformSupportController::class, 'handle'])->whereNumber('conversation')->where('action', 'status')->middleware('auth:sanctum');
 
 Route::get('/online-store/sales-policy', [\App\Http\Controllers\API\OnlineStore\SalesPolicyController::class, 'show'])->middleware('auth:sanctum');

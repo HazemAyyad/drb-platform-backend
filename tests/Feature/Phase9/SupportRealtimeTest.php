@@ -69,6 +69,36 @@ class SupportRealtimeTest extends Phase9RuntimeTestCase
                 'HTTP_AUTHORIZATION' => 'Bearer '.$this->tokens[$shop]]);
     }
 
+    public function test_private_documents_and_engagement_remain_with_the_customer_and_shop(): void
+    {
+        $token = $this->login();
+        $id = $this->callStore('a', 'support', ['context_type' => 'general', 'message' => 'Media thread', 'client_message_id' => (string) Str::uuid()], $token)->assertCreated()->json('conversation.id');
+        $request = (string) Str::uuid();
+        $file = fn () => UploadedFile::fake()->createWithContent('document.pdf', "%PDF-1.4\nSynthetic private document\n%%EOF");
+        $created = $this->staffImage($id, $request, file: $file())->assertCreated()->assertJsonPath('support_message.message_type', 'document')->assertJsonPath('support_message.attachments.0.type', 'document');
+        $this->staffImage($id, $request, file: $file())->assertOk()->assertJsonPath('replayed', true);
+        $this->flushHeaders();
+        $this->get($created->json('support_message.attachments.0.url'), ['Accept' => 'application/json'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $show = function () use ($id, $token) {
+            $this->flushHeaders();
+
+            return $this->getJson('/api/platform/customer/stores/store-a/support/'.$id, ['Authorization' => 'Bearer '.$token, 'X-Store-ID' => $this->stores['a']->id])->assertOk();
+        };
+        $this->staff('a', 'POST', '/'.$id.'/typing', ['is_typing' => true])->assertOk();
+        $show()->assertJsonPath('typing.is_typing', true);
+        $this->staff('a', 'POST', '/'.$id.'/presence')->assertOk();
+        $show()->assertJsonPath('conversation.support_is_online', true);
+        $message = $created->json('support_message.id');
+        $this->staff('a', 'POST', '/'.$id.'/messages/'.$message.'/reaction', ['reaction' => '👍'])->assertOk()->assertJsonPath('support_message.my_reaction', '👍');
+        $this->callStore('a', 'support/'.$id.'/messages/'.$message.'/reaction', ['reaction' => '❤️'], $token)->assertOk()->assertJsonCount(2, 'messages.1.reactions');
+        $this->callStore('a', 'support/'.$id.'/messages/'.$message.'/reaction', ['reaction' => null], $token)->assertOk()->assertJsonCount(1, 'messages.1.reactions');
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM support_message_reactions')->fetchColumn());
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM support_message_reactions')->fetchColumn());
+        $this->staff('b', 'POST', '/'.$id.'/messages/'.$message.'/reaction', ['reaction' => '👍'])->assertNotFound();
+        $this->travel(76)->seconds();
+        $show()->assertJsonPath('conversation.support_is_online', false)->assertJsonPath('typing', []);
+    }
+
     public function test_staff_image_reply_is_private_visible_to_its_customer_and_replay_safe(): void
     {
         $token = $this->login();
@@ -207,7 +237,7 @@ class SupportRealtimeTest extends Phase9RuntimeTestCase
             ['message' => 'Reply after logout', 'client_message_id' => (string) Str::uuid()])->assertCreated();
         $this->assertCount(1, $sender->sent[1][0]); // revoked customer session excluded
         $this->staff('a', 'GET', '', ['source' => 'employee'])->assertForbidden();
-        $this->staff('a', 'POST', '/1/typing', [])->assertStatus(503);
+        $this->staff('a', 'POST', '/1/typing', [])->assertUnprocessable();
         $this->assertFalse(app(TenantContext::class)->active());
         Event::assertNotDispatched(SupportMessageCreated::class);
         Event::assertNotDispatched(SupportConversationRead::class);

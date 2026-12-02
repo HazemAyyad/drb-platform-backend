@@ -1,11 +1,12 @@
 <?php
 
-
 use App\Http\Controllers\Platform\CustomerCatalogController;
 use App\Http\Controllers\Platform\CustomerCollectionsController;
 use App\Http\Controllers\Platform\CustomerImagesController;
 use App\Http\Controllers\Platform\CustomerOrdersController;
 use App\Http\Controllers\Platform\CustomerProfileController;
+use App\Http\Controllers\Platform\CustomerPushController;
+use App\Http\Controllers\Platform\CustomerRealtimeController;
 use App\Http\Controllers\Platform\CustomerRecoveryController;
 use App\Http\Controllers\Platform\CustomerSessionController;
 use App\Http\Controllers\Platform\CustomerSupportController;
@@ -19,7 +20,7 @@ use App\Http\Controllers\Platform\StorefrontEngagementController;
 use App\Http\Controllers\Platform\StoreStartupController;
 use Illuminate\Support\Facades\Route;
 
-Route::match(['post', 'delete'], 'customer/stores/{slug}/devices', [\App\Http\Controllers\Platform\CustomerPushController::class, 'handle'])
+Route::match(['post', 'delete'], 'customer/stores/{slug}/devices', [CustomerPushController::class, 'handle'])
     ->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 
 Route::match(['get', 'post'], 'public/stores/{slug}/engagement', StorefrontEngagementController::class)->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
@@ -46,7 +47,7 @@ Route::put('customer/stores/{slug}/addresses/{address}/{action}', [CustomerProfi
 Route::get('customer/stores/{slug}/support', [CustomerSupportController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::get('customer/stores/{slug}/support/{conversation}', [CustomerSupportController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'conversation' => '[1-9][0-9]{0,18}']);
 Route::post('customer/stores/{slug}/support', [CustomerSupportController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
-Route::post('customer/stores/{slug}/support/{conversation}/{action}', [CustomerSupportController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'conversation' => '[1-9][0-9]{0,18}', 'action' => 'messages|read']);
+Route::post('customer/stores/{slug}/support/{conversation}/{action}', [CustomerSupportController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'conversation' => '[1-9][0-9]{0,18}', 'action' => 'messages|read|typing|presence']);
 Route::get('customer/stores/{slug}/orders', [CustomerOrdersController::class, 'index'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::get('customer/stores/{slug}/orders/{order}', [CustomerOrdersController::class, 'show'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'order' => '[1-9][0-9]{0,18}']);
 Route::post('customer/stores/{slug}/orders/{order}/cancel', [CustomerOrdersController::class, 'cancel'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'order' => '[1-9][0-9]{0,18}']);
@@ -101,5 +102,7 @@ Route::post('customer/stores/{slug}/notifications/{notification}/read', [Custome
 Route::post('customer/stores/{slug}/account/deactivate', [CustomerToolsController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 Route::put('customer/stores/{slug}/account/password', [CustomerToolsController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 
-Route::get('customer/stores/{slug}/realtime', [\App\Http\Controllers\Platform\CustomerRealtimeController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
-Route::post('customer/stores/{slug}/realtime/auth', [\App\Http\Controllers\Platform\CustomerRealtimeController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::get('customer/stores/{slug}/realtime', [CustomerRealtimeController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+Route::post('customer/stores/{slug}/realtime/auth', [CustomerRealtimeController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+
+Route::post('customer/stores/{slug}/support/{conversation}/messages/{message}/reaction', [CustomerSupportController::class, 'reaction'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'conversation' => '[1-9][0-9]{0,18}', 'message' => '[1-9][0-9]{0,18}']);

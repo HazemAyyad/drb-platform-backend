@@ -21,6 +21,27 @@ final class CustomerImages
 {
     private array $created = [];
 
+    public const SUPPORT_EXTENSIONS = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp',
+        'application/pdf' => 'pdf', 'text/plain' => 'txt', 'application/msword' => 'doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        'application/vnd.ms-excel' => 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+        'video/mp4' => 'mp4', 'video/webm' => 'webm', 'audio/mpeg' => 'mp3', 'audio/mp4' => 'm4a',
+        'audio/x-m4a' => 'm4a', 'audio/aac' => 'aac', 'audio/x-hx-aac' => 'aac', 'audio/ogg' => 'ogg', 'audio/wav' => 'wav', 'audio/x-wav' => 'wav'];
+
+    public static function canonicalMime(string $mime): string
+    {
+        return match ($mime) {
+            'application/mp4' => 'video/mp4', 'audio/x-wav' => 'audio/wav', 'audio/x-m4a' => 'audio/mp4', 'audio/x-hx-aac' => 'audio/aac', default => $mime
+        };
+    }
+
+    public static function mediaType(string $mime): string
+    {
+        return match (strtok($mime, '/')) {
+            'image' => 'image', 'video' => 'video', 'audio' => 'audio', default => 'document'
+        };
+    }
+
     public function reference(object $row): array
     {
         return ['id' => $row->id, 'kind' => $row->kind, 'mime' => $row->mime, 'bytes' => (int) $row->bytes, 'sha256' => $row->sha256,
@@ -59,11 +80,14 @@ final class CustomerImages
         $body = trim((string) $body);
         $conversation = $conversationId === null ? null : SupportConversation::where('source', SupportConversation::SOURCE_ONLINE_STORE)->where('requester_user_id', $actor->id)->lockForUpdate()->findOrFail($conversationId);
         $bytes = $file->getSize();
-        $mime = $file->getMimeType();
-        $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
-        $dimensions = $file->isValid() ? @getimagesize($file->getRealPath()) : false;
-        if (! $file->isValid() || ! is_int($bytes) || $bytes < 1 || $bytes > 5242880 || ! isset($extensions[$mime]) || ! $dimensions || $dimensions[0] < 1 || $dimensions[1] < 1 || $dimensions[0] > 4096 || $dimensions[1] > 4096 || ($dimensions['mime'] ?? null) !== $mime) {
-            throw ValidationException::withMessages(['image' => ['Select a JPEG, PNG or WebP image up to 5 MB and 4096 pixels per side.']]);
+        $mime = self::canonicalMime((string) $file->getMimeType());
+        $extensions = $kind === 'support' ? self::SUPPORT_EXTENSIONS : ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        $isImage = str_starts_with((string) $mime, 'image/');
+        $dimensions = $isImage && $file->isValid() ? @getimagesize($file->getRealPath()) : [0, 0];
+        if (! $file->isValid() || ! is_int($bytes) || $bytes < 1 || $bytes > ($kind === 'support' ? 52428800 : 5242880)
+            || ! isset($extensions[$mime]) || ! $dimensions
+            || $isImage && ($dimensions[0] < 1 || $dimensions[1] < 1 || $dimensions[0] > 4096 || $dimensions[1] > 4096 || ($dimensions['mime'] ?? null) !== $mime)) {
+            throw ValidationException::withMessages(['image' => ['أرسل صورة حتى 5 ميجابايت للحساب، أو مرفق محادثة مدعوم حتى 50 ميجابايت.']]);
         }
         $hash = hash_file('sha256', $file->getRealPath());
         $identity = [$kind, $conversationId, $body, $hash, $newSupport, $listingId];
@@ -83,7 +107,7 @@ final class CustomerImages
         if ($conversation && $conversation->status === SupportConversation::STATUS_CLOSED) {
             throw new TenantAccessDenied('support_conversation_closed', 409);
         }
-        if ((clone $owned)->count() >= 100 || (int) (clone $owned)->sum('bytes') + $bytes > 52428800 ||
+        if ((clone $owned)->count() >= 100 || (int) (clone $owned)->sum('bytes') + $bytes > ($kind === 'support' ? 104857600 : 52428800) ||
             (clone $owned)->where('created_at', '>=', now()->subMinute())->count() >= 10) {
             throw new TenantAccessDenied('customer_image_limit', 429);
         }
@@ -124,7 +148,7 @@ final class CustomerImages
         }
         $message = $conversation ? app(SupportMessageManager::class)->create($conversation, $supportActor ?? $actor,
             $supportActor ? SupportMessage::SENDER_SUPPORT : SupportMessage::SENDER_STORE_CUSTOMER, $body, [], $requestId,
-            platformCustomerImage: $supportActor === null, platformSupportImage: $supportActor !== null) : null;
+            platformCustomerImage: $supportActor === null, platformSupportImage: $supportActor !== null, platformMediaType: self::mediaType($mime)) : null;
         DB::table('online_store_customer_images')->insert(['id' => $id, 'store_uuid' => $store->id, 'user_id' => $actor->id, 'kind' => $kind, 'client_request_id' => $requestId, 'fingerprint' => $fingerprint,
             'support_conversation_id' => $conversationId, 'support_message_id' => $message?->id, 'path' => $relative, 'mime' => $mime, 'bytes' => $bytes, 'sha256' => $hash, 'width' => $dimensions[0], 'height' => $dimensions[1], 'created_at' => now(), 'updated_at' => now()]);
         if ($newSupport) {
@@ -157,14 +181,14 @@ final class CustomerImages
         if ($row->kind === 'support' && ! config('platform.storefront_support_enabled')) {
             throw new TenantAccessDenied('customer_support_unavailable', 503);
         }
-        abort_unless(preg_match('~^private/customer-images/'.$actor->id.'/[0-9a-f-]{36}\.(jpg|png|webp)$~D', $row->path), 404);
+        abort_unless(preg_match('~^private/customer-images/'.$actor->id.'/[0-9a-f-]{36}\.(jpg|png|webp|pdf|txt|doc|docx|xls|xlsx|mp4|webm|mp3|m4a|aac|ogg|wav)$~D', $row->path), 404);
         if ($row->kind === 'support') {
             SupportConversation::where('source', SupportConversation::SOURCE_ONLINE_STORE)->where('requester_user_id', $actor->id)->findOrFail($row->support_conversation_id);
         }
         $path = app(TenantFiles::class)->path($row->path);
-        abort_unless(is_file($path) && filesize($path) === (int) $row->bytes && hash_equals($row->sha256, hash_file('sha256', $path)) && mime_content_type($path) === $row->mime, 404);
+        abort_unless(is_file($path) && ! is_link($path) && filesize($path) === (int) $row->bytes && hash_equals($row->sha256, hash_file('sha256', $path)) && self::canonicalMime((string) mime_content_type($path)) === self::canonicalMime($row->mime), 404);
 
-        return response()->file($path, ['Content-Type' => $row->mime, 'X-Content-Type-Options' => 'nosniff', 'X-Store-ID' => $store->id, 'X-Customer-ID' => (string) $actor->id, 'X-Image-ID' => $id, 'Cache-Control' => 'no-store, private']);
+        return response()->file($path, ['Content-Type' => $row->mime, 'X-Content-Type-Options' => 'nosniff', 'X-Store-ID' => $store->id, 'X-Customer-ID' => (string) $actor->id, 'X-Image-ID' => $id, 'Cache-Control' => 'no-store, private', 'Content-Security-Policy' => "default-src 'none'; sandbox", 'Content-Disposition' => (self::mediaType($row->mime) === 'document' ? 'attachment' : 'inline').'; filename="'.basename($path).'"']);
     }
 
     public function rollbackFiles(): void

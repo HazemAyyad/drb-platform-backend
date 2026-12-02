@@ -38,7 +38,7 @@ final class CustomerImagesController extends Controller
                 }
                 $session = app(CustomerSessions::class)->current($request, $store);
                 $actor = User::findOrFail($session['user']['id']);
-                $rules = $upload ? ['image' => 'required|file|max:5120', 'client_request_id' => 'required|uuid', ...($conversation === null && ! $newSupport ? [] : ['message' => 'nullable|string|max:5000']), ...($newSupport ? ['listing_id' => 'nullable|integer|min:1'] : [])] : [];
+                $rules = $upload ? ['image' => 'required|file|max:'.($conversation === null && ! $newSupport ? '5120' : '51200'), 'client_request_id' => 'required|uuid', ...($conversation === null && ! $newSupport ? [] : ['message' => 'nullable|string|max:5000']), ...($newSupport ? ['listing_id' => 'nullable|integer|min:1'] : [])] : [];
                 if (array_diff(array_keys($request->all()), [...array_keys($rules), 'store_id', 'store_uuid', 'tenant_id', 'organization_id', 'organization_uuid'])) {
                     throw ValidationException::withMessages(['request' => ['Unsupported private image fields.']]);
                 }

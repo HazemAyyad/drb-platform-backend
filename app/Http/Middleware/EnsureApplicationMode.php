@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Services\Platform\EmployeeOperationsWorkspace;
 use App\Services\Platform\EmployeePrivateMedia;
+use App\Services\Platform\SharedDebtStatement;
 use App\Support\Platform\PlatformDatabase;
 use App\Tenancy\TenantRuntime;
 use Closure;
@@ -17,7 +18,8 @@ class EnsureApplicationMode
         if (config('platform.mode') === 'platform' && $request->isMethod('GET')
             && preg_match('~^s/([a-z0-9][a-z0-9-]{0,79})/debt-statement/([a-f0-9-]{36})$~D', $request->path(), $share)) {
             PlatformDatabase::assertConfigured();
-            return app(\App\Services\Platform\SharedDebtStatement::class)->show($request, $share[1], $share[2]);
+
+            return app(SharedDebtStatement::class)->show($request, $share[1], $share[2]);
         }
         if ($request->is('api/platform', 'api/platform/*')) {
             abort_unless(config('platform.mode') === 'platform', 404);
@@ -47,7 +49,7 @@ class EnsureApplicationMode
             && (in_array($request->method().' '.$request->path(), config('platform.tenant_routes', []), true)
                 || EmployeeOperationsWorkspace::action($request) !== null
                 || EmployeePrivateMedia::matches($request)
-                || config('platform.storefront_support_enabled') && preg_match('~^(?:GET api/platform-support/conversations(?:/[1-9][0-9]{0,18})?|POST api/platform-support/conversations/[1-9][0-9]{0,18}/(?:messages|read)|PUT api/platform-support/conversations/[1-9][0-9]{0,18}/status)$~D', $request->method().' '.$request->path()))) {
+                || config('platform.storefront_support_enabled') && preg_match('~^(?:GET api/platform-support/conversations(?:/[1-9][0-9]{0,18})?|POST api/platform-support/conversations/[1-9][0-9]{0,18}/(?:messages|read|typing|presence|messages/[1-9][0-9]{0,18}/reaction)|PUT api/platform-support/conversations/[1-9][0-9]{0,18}/status)$~D', $request->method().' '.$request->path()))) {
             PlatformDatabase::assertConfigured();
 
             return app(TenantRuntime::class)->handle($request, $next);

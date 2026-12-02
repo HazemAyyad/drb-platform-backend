@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Services\Platform\CentralIdentity;
 use App\Services\Platform\PlatformApiContext;
 use App\Tenancy\Operations\OperationFailed;
+use App\Tenancy\PlatformConnectionWarmup;
 use App\Tenancy\TenantAccessDenied;
 use Closure;
 use Illuminate\Cache\RateLimiter;
@@ -29,7 +30,7 @@ final class PlatformApiBoundary
         $requestId = (string) Str::uuid();
         Auth::forgetGuards();
         try {
-            app(\App\Tenancy\PlatformConnectionWarmup::class)->connect();
+            app(PlatformConnectionWarmup::class)->connect();
             $publicBranding = $request->isMethod('get') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/(?:startup|engagement|branding|bootstrap|home|catalog|categories|information|(?:products|catalog-products|legacy-products)/[1-9][0-9]{0,15}|products/[1-9][0-9]{0,15}/(?:related|reviews)|media/[a-zA-Z0-9._/-]+)$~D', $request->path())
                 || $request->isMethod('head') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/media/[a-zA-Z0-9._/-]+$~D', $request->path());
             $publicBranding = $publicBranding || ($request->isMethod('post') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/engagement$~D', $request->path()));
@@ -52,7 +53,7 @@ final class PlatformApiBoundary
                 || ($request->isMethod('put') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:profile|addresses/[1-9][0-9]{0,18}(?:/default)?)$~D', $request->path()))
                 || ($request->isMethod('delete') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/addresses/[1-9][0-9]{0,18}$~D', $request->path()))
                 || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/support(?:/[1-9][0-9]{0,18})?$~D', $request->path()))
-                || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/support(?:/[1-9][0-9]{0,18}/(?:messages|read))?$~D', $request->path()))
+                || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/support(?:/[1-9][0-9]{0,18}/(?:messages|read|typing|presence|messages/[1-9][0-9]{0,18}/reaction))?$~D', $request->path()))
                 || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:me|collections|orders(?:/[1-9][0-9]{0,18})?|checkout/options)$~D', $request->path()))
                 || ($request->isMethod('get') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/checkout/cities/[1-9][0-9]{0,15}/villages$~D', $request->path()))
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/checkout/(?:quote|confirm)$~D', $request->path()))
