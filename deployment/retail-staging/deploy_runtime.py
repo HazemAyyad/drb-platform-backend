@@ -123,15 +123,19 @@ def main():
     parser.add_argument('--only-migrations', action='store_true', help='Stage the six additive schema files before activating dependent APIs')
     parser.add_argument('--employee-media-only', action='store_true', help='Promote only the reviewed private employee media service')
     parser.add_argument('--imported-media-only', action='store_true', help='Promote only the five reviewed imported-media contracts')
+    parser.add_argument('--sales-reads-only', action='store_true', help='Promote only selected sales reads and the administrative employee list boundary')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     release = validate_manifest(manifest)
     revision = git('rev-parse', 'HEAD').decode().strip()
     limited = None
-    if args.only_migrations or args.employee_media_only or args.imported_media_only:
-        if not args.employee_completion or sum([args.only_migrations,args.employee_media_only,args.imported_media_only])!=1:
+    if args.only_migrations or args.employee_media_only or args.imported_media_only or args.sales_reads_only:
+        if not args.employee_completion or sum([args.only_migrations,args.employee_media_only,args.imported_media_only,args.sales_reads_only])!=1:
             raise ValueError('single_completion_scope_required')
-        if args.imported_media_only:
+        if args.sales_reads_only:
+            limited={'app/Services/Platform/SalesReadWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php',
+                     'app/Services/Platform/EmployeeManagementWorkspace.php','app/Services/SalesDailySessionService.php'}
+        elif args.imported_media_only:
             limited={'app/Services/Platform/ImportedMedia.php','app/Services/Platform/EmployeePrivateMedia.php',
                      'app/Services/Platform/SafeImportedSvg.php','app/Services/Storefront/PublicStoreProduct.php',
                      'app/Http/Controllers/Platform/PublicStoreController.php'}

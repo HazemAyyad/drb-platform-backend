@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 final class EmployeeManagementWorkspace
 {
     public const READS = [
+        'GET api/admin/users' => [],
         'GET api/employee-reminders' => ['Employee Tasks'],
         'GET api/admin/employee-suggestions' => ['Projects and Purchases Management'],
         'GET api/employees' => ['Employees View', 'Employees Create', 'Employee Tasks'],
@@ -101,7 +102,7 @@ final class EmployeeManagementWorkspace
         if ($definition === null) {
             throw new TenantAccessDenied('employee_management_route_required');
         }
-        if ($request->path() === 'api/permissions/grant-policy' || str_ends_with($request->path(), '/permission-delegation')) {
+        if (in_array($request->path(), ['api/admin/users', 'api/permissions/grant-policy'], true) || str_ends_with($request->path(), '/permission-delegation')) {
             if ($request->user()->type !== 'admin') {
                 throw new TenantAccessDenied('employee_permissions_admin_required');
             }

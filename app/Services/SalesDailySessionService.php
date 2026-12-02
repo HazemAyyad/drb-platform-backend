@@ -1043,13 +1043,13 @@ class SalesDailySessionService
         $session?->loadMissing('user');
         $boxOwner = $session?->user ?? $user;
         $dailyBoxes = $session && $type === self::TYPE_INSTANT_SALES
-            ? $this->ensureDailyBoxes($boxOwner)
+            ? (config('platform.mode') === 'platform' ? $this->dailyBoxesForOwner($boxOwner) : $this->ensureDailyBoxes($boxOwner))
             : collect();
         $salesCollected = $session && $type === self::TYPE_INSTANT_SALES
             ? $this->salesCollectedByCurrency($session)
             : [];
         $openingBalances = $session?->opening_balances ?? [];
-        if ($session && $session->allowsSales() && $type === self::TYPE_SALES_ORDERS) {
+        if (config('platform.mode') !== 'platform' && $session && $session->allowsSales() && $type === self::TYPE_SALES_ORDERS) {
             app(SalesOrdersDailyBoxService::class)->ensureBoxes($boxOwner, $session);
         }
         $ordersCurrencies = $session && $type === self::TYPE_SALES_ORDERS

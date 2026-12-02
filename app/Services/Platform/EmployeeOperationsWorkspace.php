@@ -77,6 +77,9 @@ final class EmployeeOperationsWorkspace
 
     public static function action(Request $request): ?string
     {
+        if (SalesReadWorkspace::matches($request)) {
+            return 'sales_read';
+        }
         $route = $request->method().' '.$request->path();
         if (isset(self::ROUTES[$route])) {
             return self::ROUTES[$route];
@@ -191,6 +194,11 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
+        if ($action === 'sales_read') {
+            app(SalesReadWorkspace::class)->authorize($request);
+
+            return;
+        }
         $user = $request->user();
         if (str_starts_with($action, 'employee_support_')) {
             app(EmployeeSupportWorkspace::class)->authorize($request);
