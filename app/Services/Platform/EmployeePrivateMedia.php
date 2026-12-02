@@ -21,7 +21,7 @@ final class EmployeePrivateMedia
 
     private array $created = [];
 
-    public const FOLDERS = ['EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
+    public const FOLDERS = ['PurchaseEvidence', 'DebtsReceipts', 'EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
         'EmployeeSubTasks/EmployeeImages', 'EmployeeSubTasks/AdminImages', 'employeeTasksAudio',
         'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments', 'ImportedAssets', 'profit-sale-media', 'SalesOrderMedia', 'SalesOrderNotes', 'CustomerSupportImages', 'PublicProductImages', 'PublicProductVideos'];
 
@@ -234,6 +234,12 @@ final class EmployeePrivateMedia
 
                 return $path;
             }
+        }
+        if ($field === 'receipt_images' && ! str_contains($path, '/')
+            && preg_match('/\.(?:png|jpg|jpeg|webp|gif|pdf)$/Di', $path)) {
+            $this->assertRelative('DebtsReceipts/'.$path);
+
+            return 'DebtsReceipts/'.$path;
         }
         if (! str_contains($path, '/') && preg_match('/\.(?:png|jpg|jpeg|webp|gif|mp4|mov|webm|mp3|m4a|aac|wav)$/Di', $path)) {
             $folder = $field === 'admin_img' ? 'AdminEmployeeTasksImages' : 'EmployeeTasksImages';

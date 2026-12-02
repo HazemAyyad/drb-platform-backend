@@ -364,6 +364,10 @@ class PurchaseInvoicePurgeService
 
     public function deleteFilesAfterCommit(array $files): void
     {
+        if (config('platform.mode') === 'platform') {
+            // Tenant retention owns imported/private evidence, not the legacy disk.
+            return;
+        }
         DB::afterCommit(function () use ($files) {
             foreach ($files as $file) {
                 try {
