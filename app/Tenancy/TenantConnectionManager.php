@@ -37,7 +37,20 @@ final class TenantConnectionManager
         config()->set('database.connections.'.$name, $config);
         DB::setDefaultConnection($name);
         try {
-            DB::connection($name)->getPdo();
+            for ($attempt = 0; ; $attempt++) {
+                try {
+                    DB::connection($name)->getPdo();
+                    break;
+                } catch (\PDOException $error) {
+                    // No business SQL has run. Retry only a transient socket/connect
+                    // failure, never a statement, credentials error or transaction.
+                    if ((int) ($error->errorInfo[1] ?? 0) !== 2002 || $attempt >= 2) {
+                        throw $error;
+                    }
+                    DB::purge($name);
+                    usleep($attempt === 0 ? 100000 : 250000);
+                }
+            }
         } catch (\Throwable $error) {
             \Illuminate\Support\Facades\Log::warning('tenant.connection_failed', [
                 'exception_type' => class_basename($error),
