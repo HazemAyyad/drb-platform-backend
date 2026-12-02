@@ -134,7 +134,8 @@ def main():
             raise ValueError('single_completion_scope_required')
         if args.sales_reads_only:
             limited={'app/Services/Platform/SalesReadWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php',
-                     'app/Services/Platform/EmployeeManagementWorkspace.php','app/Services/SalesDailySessionService.php'}
+                     'app/Services/Platform/EmployeeManagementWorkspace.php','app/Services/SalesDailySessionService.php',
+                     'app/Tenancy/TenantConnectionManager.php','app/Tenancy/TenantRuntime.php'}
         elif args.imported_media_only:
             limited={'app/Services/Platform/ImportedMedia.php','app/Services/Platform/EmployeePrivateMedia.php',
                      'app/Services/Platform/SafeImportedSvg.php','app/Services/Storefront/PublicStoreProduct.php',

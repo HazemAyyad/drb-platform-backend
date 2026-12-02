@@ -38,7 +38,12 @@ final class TenantConnectionManager
         DB::setDefaultConnection($name);
         try {
             DB::connection($name)->getPdo();
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
+            \Illuminate\Support\Facades\Log::warning('tenant.connection_failed', [
+                'exception_type' => class_basename($error),
+                'sql_state' => $error instanceof \PDOException ? ($error->errorInfo[0] ?? null) : null,
+                'driver_code' => $error instanceof \PDOException ? ($error->errorInfo[1] ?? null) : null,
+            ]);
             throw new TenantAccessDenied('tenant_database_unavailable', 503);
         }
     }
