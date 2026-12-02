@@ -21,7 +21,7 @@ final class EmployeePrivateMedia
 
     private array $created = [];
 
-    public const FOLDERS = ['customerImages/ID','customerImages/License','sellerImages/ID','sellerImages/License','Projects/Images', 'Projects/PartnershipPapers', 'AssetsMedia/images', 'AssetsMedia/videos', 'Expenses/ExpensesMedia/images', 'Expenses/ExpensesMedia/videos',
+    public const FOLDERS = ['NoteAttachments','customerImages/ID','customerImages/License','sellerImages/ID','sellerImages/License','Projects/Images', 'Projects/PartnershipPapers', 'AssetsMedia/images', 'AssetsMedia/videos', 'Expenses/ExpensesMedia/images', 'Expenses/ExpensesMedia/videos',
         'Expenses/InvoiceImages', 'DestructionsMedia/images', 'DestructionsMedia/videos', 'Pictures', 'Papers',
         'MaintenanceFiles', 'MaintenanceServiceMedia', 'IncomingCheckImages/front', 'IncomingCheckImages/back', 'OutgoingChecksImages', 'OutgoingChecksImages/back',
         'PurchaseEvidence', 'DebtsReceipts', 'EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
@@ -136,6 +136,12 @@ final class EmployeePrivateMedia
             abort(404);
         }
         [, , $relative] = $this->parts($request);
+        if(str_starts_with($relative,'NoteAttachments/')) {
+            $actor=(int)$request->user()?->id;
+            abort_unless($actor > 0 && \App\Models\NoteAttachment::where('disk','tenant-private')->where('path',$relative)
+                ->whereHas('note',fn($q)=>$q->where(fn($q)=>$q->where('owner_user_id',$actor)->orWhere('visibility',\App\Models\Note::VISIBILITY_PUBLIC)
+                    ->orWhereHas('collaborators',fn($q)=>$q->where('user_id',$actor))))->exists(),404);
+        }
         $path = $this->path($relative);
         if (! is_file($path) || is_link($path)) {
             Log::warning('tenant.private_media_denied', ['phase' => 'file', 'exists' => is_file($path), 'linked' => is_link($path)]);
@@ -147,7 +153,8 @@ final class EmployeePrivateMedia
             'video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo', 'video/x-matroska', 'video/x-ms-wmv', 'video/3gpp',
             'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/x-m4a', 'audio/aac', 'audio/x-hx-aac'], true);
         $importedSvg = str_starts_with($relative, 'ImportedAssets/') && str_ends_with($relative, '.svg') && $mime === 'image/svg+xml';
-        if (! $inline && ! $importedSvg && ! in_array($mime, ['application/pdf', 'text/plain', 'application/msword',
+        $noteArchive=str_starts_with($relative,'NoteAttachments/') && in_array($mime,['application/zip','application/x-rar-compressed','application/vnd.rar'],true);
+        if (! $inline && ! $importedSvg && ! $noteArchive && ! in_array($mime, ['application/pdf', 'text/plain', 'application/msword',
             'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel',
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], true)) {
             Log::warning('tenant.private_media_denied', ['phase' => 'media_type']);

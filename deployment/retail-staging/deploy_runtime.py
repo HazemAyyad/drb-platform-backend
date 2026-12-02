@@ -172,7 +172,7 @@ def main():
                      'app/Http/Middleware/EnsureApplicationMode.php','resources/views/debt-ledger/public-share.blade.php',
                      'resources/views/debt-ledger/public-share-summary.blade.php'}
         elif args.general_data_only:
-            limited={'app/Services/Platform/GeneralDataWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php',
+            limited={'app/Services/Platform/NotesWorkspace.php','app/Http/Controllers/API/NotesController.php','app/Services/MediaUploadService.php','app/Services/Platform/GeneralDataWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php',
                      'app/Services/Platform/EmployeePrivateMedia.php','app/Http/Controllers/API/CategoryController.php',
                      'app/Tenancy/TenantRuntime.php'}
         elif args.business_only:

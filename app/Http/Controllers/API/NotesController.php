@@ -213,20 +213,26 @@ class NotesController extends Controller
 
         /** @var UploadedFile $file */
         $file = $validated['file'];
-        $path = $file->store('notes/'.$note->id, 'public');
+        $platform=config('platform.mode') === 'platform';
+        $mime=$file->getMimeType(); $bytes=$file->getSize();
+        $detectedType=$this->attachmentType($file);
+        $path = $platform ? 'NoteAttachments/'.app(\App\Services\MediaUploadService::class)->storePublic($file,'NoteAttachments',[
+            ...\App\Services\MediaUploadService::imageMimes(true),...\App\Services\MediaUploadService::videoMimes(),
+            ...\App\Services\MediaUploadService::audioMimes(),...\App\Services\MediaUploadService::documentMimes(),
+            'text/plain','application/zip','application/x-rar-compressed','application/vnd.rar']) : $file->store('notes/'.$note->id,'public');
         $forcedType = $validated['attachment_type'] ?? null;
 
         $attachment = $note->attachments()->create([
             'uploaded_by_user_id' => $request->user()->id,
-            'disk' => 'public',
+            'disk' => $platform ? 'tenant-private' : 'public',
             'path' => $path,
-            'url' => Storage::disk('public')->url($path),
+            'url' => $platform ? null : Storage::disk('public')->url($path),
             'original_name' => $file->getClientOriginalName(),
-            'mime_type' => $file->getMimeType(),
-            'size' => $file->getSize() ?: 0,
+            'mime_type' => $mime,
+            'size' => $bytes ?: 0,
             'attachment_type' => in_array($forcedType, NoteAttachment::TYPES, true)
                 ? $forcedType
-                : $this->attachmentType($file),
+                : $detectedType,
         ]);
 
         $note->touch();
@@ -244,7 +250,7 @@ class NotesController extends Controller
         $this->authorizeEdit($request, $note);
 
         $attachment = $note->attachments()->findOrFail($attachmentId);
-        Storage::disk($attachment->disk ?: 'public')->delete($attachment->path);
+        if(config('platform.mode') !== 'platform') { Storage::disk($attachment->disk ?: 'public')->delete($attachment->path); }
         $attachment->delete();
         $note->touch();
 
@@ -447,8 +453,8 @@ class NotesController extends Controller
         return [
             'id' => $attachment->id,
             'type' => $attachment->attachment_type,
-            'url' => $attachment->url,
-            'path' => $attachment->path,
+            'url' => config('platform.mode') === 'platform' ? ($attachment->disk === 'tenant-private' ? $attachment->path : (app(\App\Services\Platform\ImportedMedia::class)->reference($attachment->path) ?? app(\App\Services\Platform\ImportedMedia::class)->reference((string)$attachment->url) ?? '')) : $attachment->url,
+            'path' => config('platform.mode') === 'platform' ? '' : $attachment->path,
             'original_name' => $attachment->original_name,
             'mime_type' => $attachment->mime_type,
             'size' => (int) $attachment->size,

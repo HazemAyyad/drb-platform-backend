@@ -55,7 +55,8 @@ final class TenantRuntime
                 && ! \App\Services\Platform\MaintenanceWorkspace::upload($request)
                 && ! \App\Services\Platform\FinanceWorkspace::upload($request)
                 && ! \App\Services\Platform\BusinessWorkspace::upload($request)
-                && ! \App\Services\Platform\GeneralDataWorkspace::upload($request)) {
+                && ! \App\Services\Platform\GeneralDataWorkspace::upload($request)
+                && ! \App\Services\Platform\NotesWorkspace::upload($request)) {
                 throw new TenantAccessDenied('tenant_uploads_not_available', 503);
             }
             app(PlatformConnectionWarmup::class)->connect();
