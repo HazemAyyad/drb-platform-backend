@@ -252,5 +252,8 @@ try {
         }
     }
     $code=preg_match('/^[a-z_]{1,90}$/D',$error->getMessage())?$error->getMessage():'binding_unavailable';
-    echo json_encode(['error'=>$code,'application_bound'=>$committed || ($store['database_name']??'')===BD_DATABASE,'original_changed'=>false,'probe'=>$GLOBALS['bdProbe']??null],JSON_THROW_ON_ERROR).PHP_EOL;exit(3);
+    echo json_encode(['error'=>$code,'exception_type'=>get_class($error),
+        'sql_state'=>$error instanceof PDOException?($error->errorInfo[0]??null):null,
+        'driver_code'=>$error instanceof PDOException?($error->errorInfo[1]??null):null,
+        'application_bound'=>$committed || ($store['database_name']??'')===BD_DATABASE,'original_changed'=>false,'probe'=>$GLOBALS['bdProbe']??null],JSON_THROW_ON_ERROR).PHP_EOL;exit(3);
 }

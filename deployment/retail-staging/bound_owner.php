@@ -51,6 +51,7 @@ function bdOwnerAccess(PDO $central,$cipher,array $claim,array $input,string $di
     }
 }
 function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
+    $GLOBALS['bdProbe']=['phase'=>'owner_session'];
     $session=bdUuid();$secret=bin2hex(random_bytes(32));$tokens=[];
     $expires=(new DateTimeImmutable('now',new DateTimeZone($timezone)))->modify('+5 minutes')->format('Y-m-d H:i:s');
     bdSql($central,'INSERT INTO platform_sessions(id,platform_user_id,user_version,token_hash,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())',[$session,$owner['id'],$owner['auth_version'],hash('sha256',$secret),$expires]);
@@ -75,6 +76,7 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
                 '/api/products/quick-edit','/api/stock/size-option-presets','/api/store/sections','/api/product/tags',
                 '/api/product/stock/negative','/api/get/all/categories','/api/get/all/subcategories','/api/get/all/projects',
                 '/api/product/assembly/recipes','/api/product/assembly/operations','/api/product/assembly/products','/api/offer/packages'] as $path) {
+                $GLOBALS['bdProbe']=['phase'=>'owner_read','path'=>$path,'completed'=>count($report['checks'])];
                 [$status,$body]=bdHttp($path,'GET',$token,$store['id']);$payload=json_decode($body,true);
                 $report['checks'][]=['store_id'=>$store['id'],'path'=>$path,'http_status'=>$status,'body_status'=>is_string($payload['status']??null)?substr($payload['status'],0,30):null,
                     'code'=>preg_match('/^[a-z_]{1,90}$/D',(string)($payload['code']??''))?$payload['code']:null];
