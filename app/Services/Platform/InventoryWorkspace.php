@@ -15,7 +15,9 @@ final class InventoryWorkspace
         'GET api/product/assembly/products', 'GET api/products/quick-edit', 'GET api/stock/size-option-presets',
         'GET api/store/sections', 'GET api/products/by/location', 'GET api/product/tags', 'GET api/products/by/tag',
         'GET api/get/unarchived/closeouts', 'GET api/get/archived/closeouts', 'GET api/get/all/combinations',
-        'POST api/search/products/by/name', 'GET api/product/inventory/missing-sales-cost'];
+        'POST api/search/products/by/name', 'GET api/product/inventory/missing-sales-cost',
+        'GET api/get/all/categories', 'GET api/get/all/subcategories', 'GET api/get/all/projects',
+        'GET api/offer/packages', 'GET api/offer/packages/show'];
 
     public const WRITES = ['POST api/product/sale-status', 'POST api/product/stock/adjust', 'POST api/product/inventory/revalue',
         'POST api/product/inventory/initialize-cost', 'POST api/product/inventory/initialize-sales-cost', 'POST api/product/cost-price',
@@ -37,6 +39,11 @@ final class InventoryWorkspace
     public function authorize(Request $request): void
     {
         $path = $request->path();
+        // Existing shared form lookups contain category/project names only.
+        if ($request->isMethod('get') && in_array($path,
+            ['api/get/all/categories', 'api/get/all/subcategories', 'api/get/all/projects'], true)) {
+            return;
+        }
         $permissions = match (true) {
             $path === 'api/product/stock/adjust' => ['Adjust Stock'],
             in_array($path, ['api/product/inventory/revalue', 'api/product/inventory/initialize-cost',
