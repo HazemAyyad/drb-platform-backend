@@ -53,7 +53,7 @@ function bdOwnerAccess(PDO $central,$cipher,array $claim,array $input,string $di
 function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
     $GLOBALS['bdProbe']=['phase'=>'owner_session'];
     $session=bdUuid();$secret=bin2hex(random_bytes(32));$tokens=[];
-    $expires=(new DateTimeImmutable('now',new DateTimeZone($timezone)))->modify('+5 minutes')->format('Y-m-d H:i:s');
+    $expires=(new DateTimeImmutable('now',new DateTimeZone($timezone)))->modify('+15 minutes')->format('Y-m-d H:i:s');
     bdSql($central,'INSERT INTO platform_sessions(id,platform_user_id,user_version,token_hash,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())',[$session,$owner['id'],$owner['auth_version'],hash('sha256',$secret),$expires]);
     try {
         $centralToken='rps_'.$session.'.'.$secret;
@@ -66,6 +66,7 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
             bdAssert($status===200 && is_string($selection['store_token']??null),'owner_store_switch_http_failed');$token=$selection['store_token'];
             bdAssert(preg_match('/^rtp_([a-f0-9-]{36})\.[a-f0-9]{64}$/D',$token,$match)===1,'owner_probe_token_invalid');$tokens[]=$match[1];
             $probeProduct=null;
+            $reportQuery=http_build_query(['from_date'=>date('Y-m-01'),'to_date'=>date('Y-m-d'),'currency'=>'شيكل']);
             foreach(['/api/employees','/api/admin/users','/api/working/times','/api/financial/dues','/api/all/instant/sales','/api/all/profit/sales',
                 '/api/sales/daily-session/current','/api/sales/daily-session/current?session_type=sales_orders','/api/sales/daily-closing/pending','/api/sales/cancellation/pending',
                 '/api/suspended/instant/sales/count','/api/ongoing/project','/api/all/products','/api/offer/packages/for-sale',
@@ -76,7 +77,32 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
                 '/api/get/products/list','/api/get/deleted/products','/api/get/product/size-options',
                 '/api/products/quick-edit','/api/stock/size-option-presets','/api/store/sections','/api/product/tags',
                 '/api/product/stock/negative','/api/get/all/categories','/api/get/all/subcategories','/api/get/all/projects',
-                '/api/product/assembly/recipes','/api/product/assembly/operations','/api/product/assembly/products','/api/offer/packages'] as $path) {
+                '/api/product/assembly/recipes','/api/product/assembly/operations','/api/product/assembly/products','/api/offer/packages',
+                '/api/purchase/products/quick-create-options','/api/unfinished/bills','/api/finished/bills','/api/archived/bills',
+                '/api/unmatched/bills','/api/securities/bills','/api/purchase/amanat','/api/purchase/discrepancies',
+                '/api/purchase/returns','/api/purchase/returns/returnable-bills','/api/purchase/returns/direct-options',
+                '/api/not-cashed/incoming/checks','/api/cashed/to/person/incoming/checks','/api/cancelled/incoming/checks',
+                '/api/returned/incoming/checks','/api/cashed/incoming/checks','/api/cashed/to/box/incoming/checks','/api/archived/incoming/checks',
+                '/api/not-cashed/outgoing/checks','/api/partially-paid/outgoing/checks','/api/cashed/to/person/outgoing/checks',
+                '/api/cancelled/outgoing/checks','/api/returned/outgoing/checks','/api/cashed/outgoing/checks','/api/archived/outgoing/checks',
+                '/api/general/incoming/checks/data','/api/general/outgoing/checks/data','/api/general/checks/data/first/page','/api/check-notification-rules',
+                '/api/get/new/maintenances','/api/get/ongoing/maintenances','/api/get/ready/maintenances',
+                '/api/get/delivered/maintenances','/api/get/archived/maintenances','/api/maintenance/services','/api/maintenance/services/search',
+                '/api/maintenance/daily-session/current','/api/maintenance/daily-sessions/open','/api/maintenance/daily-sessions','/api/maintenance/daily-closing/pending',
+                '/api/admin/accounting/accounts','/api/admin/accounting/periods','/api/admin/accounting/journal?'.$reportQuery,
+                '/api/admin/accounting/trial-balance?'.$reportQuery,'/api/admin/accounting/income-statement?'.$reportQuery,
+                '/api/admin/accounting/balance-sheet?'.$reportQuery,'/api/admin/accounting/cash-flow?'.$reportQuery,
+                '/api/admin/accounting/aging?'.$reportQuery,'/api/admin/accounting/quality','/api/admin/accounting/reconciliation',
+                '/api/admin/accounting-reports/sales?'.$reportQuery,'/api/admin/accounting-reports/sales-profit?'.$reportQuery,
+                '/api/admin/accounting-reports/sales-purchases-expenses?'.$reportQuery,'/api/admin/accounting-reports/expenses?'.$reportQuery,
+                '/api/admin/accounting-reports/expenses-summary?'.$reportQuery,'/api/admin/accounting-reports/income?'.$reportQuery,
+                '/api/admin/accounting-reports/account-statement/people','/api/get/all/report/information',
+                '/api/admin/reports/sales?'.$reportQuery,'/api/admin/reports/analytics?'.$reportQuery,
+                '/api/admin/reports/data?type=balances&'.$reportQuery,'/api/admin/reports/people',
+                '/api/get/all/assets','/api/get/all/asset/logs','/api/assets/depreciation/preview','/api/expenses/available-boxes',
+                '/api/expenses/report','/api/get/all/expenses','/api/get/all/destructions','/api/get/all/treasuries','/api/all/file-boxes',
+                '/api/get/all/files','/api/get/all/pictures','/api/get/all/papers','/api/debt-ledger/summary','/api/debt-ledger/people',
+                '/api/debt-ledger/people-picker','/api/debt-ledger/categories'] as $path) {
                 if($path==='/api/product/assembly/operations') {
                     if($probeProduct===null) {
                         $report['checks'][]=['store_id'=>$store['id'],'path'=>$path,'http_status'=>0,'body_status'=>null,'code'=>'probe_product_unavailable'];

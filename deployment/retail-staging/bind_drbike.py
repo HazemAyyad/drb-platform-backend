@@ -99,7 +99,8 @@ def main():
             out.read(); err.read()
             if out.channel.recv_exit_status() != 0:
                 raise ValueError('operator_syntax_failed')
-        incoming, out, err = client.exec_command('/opt/alt/php83/usr/bin/php -d display_errors=0 '+shlex.quote(target), timeout=180)
+        incoming, out, err = client.exec_command('/opt/alt/php83/usr/bin/php -d display_errors=0 '+shlex.quote(target),
+                                                timeout=600 if args.action == 'diagnose-owner' else 180)
         incoming.write(json.dumps(payload)); incoming.flush(); incoming.channel.shutdown_write()
         raw = out.read(); err.read(); code = out.channel.recv_exit_status()
         report = json.loads(raw)
