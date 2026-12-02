@@ -86,6 +86,9 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
                 }
                 $GLOBALS['bdProbe']=['phase'=>'owner_read','path'=>$path,'completed'=>count($report['checks'])];
                 [$status,$body]=bdHttp($path,'GET',$token,$store['id']);$payload=json_decode($body,true);
+                // The long HTTPS sweep otherwise leaves this CLI connection idle
+                // until cleanup; keep it alive without touching business rows.
+                bdRows($central,'SELECT 1 AS probe_keepalive');
                 if($path==='/api/get/products/list' && $status===200 && ($payload['status']??null)==='success'
                     && filter_var($payload['products'][0]['product_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]])!==false)
                     $probeProduct=(int)$payload['products'][0]['product_id'];
@@ -95,6 +98,8 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
         }
         return $report;
     } finally {
+        $GLOBALS['bdProbe']=['phase'=>'owner_cleanup','completed'=>count($report['checks']??[]),
+            'checks'=>$report['checks']??[]];
         foreach($tokens as $id)bdSql($central,'DELETE FROM platform_personal_access_tokens WHERE id=?',[$id]);
         bdSql($central,'DELETE FROM platform_sessions WHERE id=?',[$session]);
     }
