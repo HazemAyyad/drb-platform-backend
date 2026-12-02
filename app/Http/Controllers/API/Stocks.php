@@ -281,7 +281,7 @@ class Stocks extends Controller
 
         $fileName = 'doctor-bike-products-'.now()->format('Y-m-d-H-i').'.xlsx';
 
-        return response()->streamDownload(function () use ($request) {
+        $render = function () use ($request) {
             @set_time_limit(300);
             @ini_set('memory_limit', '1024M');
 
@@ -490,7 +490,20 @@ class Stocks extends Controller
                     @unlink($temporaryImage);
                 }
             }
-        }, $fileName, [
+        };
+        if (config('platform.mode') === 'platform') {
+            ob_start();
+            try {
+                $render();
+                $bytes = ob_get_contents();
+            } finally {
+                ob_end_clean();
+            }
+            abort_if(strlen($bytes) > 33554432, 413);
+            return response($bytes, 200, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition' => 'attachment; filename="'.$fileName.'"', 'Cache-Control' => 'private, no-store']);
+        }
+        return response()->streamDownload($render, $fileName, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
     }
@@ -1217,6 +1230,12 @@ class Stocks extends Controller
 
     private function localImagePathFromUrl(?string $url): ?string
     {
+        if (config('platform.mode') === 'platform') {
+            $relative = app(\App\Services\Platform\ImportedMedia::class)->reference($url ?? '')
+                ?? app(\App\Services\Platform\PublicProductImages::class)->reference($url ?? '');
+            return $relative ? app(\App\Services\Platform\EmployeePrivateMedia::class)->path($relative) : null;
+        }
+
         if (! ProductImageResolver::isValidUrl($url)) {
             return null;
         }

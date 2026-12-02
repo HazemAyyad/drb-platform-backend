@@ -22,7 +22,8 @@ class OfferPackageService
             return 'no image';
         }
 
-        return ApiImageUrl::normalize(self::IMAGE_DIR.'/'.$imagePath);
+        return config('platform.mode') === 'platform' && str_starts_with($imagePath, 'tenants/')
+            ? $imagePath : ApiImageUrl::normalize(self::IMAGE_DIR.'/'.$imagePath);
     }
 
     public function availableQuantity(OfferPackage $package): int
@@ -171,6 +172,9 @@ class OfferPackageService
 
     public function storeUploadedImage(UploadedFile $file): string
     {
+        if (config('platform.mode') === 'platform') {
+            return app(\App\Services\Platform\ProductMedia::class)->image($file);
+        }
         $dir = public_path(self::IMAGE_DIR);
         if (! is_dir($dir)) {
             mkdir($dir, 0755, true);
@@ -187,6 +191,9 @@ class OfferPackageService
 
     public function deleteImageFile(?string $imagePath): void
     {
+        if (config('platform.mode') === 'platform') {
+            return; // Retention checks shared references separately.
+        }
         if ($imagePath === null || $imagePath === '') {
             return;
         }

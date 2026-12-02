@@ -18,7 +18,7 @@ final class InventoryWorkspace
         'GET api/get/unarchived/closeouts', 'GET api/get/archived/closeouts', 'GET api/get/all/combinations',
         'POST api/search/products/by/name', 'GET api/product/inventory/missing-sales-cost',
         'GET api/get/all/categories', 'GET api/get/all/subcategories', 'GET api/get/all/projects',
-        'GET api/offer/packages', 'GET api/offer/packages/show'];
+        'GET api/offer/packages', 'GET api/offer/packages/show', 'GET api/products/export-csv'];
 
     public const WRITES = ['POST api/create/product', 'POST api/update/product/full', 'POST api/edit/product', 'POST api/delete/products',
         'POST api/product/sale-status', 'POST api/product/stock/adjust', 'POST api/product/inventory/revalue',
@@ -28,7 +28,9 @@ final class InventoryWorkspace
         'PUT api/stock/size-option-presets', 'POST api/store/sections', 'POST api/store/sections/update',
         'POST api/store/sections/deactivate', 'POST api/store/sections/delete', 'POST api/products/location/move',
         'POST api/products/location/swap', 'POST api/product/tags', 'POST api/product/tags/update',
-        'POST api/product/tags/deactivate', 'POST api/product/tags/attach', 'POST api/product/tags/detach'];
+        'POST api/product/tags/deactivate', 'POST api/product/tags/attach', 'POST api/product/tags/detach',
+        'POST api/add/product/to/closeouts', 'POST api/archive/closeout', 'POST api/add/combination',
+        'POST api/offer/packages', 'POST api/offer/packages/update', 'POST api/offer/packages/delete'];
 
     public static function action(Request $request): ?string
     {
@@ -69,6 +71,6 @@ final class InventoryWorkspace
 
     public static function upload(Request $request): bool
     {
-        return in_array($request->method().' '.$request->path(), ['POST api/create/product', 'POST api/update/product/full'], true);
+        return in_array($request->method().' '.$request->path(), ['POST api/create/product', 'POST api/update/product/full', 'POST api/offer/packages', 'POST api/offer/packages/update'], true);
     }
 }

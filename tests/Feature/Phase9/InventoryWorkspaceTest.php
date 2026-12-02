@@ -222,4 +222,61 @@ class InventoryWorkspaceTest extends Phase8StorefrontTestCase
             ->assertForbidden()->assertJsonPath('code', 'store_owner_required');
         $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM products')->fetchColumn());
     }
+
+    public function test_closeouts_combinations_and_offers_keep_stock_effects_replay_safe(): void
+    {
+        $key = (string) Str::uuid();
+        $this->operation('add/product/to/closeouts', ['product_id' => 1], $key)->assertJsonPath('status', 'success');
+        $this->operation('add/product/to/closeouts', ['product_id' => 1], $key)->assertJsonPath('status', 'success');
+        $closeout = (int) $this->anchors['a']->query('SELECT id FROM closeouts LIMIT 1')->fetchColumn();
+        $this->operation('archive/closeout', ['closeout_id' => $closeout], (string) Str::uuid())->assertJsonPath('status', 'success');
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM closeouts')->fetchColumn());
+        $created = $this->productUpload($this->productBody(['opening_stock' => 0]), (string) Str::uuid());
+        $created->assertJsonPath('status', 'success');
+        $main = $created->json('product_id');
+        $key = (string) Str::uuid();
+        $body = ['main_product_id' => $main, 'added_products' => [['product_id' => 1, 'quantity' => 2]]];
+        $this->operation('add/combination', $body, $key)->assertJsonPath('status', 'success');
+        $this->operation('add/combination', $body, $key)->assertJsonPath('status', 'success');
+        $this->assertSame(8, (int) $this->anchors['a']->query('SELECT stock FROM products WHERE id=1')->fetchColumn());
+        $this->assertSame(10, (int) $this->anchors['b']->query('SELECT stock FROM products WHERE id=1')->fetchColumn());
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM combinations')->fetchColumn());
+        $key = (string) Str::uuid();
+        $offer = ['name' => 'Synthetic offer', 'price' => 90, 'package_quantity' => 3, 'items' => [['product_id' => 1, 'quantity' => 2]]];
+        $first = $this->operation('offer/packages', $offer, $key)->assertJsonPath('status', 'success');
+        $id = $first->json('package.id');
+        $this->operation('offer/packages', $offer, $key)->assertJsonPath('package.id', $id);
+        $this->operation('offer/packages/update', ['offer_package_id' => $id, 'price' => 80], (string) Str::uuid())->assertJsonPath('status', 'success');
+        $this->operation('offer/packages/delete', ['offer_package_id' => $id], (string) Str::uuid())->assertJsonPath('status', 'success');
+        $this->assertSame(8, (int) $this->anchors['a']->query('SELECT stock FROM products WHERE id=1')->fetchColumn());
+    }
+
+    public function test_offer_image_and_excel_export_use_owned_media(): void
+    {
+        $this->productUpload($this->productBody(), (string) Str::uuid(), UploadedFile::fake()->image('catalog.png', 4, 4))
+            ->assertJsonPath('status', 'success');
+        $this->flushHeaders();
+        $first = $this->call('POST', '/api/offer/packages', ['name' => 'Synthetic offer image', 'price' => 90,
+            'package_quantity' => 3, 'items' => [['product_id' => 1, 'quantity' => 2]]], [],
+            ['image' => UploadedFile::fake()->image('offer.png', 4, 4)], ['HTTP_ACCEPT' => 'application/json',
+                'HTTP_AUTHORIZATION' => 'Bearer '.$this->tokens['a'], 'HTTP_X_OPERATION_ID' => (string) Str::uuid()])
+            ->assertJsonPath('status', 'success');
+        $url = $first->json('package.image');
+        $this->assertStringContainsString('/PublicProductImages/', $url);
+        $this->flushHeaders();
+        $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->flushHeaders();
+        $export = $this->getJson('/api/products/export-csv', ['Authorization' => 'Bearer '.$this->tokens['a']])
+            ->assertOk()->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $xlsx = $this->imageRoot.'/result.xlsx';
+        file_put_contents($xlsx, $export->getContent());
+        $archive = new \ZipArchive;
+        $this->assertTrue($archive->open($xlsx));
+        $names = [];
+        for ($i = 0; $i < $archive->numFiles; $i++) {
+            $names[] = $archive->getNameIndex($i);
+        }
+        $this->assertNotEmpty(array_filter($names, fn ($name) => str_starts_with($name, 'xl/media/')));
+        $archive->close();
+    }
 }
