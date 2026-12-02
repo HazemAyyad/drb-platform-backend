@@ -15,6 +15,10 @@ class EnsureApplicationMode
 {
     public function handle(Request $request, Closure $next): Response
     {
+        if(config('platform.mode') === 'platform' && preg_match('~^s/([a-z0-9][a-z0-9-]{0,79})/inventory(?:/|$)~D',$request->path(),$portal)) {
+            PlatformDatabase::assertConfigured();
+            return app(\App\Services\Platform\InventoryWebScope::class)->handle($request,$portal[1],$next);
+        }
         if (config('platform.mode') === 'platform' && $request->isMethod('GET')
             && preg_match('~^s/([a-z0-9][a-z0-9-]{0,79})/debt-statement/([a-f0-9-]{36})$~D', $request->path(), $share)) {
             PlatformDatabase::assertConfigured();

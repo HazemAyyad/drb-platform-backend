@@ -11,7 +11,8 @@ class InventoryWebAccess
     public function handle(Request $request, Closure $next, string $role = '')
     {
         $user = Auth::guard('inventory_web')->user();
-        if (! $user || ! in_array($user->inventory_web_role, ['admin', 'counter'], true) || $user->is_blocked) {
+        $wrongStore=config('platform.mode') === 'platform' && $request->session()->get('inventory_store_id') !== app(\App\Tenancy\TenantContext::class)->store()->id;
+        if ($wrongStore || ! $user || ! in_array($user->inventory_web_role, ['admin', 'counter'], true) || $user->is_blocked) {
             Auth::guard('inventory_web')->logout();
 
             return $request->expectsJson() ? response()->json(['message' => 'انتهت جلسة الدخول.'], 401) : redirect()->route('inventory-web.login');

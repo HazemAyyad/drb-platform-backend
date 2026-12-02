@@ -143,6 +143,7 @@ def main():
     parser.add_argument('--shared-statement-only', action='store_true', help='Promote tenant-bound public debt statements and shop identity')
     parser.add_argument('--general-data-only', action='store_true', help='Promote scoped contacts, person pricing and category settings')
     parser.add_argument('--runtime-adapters-only', action='store_true', help='Promote audited notification/mail/fingerprint/address adapters without activating schedules')
+    parser.add_argument('--inventory-web-only', action='store_true', help='Promote shop-scoped original inventory portal without changing local account roles')
     parser.add_argument('--business-only', action='store_true', help='Promote projects, goals and followup contracts with private project media')
     parser.add_argument('--connection-warmup-only', action='store_true', help='Promote only central connection startup and request diagnostics')
     args = parser.parse_args()
@@ -153,7 +154,7 @@ def main():
     scopes = [args.only_migrations, args.employee_media_only, args.imported_media_only, args.sales_reads_only,
               args.sales_operations_only, args.customer_support_images_only, args.boxes_only, args.inventory_only,
               args.products_only, args.purchases_only, args.checks_only, args.reports_only, args.maintenance_only,
-              args.finance_only, args.inventory_extras_only, args.inventory_files_only, args.business_only, args.shared_statement_only, args.customer_support_media_only, args.general_data_only, args.runtime_adapters_only, args.connection_warmup_only]
+              args.finance_only, args.inventory_extras_only, args.inventory_files_only, args.business_only, args.shared_statement_only, args.customer_support_media_only, args.general_data_only, args.runtime_adapters_only, args.inventory_web_only, args.connection_warmup_only]
     if any(scopes):
         if not args.employee_completion or sum(scopes) != 1:
             raise ValueError('single_completion_scope_required')
@@ -186,6 +187,11 @@ def main():
                      'app/Services/ShiplyService.php','app/Services/Platform/SalesOperationsWorkspace.php','config/platform_runtime.php',
                      'database/platform-migrations/2026_12_02_000002_create_platform_provider_calls.php',
                      'routes/platform_api.php','database/migrations/2026_12_02_000001_create_platform_mail_outbox_table.php'}
+        elif args.inventory_web_only:
+            limited={'app/Services/Platform/InventoryWebScope.php','app/Http/Middleware/InventoryWebParameters.php',
+                     'app/Http/Middleware/InventoryWebAccess.php','app/Http/Middleware/EnsureApplicationMode.php',
+                     'app/Http/Controllers/InventoryWebController.php','routes/inventory-web.php',
+                     'resources/views/inventory-web/login.blade.php','resources/views/inventory-web/index.blade.php'}
         elif args.business_only:
             limited={'app/Services/Platform/BusinessWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php',
                      'app/Services/Platform/EmployeePrivateMedia.php','app/Tenancy/TenantRuntime.php'}

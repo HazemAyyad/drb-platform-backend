@@ -4,13 +4,14 @@ use App\Http\Controllers\InventoryWebController as Portal;
 use App\Http\Middleware\InventoryWebAccess;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('inventory')->name('inventory-web.')->group(function () {
+Route::prefix(config('platform.mode') === 'platform' ? 's/{slug}/inventory' : 'inventory')->where(['slug'=>'[a-z0-9][a-z0-9-]{0,79}'])->name('inventory-web.')->middleware(\App\Http\Middleware\InventoryWebParameters::class)->group(function () {
     Route::get('login', [Portal::class, 'loginForm'])->name('login');
     Route::post('login', [Portal::class, 'login'])->middleware('throttle:20,1');
     Route::middleware(InventoryWebAccess::class)->group(function () {
         Route::get('/', [Portal::class, 'index'])->name('index');
         Route::post('logout', [Portal::class, 'logout']);
         Route::get('sessions', [Portal::class, 'sessions']);
+        Route::get('media/{reference}', [\App\Services\Platform\InventoryWebScope::class,'media'])->where('reference','[A-Za-z0-9_-]{1,2000}');
         Route::get('products', [Portal::class, 'products']);
         Route::get('products/{product}', [Portal::class, 'product'])->whereNumber('product');
         Route::post('products/{product}/count', [Portal::class, 'saveCount'])->whereNumber('product');

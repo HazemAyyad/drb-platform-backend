@@ -41,6 +41,7 @@ class InventoryWebController extends Controller
         RateLimiter::clear($key);
         Auth::guard('inventory_web')->login($user);
         $request->session()->regenerate();
+        if(config('platform.mode') === 'platform') $request->session()->put('inventory_store_id',app(\App\Tenancy\TenantContext::class)->store()->id);
 
         return response()->json(['redirect' => route('inventory-web.index')]);
     }
@@ -231,18 +232,19 @@ return ['id' => $p->id, 'name' => $p->nameAr, 'code' => $p->product_code, 'quant
         $data = $request->validate(['image' => 'required|image|mimes:jpg,jpeg,png,webp|max:5120', 'key' => 'required|string|max:30']);
         $rows = collect($this->portal->identities($product));
         abort_unless($data['key'] === 'product' || $rows->firstWhere('key', $data['key']), 422, 'هدف الصورة غير صالح.');
-        $path = $request->file('image')->store('inventory-web/'.$product->id, 'public');
+        $platform=config('platform.mode') === 'platform';
+        $path = $platform ? app(\App\Services\Platform\ProductMedia::class)->image($request->file('image')) : $request->file('image')->store('inventory-web/'.$product->id,'public');
         abort_unless($path, 500, 'تعذر حفظ الصورة.');
         DB::transaction(function () use ($request, $product, $data, $path) {
             $p = Product::lockForUpdate()->findOrFail($product->id);
             if ($data['key'] === 'product') {
-                $p->forceFill(['inventory_web_image' => 'storage/'.$path])->save();
-                $image = new NormalImageProduct(['itemId' => $p->id, 'imageUrl' => 'storage/'.$path]);
+                $p->forceFill(['inventory_web_image' => ($platform ? $path : 'storage/'.$path)])->save();
+                $image = new NormalImageProduct(['itemId' => $p->id, 'imageUrl' => ($platform ? $path : 'storage/'.$path)]);
                 $image->setIncrementing(true);
                 $image->save();
             } else {
                 $v = SizeColor::whereKey((int) $data['key'])->whereHas('size', fn ($q) => $q->where('itemId', $p->id))->firstOrFail();
-                $v->image_url = 'storage/'.$path;
+                $v->image_url = ($platform ? $path : 'storage/'.$path);
                 $v->save();
             }$p->touch();
             $this->portal->event($request->user(), 'image_updated', (int) $p->id, ['key' => $data['key'], 'path' => $path]);
