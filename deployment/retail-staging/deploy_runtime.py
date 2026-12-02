@@ -134,6 +134,7 @@ def main():
     parser.add_argument('--products-only', action='store_true', help='Promote only native product CRUD, catalog and owned media contracts')
     parser.add_argument('--purchases-only', action='store_true', help='Promote only selected-store purchasing and private evidence contracts')
     parser.add_argument('--checks-only', action='store_true', help='Promote only check contracts, private pictures and isolated SMS settings')
+    parser.add_argument('--reports-only', action='store_true', help='Promote only scoped administrative reports and bookkeeping contracts')
     parser.add_argument('--connection-warmup-only', action='store_true', help='Promote only central connection startup and request diagnostics')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
@@ -142,13 +143,15 @@ def main():
     limited = None
     scopes = [args.only_migrations, args.employee_media_only, args.imported_media_only, args.sales_reads_only,
               args.sales_operations_only, args.customer_support_images_only, args.boxes_only, args.inventory_only,
-              args.products_only, args.purchases_only, args.checks_only, args.connection_warmup_only]
+              args.products_only, args.purchases_only, args.checks_only, args.reports_only, args.connection_warmup_only]
     if any(scopes):
         if not args.employee_completion or sum(scopes) != 1:
             raise ValueError('single_completion_scope_required')
         if args.connection_warmup_only:
             limited={'app/Tenancy/PlatformConnectionWarmup.php','app/Tenancy/TenantRuntime.php',
                      'app/Http/Middleware/PlatformApiBoundary.php'}
+        elif args.reports_only:
+            limited={'app/Services/Platform/ReportsWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php'}
         elif args.checks_only:
             limited={'app/Services/Platform/ChecksWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php',
                      'app/Services/Platform/EmployeePrivateMedia.php','app/Http/Controllers/API/IncomingChecks.php',
