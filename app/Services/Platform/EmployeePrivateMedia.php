@@ -23,13 +23,14 @@ final class EmployeePrivateMedia
 
     public const FOLDERS = ['EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
         'EmployeeSubTasks/EmployeeImages', 'EmployeeSubTasks/AdminImages', 'employeeTasksAudio',
-        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments', 'ImportedAssets', 'profit-sale-media', 'SalesOrderMedia', 'SalesOrderNotes', 'CustomerSupportImages'];
+        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments', 'ImportedAssets', 'profit-sale-media', 'SalesOrderMedia', 'SalesOrderNotes', 'CustomerSupportImages', 'PublicProductImages'];
 
     private const FIELDS = ['employee_image', 'employee_img', 'admin_img', 'image', 'image_url', 'image_path',
         'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'document_img', 'document_image', 'url', 'path',
         'original_path', 'processed_path', 'employee_signature_path', 'employee_signature_original_path',
         'imageUrl', 'videoUrl', 'profile_image_path', 'ID_image', 'license_image', 'receipt_image', 'receipt_images',
-        'front_image', 'back_image', 'invoice_img', 'media', 'files', 'file_path', 'poster_path', 'video_path'];
+        'front_image', 'back_image', 'invoice_img', 'media', 'files', 'file_path', 'poster_path', 'video_path',
+        'product_image', 'product_viewImages', 'product_normalImages', 'product_image3d', 'product_variantImages', 'product_video'];
 
     public static function matches(Request $request): bool
     {
@@ -79,6 +80,9 @@ final class EmployeePrivateMedia
             [$expires, $signature, $relative] = $capability;
         }
         $this->assertRelative($relative);
+        if (str_starts_with($relative, 'PublicProductImages/')) {
+            return app(PublicProductImages::class)->path($relative);
+        }
 
         return [$path[2] ?? '', $path[3] ?? '', $relative, $expires, $signature];
     }
@@ -198,7 +202,8 @@ final class EmployeePrivateMedia
             if (! is_string($value) || ! in_array($field, self::FIELDS, true)) {
                 return $value;
             }
-            $relative = $imported->reference($value, $field) ?? $this->relativeReference($value, $field, $container);
+            $relative = $imported->reference($value, $field) ?? app(PublicProductImages::class)->reference($value)
+                ?? $this->relativeReference($value, $field, $container);
             if ($relative === null) {
                 return $value;
             }

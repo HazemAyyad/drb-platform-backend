@@ -128,15 +128,19 @@ def main():
     parser.add_argument('--sales-operations-only', action='store_true', help='Promote only audited sales operations and their private media/provider boundaries')
     parser.add_argument('--customer-support-images-only', action='store_true', help='Promote only the customer chat image transport and private capability readers')
     parser.add_argument('--boxes-only', action='store_true', help='Promote only audited box operations and their transactional boundary')
+    parser.add_argument('--inventory-only', action='store_true', help='Promote only inventory contracts and owned product-image capabilities')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     release = validate_manifest(manifest)
     revision = git('rev-parse', 'HEAD').decode().strip()
     limited = None
-    if args.only_migrations or args.employee_media_only or args.imported_media_only or args.sales_reads_only or args.sales_operations_only or args.customer_support_images_only or args.boxes_only:
-        if not args.employee_completion or sum([args.only_migrations,args.employee_media_only,args.imported_media_only,args.sales_reads_only,args.sales_operations_only,args.customer_support_images_only,args.boxes_only])!=1:
+    if args.only_migrations or args.employee_media_only or args.imported_media_only or args.sales_reads_only or args.sales_operations_only or args.customer_support_images_only or args.boxes_only or args.inventory_only:
+        if not args.employee_completion or sum([args.only_migrations,args.employee_media_only,args.imported_media_only,args.sales_reads_only,args.sales_operations_only,args.customer_support_images_only,args.boxes_only,args.inventory_only])!=1:
             raise ValueError('single_completion_scope_required')
-        if args.boxes_only:
+        if args.inventory_only:
+            limited={'app/Services/Platform/InventoryWorkspace.php','app/Services/Platform/PublicProductImages.php',
+                     'app/Services/Platform/EmployeeOperationsWorkspace.php','app/Services/Platform/EmployeePrivateMedia.php'}
+        elif args.boxes_only:
             limited={'app/Services/Platform/BoxesWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php'}
         elif args.customer_support_images_only:
             limited={'app/Http/Controllers/API/PlatformSupportController.php','app/Services/Platform/CustomerSupportImages.php',

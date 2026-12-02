@@ -13,6 +13,44 @@ use Tests\Support\Phase8MemoryTestCase;
 
 class ImportedMediaTest extends Phase8MemoryTestCase
 {
+    public function test_catalog_image_fields_use_owned_private_capabilities_and_reject_foreign_or_tampered_files(): void
+    {
+        $this->activate('a');
+        $bytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1cAAAAASUVORK5CYII=');
+        $name = hash('sha256', $bytes).'.png';
+        $path = app(TenantFiles::class)->path('public/demo-products/'.$name);
+        mkdir(dirname($path), 0700, true);
+        file_put_contents($path, $bytes);
+        $source = 'tenants/'.$this->stores['a']->id.'/public/demo-products/'.$name;
+        $images = app(\App\Services\Platform\PublicProductImages::class);
+        $relative = $images->reference($source);
+        $this->assertSame($path, $images->path($relative));
+        $this->assertNull($images->reference(str_replace($this->stores['a']->id, $this->stores['b']->id, $source)));
+        $this->assertNull($images->reference('https://foreign.example/'.$source));
+        $response = response()->json(['product_image' => $source, 'product_normalImages' => [$source],
+            'product_variantImages' => [$source], 'product_code' => 'unchanged']);
+        app(EmployeePrivateMedia::class)->rewrite($response);
+        $data = $response->getData(true);
+        $this->assertStringContainsString('/api/platform-media/'.$this->stores['a']->id.'/', $data['product_image']);
+        $this->assertSame($data['product_image'], $data['product_normalImages'][0]);
+        $this->assertSame($data['product_image'], $data['product_variantImages'][0]);
+        $this->assertSame('unchanged', $data['product_code']);
+        file_put_contents($path, $bytes.'changed');
+        try {
+            $images->path($relative);
+            $this->fail('A changed content-addressed image was accepted.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+            $this->assertSame(404, $error->getStatusCode());
+        }
+        $this->activate('b');
+        try {
+            $images->path($relative);
+            $this->fail('A foreign store image was accepted.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+            $this->assertSame(404, $error->getStatusCode());
+        }
+    }
+
     private string $name;
 
     protected function setUp(): void
