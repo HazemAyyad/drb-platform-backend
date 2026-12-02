@@ -9,6 +9,14 @@ import legacy_snapshot
 
 
 class SnapshotBindingTest(unittest.TestCase):
+    def test_owner_extension_is_embedded_before_the_cli_entry(self):
+        source = Path(binding.__file__).with_suffix('.php').read_bytes()
+        helper = Path(binding.__file__).with_name('bound_owner.php').read_bytes()
+        self.assertEqual(1, source.count(b'// __OWNER_FUNCTIONS__'))
+        combined = source.replace(b'// __OWNER_FUNCTIONS__', helper[5:])
+        self.assertEqual(1, combined.count(b'<?php'))
+        self.assertLess(combined.index(b'function bdOwnerAccess'), combined.index(b"if (defined('BD_LIBRARY_ONLY'))"))
+
     def test_push_variant_changes_only_the_approved_shop_database(self):
         original = Path(binding.__file__).with_name('runtime_tick.php').read_bytes()
         changed = binding.runner_source()

@@ -14,7 +14,7 @@ use Tests\Support\Phase8MemoryTestCase;
 
 class TenantConnectionRetryTest extends Phase8MemoryTestCase
 {
-    private function attempt(int $code, int $attempts): void
+    private function attempt(int $code, int $attempts, bool $recover = false): void
     {
         $original = DB::getFacadeRoot();
         $context = app(TenantContext::class);
@@ -26,7 +26,15 @@ class TenantConnectionRetryTest extends Phase8MemoryTestCase
         $failure = new PDOException('Synthetic connection failure');
         $failure->errorInfo = ['HY000', $code, 'Synthetic connection failure'];
         $connection = Mockery::mock(Connection::class);
-        $connection->shouldReceive('getPdo')->times($attempts)->andThrow($failure);
+        $ram = $original->connection('platform')->getPdo();
+        $calls = 0;
+        $connection->shouldReceive('getPdo')->times($attempts)->andReturnUsing(function () use (&$calls, $attempts, $recover, $failure, $ram) {
+            if (++$calls < $attempts || ! $recover) {
+                throw $failure;
+            }
+
+            return $ram;
+        });
         $manager = Mockery::mock(GuardedDatabaseManager::class);
         $manager->shouldReceive('purge')->with($name)->times($attempts);
         $manager->shouldReceive('setDefaultConnection')->with($name)->once();
@@ -34,7 +42,7 @@ class TenantConnectionRetryTest extends Phase8MemoryTestCase
         DB::swap($manager);
         try {
             app(TenantConnectionManager::class)->connect($context);
-            $this->fail('An exhausted connection must stay closed.');
+            $this->assertTrue($recover, 'An exhausted connection must stay closed.');
         } catch (TenantAccessDenied $error) {
             $this->assertSame(503, $error->getResponse()->getStatusCode());
             $this->assertSame('tenant_database_unavailable', $error->getResponse()->getData(true)['code']);
@@ -52,5 +60,10 @@ class TenantConnectionRetryTest extends Phase8MemoryTestCase
     public function test_rejected_credentials_are_not_retried(): void
     {
         $this->attempt(1045, 1);
+    }
+
+    public function test_a_recovered_connection_continues_without_executing_a_business_statement(): void
+    {
+        $this->attempt(2002, 2, true);
     }
 }

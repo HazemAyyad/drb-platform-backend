@@ -35,14 +35,14 @@ def forwarder(target, digest):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action', choices=['preview', 'apply', 'verify'])
+    p.add_argument('action', choices=['preview', 'apply', 'verify', 'owner-preview', 'owner-apply', 'diagnose-owner'])
     p.add_argument('--release', type=Path, required=True)
     p.add_argument('--snapshot', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--plan-sha256')
     p.add_argument('--http-checks', action='store_true', help='Verify read endpoints with disposable authentication tokens')
     args = p.parse_args()
-    if args.action == 'apply' and re.fullmatch('[a-f0-9]{64}', args.plan_sha256 or '') is None:
+    if args.action in ['apply', 'owner-apply'] and re.fullmatch('[a-f0-9]{64}', args.plan_sha256 or '') is None:
         raise ValueError('reviewed_binding_plan_required')
     if args.http_checks and args.action != 'verify':
         raise ValueError('http_verification_scope_required')
@@ -57,6 +57,10 @@ def main():
         raise ValueError('named_database_required')
     library, _, _ = operator_sources()
     source = Path(__file__).with_suffix('.php').read_bytes()
+    owner_helper = Path(__file__).with_name('bound_owner.php').read_bytes()
+    if not owner_helper.startswith(b'<?php') or source.count(b'// __OWNER_FUNCTIONS__') != 1:
+        raise ValueError('owner_helper_scope_changed')
+    source = source.replace(b'// __OWNER_FUNCTIONS__', owner_helper[5:])
     runner = runner_source()
     runner_hash = hashlib.sha256(runner).hexdigest()
     runner_path = PRIVATE+'/shared/retail-runtime-push-'+runner_hash+'.php'
@@ -84,7 +88,8 @@ def main():
         payload = dict(action=args.action, release=manifest, snapshot=snapshot, database=private.pop('database'),
                        library=library_path, library_sha256=library_hash, media_sources=media_sources(manifest),
                        plan_sha256=args.plan_sha256, runner=runner_path, runner_sha256=runner_hash,
-                       old_runner_sha256=OLD_RUNNER_HASH, forwarder=shim.decode(), forwarder_sha256=hashlib.sha256(shim).hexdigest(), http_checks=args.http_checks)
+                       old_runner_sha256=OLD_RUNNER_HASH, forwarder=shim.decode(), forwarder_sha256=hashlib.sha256(shim).hexdigest(), http_checks=args.http_checks,
+                       principal_email=private.pop('principal_email', None))
         for path in [target, library_path, runner_path]:
             _, out, err = client.exec_command('/opt/alt/php83/usr/bin/php -l '+shlex.quote(path), timeout=30)
             out.read(); err.read()
