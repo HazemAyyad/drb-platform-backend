@@ -56,7 +56,7 @@ class StockImagesZipExportService
         } catch (\Throwable $e) {
             $export->forceFill([
                 'status' => 'failed',
-                'error_message' => $e->getMessage(),
+                'error_message' => config('platform.mode') === 'platform' ? 'تعذر تجهيز ملف الصور؛ أعد المحاولة.' : $e->getMessage(),
                 'completed_at' => now(),
             ])->save();
 
@@ -141,12 +141,13 @@ class StockImagesZipExportService
         @set_time_limit(0);
         @ini_set('memory_limit', '1024M');
 
-        $dir = storage_path('app/stock-image-exports');
+        $dir = config('platform.mode') === 'platform' ? app(\App\Tenancy\Operations\TenantFiles::class)->path('private/stock-image-exports') : storage_path('app/stock-image-exports');
         if (! is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }
 
         $fileName = 'doctor-bike-stock-images-'.now()->format('Y-m-d-H-i-s').'.zip';
+        $fileName = config('platform.mode') === 'platform' ? 'stock-images-'.\Illuminate\Support\Str::uuid().'.zip' : $fileName;
         $zipPath = $dir.'/'.$fileName;
         $zip = new ZipArchive();
 
@@ -334,6 +335,9 @@ class StockImagesZipExportService
             ];
         }
 
+        if (config('platform.mode') === 'platform') {
+            return null; // No source server or remote fallback.
+        }
         $downloadUrl = $this->downloadUrl($url);
         if ($downloadUrl === null) {
             return null;
@@ -449,6 +453,7 @@ class StockImagesZipExportService
 
     private function sourceLabelForLocalPath(string $path): string
     {
+        if (config('platform.mode') === 'platform') { return 'tenant-owned'; }
         $normalized = str_replace('\\', '/', $path);
         $public = str_replace('\\', '/', public_path());
         $storagePublic = str_replace('\\', '/', storage_path('app/public'));
@@ -491,6 +496,11 @@ class StockImagesZipExportService
 
     private function localImagePath(?string $url): ?string
     {
+        if (config('platform.mode') === 'platform') {
+            $relative = app(\App\Services\Platform\ImportedMedia::class)->reference($url ?? '')
+                ?? app(\App\Services\Platform\PublicProductImages::class)->reference($url ?? '');
+            return $relative ? app(\App\Services\Platform\EmployeePrivateMedia::class)->path($relative) : null;
+        }
         if (! ProductImageResolver::isValidUrl($url)) {
             return null;
         }

@@ -66,7 +66,9 @@ class TaskHandlers
             return;
         }
         if (($spec['handler'] ?? null) === 'export-queue') {
-            throw new OperationFailed('tenant_export_adapter_required');
+            app(RuntimeScope::class)->run($store, fn () => app(\App\Services\Platform\StockExportFiles::class)->processPending());
+
+            return;
         }
         // These tasks have no external transport or filesystem subprocess. Further
         // command families are admitted only with their provider and side-effect audit.

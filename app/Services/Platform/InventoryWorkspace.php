@@ -18,7 +18,7 @@ final class InventoryWorkspace
         'GET api/get/unarchived/closeouts', 'GET api/get/archived/closeouts', 'GET api/get/all/combinations',
         'POST api/search/products/by/name', 'GET api/product/inventory/missing-sales-cost',
         'GET api/get/all/categories', 'GET api/get/all/subcategories', 'GET api/get/all/projects',
-        'GET api/offer/packages', 'GET api/offer/packages/show', 'GET api/products/export-csv'];
+        'GET api/offer/packages', 'GET api/offer/packages/show', 'GET api/products/export-csv', 'POST api/products/import-csv/preview', 'GET api/products/images-zip-exports', 'GET api/products/images-zip-exports/latest'];
 
     public const WRITES = ['POST api/create/product', 'POST api/update/product/full', 'POST api/edit/product', 'POST api/delete/products',
         'POST api/product/sale-status', 'POST api/product/stock/adjust', 'POST api/product/inventory/revalue',
@@ -30,14 +30,14 @@ final class InventoryWorkspace
         'POST api/products/location/swap', 'POST api/product/tags', 'POST api/product/tags/update',
         'POST api/product/tags/deactivate', 'POST api/product/tags/attach', 'POST api/product/tags/detach',
         'POST api/add/product/to/closeouts', 'POST api/archive/closeout', 'POST api/add/combination',
-        'POST api/offer/packages', 'POST api/offer/packages/update', 'POST api/offer/packages/delete'];
+        'POST api/offer/packages', 'POST api/offer/packages/update', 'POST api/offer/packages/delete', 'POST api/products/import-csv', 'POST api/products/images-zip-exports'];
 
     public static function action(Request $request): ?string
     {
         $route = $request->method().' '.$request->path();
 
-        return in_array($route, self::READS, true) ? 'inventory_read'
-            : (in_array($route, self::WRITES, true) ? 'inventory_write' : null);
+        return (in_array($route, self::READS, true) || preg_match('~^GET api/products/images-zip-exports/[1-9][0-9]{0,17}(?:/download)?$~D', $route)) ? 'inventory_read'
+            : (in_array($route, self::WRITES, true) || preg_match('~^DELETE api/products/images-zip-exports/[1-9][0-9]{0,17}$~D', $route) ? 'inventory_write' : null);
     }
 
     public function authorize(Request $request): void
@@ -71,6 +71,6 @@ final class InventoryWorkspace
 
     public static function upload(Request $request): bool
     {
-        return in_array($request->method().' '.$request->path(), ['POST api/create/product', 'POST api/update/product/full', 'POST api/offer/packages', 'POST api/offer/packages/update'], true);
+        return in_array($request->method().' '.$request->path(), ['POST api/create/product', 'POST api/update/product/full', 'POST api/offer/packages', 'POST api/offer/packages/update', 'POST api/products/import-csv', 'POST api/products/import-csv/preview'], true);
     }
 }

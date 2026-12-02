@@ -790,10 +790,13 @@ class Stocks extends Controller
         $export = StockImageExport::create([
             'user_id' => $request->user()?->id,
             'status' => 'pending',
-            'filters' => $service->filtersFromRequest($request),
+            'filters' => $service->filtersFromRequest($request) + (config('platform.mode') === 'platform'
+                ? ['_platform_store_uuid' => app(\App\Tenancy\TenantContext::class)->store()->id] : []),
         ]);
 
-        BuildStockImagesZipExportJob::dispatch($export->id)->onConnection('database')->onQueue('stock-images');
+        if (config('platform.mode') !== 'platform') {
+            BuildStockImagesZipExportJob::dispatch($export->id)->onConnection('database')->onQueue('stock-images');
+        } // Platform scheduler claims only this tenant's pending rows.
 
         return response()->json([
             'status' => 'success',
@@ -865,6 +868,9 @@ class Stocks extends Controller
 
         $row = StockImageExport::query()->findOrFail($export);
 
+        if (config('platform.mode') === 'platform' && $row->file_path) {
+            app(\App\Services\Platform\StockExportFiles::class)->assertOwned($row->file_path);
+        }
         if ($row->status !== 'completed' || ! $row->file_path || ! is_file($row->file_path)) {
             return response()->json([
                 'status' => 'error',
@@ -893,6 +899,9 @@ class Stocks extends Controller
         }
 
         $deletedFile = false;
+        if (config('platform.mode') === 'platform' && $row->file_path) {
+            app(\App\Services\Platform\StockExportFiles::class)->assertOwned($row->file_path);
+        }
         if ($row->file_path && is_file($row->file_path)) {
             $deletedFile = @unlink($row->file_path);
         }
@@ -1417,11 +1426,15 @@ class Stocks extends Controller
     private function readProductsImport(Request $request, bool $apply): array
     {
         $extension = strtolower((string) $request->file('file')?->getClientOriginalExtension());
-        if (in_array($extension, ['xlsx', 'xls'], true)) {
-            return $this->readProductsXlsxImport($request, $apply);
+        $result = in_array($extension, ['xlsx', 'xls'], true)
+            ? $this->readProductsXlsxImport($request, $apply) : $this->readProductsCsvImport($request, $apply);
+        if ($apply && config('platform.mode') === 'platform') {
+            foreach (array_unique(array_filter(array_column($result['changes'], 'product_id'))) as $id) {
+                $product = Product::findOrFail($id);
+                app(\App\Services\Platform\ProductCatalog::class)->sync($product, $request->user());
+            }
         }
-
-        return $this->readProductsCsvImport($request, $apply);
+        return $result;
     }
 
     private function readProductsXlsxImport(Request $request, bool $apply): array
@@ -1877,7 +1890,7 @@ class Stocks extends Controller
     private function createImportedProduct(array $fields): Product
     {
         return DB::transaction(function () use ($fields) {
-            $newId = (int) (Product::query()->lockForUpdate()->max('id') ?? 0) + 1;
+            $newId = (int) ((config('platform.mode') === 'platform' ? Product::withTrashed() : Product::query())->lockForUpdate()->max('id') ?? 0) + 1;
 
             $product = Product::query()->create([
                 'id' => $newId,

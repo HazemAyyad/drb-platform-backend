@@ -182,7 +182,7 @@ final class EmployeeOperationsWorkspace
                 $identity = app(EmployeeAccountWorkspace::class)->plan($request);
                 $response = $next($request);
                 $data = json_decode($response->getContent(), true);
-                if (! in_array($response->getStatusCode(), [200, 201], true) || ($data['status'] ?? null) !== 'success') {
+                if (! in_array($response->getStatusCode(), [200, 201, 202], true) || ($data['status'] ?? null) !== 'success') {
                     if (is_array($data)) {
                         unset($data['error']);
                         if (preg_match('~SQLSTATE|Connection:|(?:[A-Z]:[\\\\/])|/home/|password=~i', (string) ($data['message'] ?? ''))) {
@@ -192,8 +192,8 @@ final class EmployeeOperationsWorkspace
                     }
                     throw new HttpResponseException($response);
                 }
-                $stored = $response->getStatusCode() === 201
-                    ? ['__platform_operation_response' => 1, 'status_code' => 201, 'payload' => $data] : $data;
+                $stored = $response->getStatusCode() !== 200
+                    ? ['__platform_operation_response' => 1, 'status_code' => $response->getStatusCode(), 'payload' => $data] : $data;
                 $table->insert(['id' => $id, 'user_id' => $user->id, 'employee_id' => $user->employee?->id, 'request_hash' => $hash,
                     'response_data' => json_encode($stored, JSON_THROW_ON_ERROR), 'created_at' => now()]);
                 app(EmployeeAccountWorkspace::class)->record($identity, $data, $id);

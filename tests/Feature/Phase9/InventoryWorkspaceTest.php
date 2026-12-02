@@ -5,6 +5,7 @@ namespace Tests\Feature\Phase9;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\InventoryCostingService;
+use App\Services\Platform\StockExportFiles;
 use App\Tenancy\Operations\TenantExecution;
 use App\Tenancy\StoreTokenIssuer;
 use Illuminate\Http\UploadedFile;
@@ -278,5 +279,57 @@ class InventoryWorkspaceTest extends Phase8StorefrontTestCase
         }
         $this->assertNotEmpty(array_filter($names, fn ($name) => str_starts_with($name, 'xl/media/')));
         $archive->close();
+    }
+
+    public function test_csv_preview_is_read_only_and_import_never_overwrites_inventory_or_cost(): void
+    {
+        $csv = "product_id,product_name,retail_price,wholesale_price,quantity,cost_price\n1,Synthetic import,70,50,999,1\n,Synthetic new import,90,60,555,2\n";
+        $upload = function (string $path, string $key) use ($csv) {
+            $this->flushHeaders();
+
+            return $this->call('POST', '/api/'.$path, [], [], ['file' => UploadedFile::fake()->createWithContent('products.csv', $csv)],
+                ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer '.$this->tokens['a'], 'HTTP_X_OPERATION_ID' => $key]);
+        };
+        $upload('products/import-csv/preview', '')->assertOk()->assertJsonPath('status', 'success')->assertJsonPath('changes_count', 2);
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM products')->fetchColumn());
+        $key = (string) Str::uuid();
+        $upload('products/import-csv', $key)->assertJsonPath('status', 'success')->assertJsonPath('updated', 2);
+        $upload('products/import-csv', $key)->assertJsonPath('updated', 2);
+        $this->assertSame(2, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM products')->fetchColumn());
+        $this->assertSame(10, (int) $this->anchors['a']->query('SELECT stock FROM products WHERE id=1')->fetchColumn());
+        $this->assertSame(0, (int) $this->anchors['a']->query('SELECT stock FROM products WHERE id=2')->fetchColumn());
+        $this->assertSame(28.0, (float) $this->anchors['a']->query('SELECT unit_cost FROM inventory_cost_layers WHERE product_id=1')->fetchColumn());
+        $this->assertSame(1, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM products')->fetchColumn());
+    }
+
+    public function test_zip_job_only_builds_new_owned_exports_and_cannot_delete_imported_paths(): void
+    {
+        $this->productUpload($this->productBody(), (string) Str::uuid(), UploadedFile::fake()->image('zip.png', 4, 4))
+            ->assertJsonPath('status', 'success');
+        $key = (string) Str::uuid();
+        $first = $this->operation('products/images-zip-exports', [], $key)->assertStatus(202)->assertJsonPath('status', 'success');
+        $id = $first->json('export.id');
+        $this->operation('products/images-zip-exports', [], $key)->assertStatus(202)->assertJsonPath('export.id', $id);
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM stock_image_exports')->fetchColumn());
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            DB::table('stock_image_exports')->insert(['id' => 99, 'status' => 'pending', 'filters' => '{}']);
+            app(StockExportFiles::class)->processPending();
+        });
+        $row = $this->anchors['a']->query('SELECT * FROM stock_image_exports WHERE id='.(int) $id)->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('completed', $row['status']);
+        $this->assertSame(1, (int) $row['images_added']);
+        $this->assertSame('pending', $this->anchors['a']->query('SELECT status FROM stock_image_exports WHERE id=99')->fetchColumn());
+        $this->assertStringStartsWith($this->imageRoot.'/files/tenants/'.$this->stores['a']->id.'/private/', str_replace('\\', '/', $row['file_path']));
+        $this->flushHeaders();
+        $this->get('/api/products/images-zip-exports/'.$id.'/download', ['Authorization' => 'Bearer '.$this->tokens['a']])->assertOk();
+        $this->flushHeaders();
+        $this->deleteJson('/api/products/images-zip-exports/'.$id, [], ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Operation-ID' => (string) Str::uuid()])
+            ->assertJsonPath('status', 'success');
+        $this->assertFileDoesNotExist($row['file_path']);
+        $this->anchors['a']->exec("UPDATE stock_image_exports SET status='completed',file_path='C:/unowned.zip' WHERE id=99");
+        $this->flushHeaders();
+        $this->deleteJson('/api/products/images-zip-exports/99', [], ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Operation-ID' => (string) Str::uuid()])->assertNotFound();
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM stock_image_exports')->fetchColumn());
+        Http::assertNothingSent();
     }
 }
