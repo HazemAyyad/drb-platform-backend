@@ -153,7 +153,7 @@ class ShiplyService
             Log::warning('shiply.sync_parcel_content_failed', [
                 'parcel_code' => $parcelCode,
                 'order_id' => $order->id,
-                'message' => $e->getMessage(),
+                'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
             ]);
         }
 
@@ -166,7 +166,7 @@ class ShiplyService
         } catch (\Throwable $e) {
             Log::warning('shiply.assign_qr_failed', [
                 'parcel_code' => $parcelCode,
-                'message' => $e->getMessage(),
+                'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
             ]);
         }
 
@@ -219,7 +219,8 @@ class ShiplyService
      */
     public function getParcelPdf(string $parcelCode, ?string $mode = null): string
     {
-        $this->assertPlatformRequest('GET', '/parcels/print');
+        if(config('platform.mode') === 'platform') app(\App\Tenancy\Runtime\OwnedShiplyGateway::class)->owned($parcelCode,$mode,true);
+        else $this->assertPlatformRequest('GET', '/parcels/print');
         $parcelCode = trim($parcelCode);
         if ($parcelCode === '') {
             throw ValidationException::withMessages([
@@ -264,7 +265,7 @@ class ShiplyService
             Log::error('shiply.print_parcel_connection_failed', [
                 'parcel_code' => $parcelCode,
                 'mode' => $mode,
-                'message' => $e->getMessage(),
+                'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
             ]);
 
             throw ValidationException::withMessages([
@@ -314,7 +315,7 @@ class ShiplyService
                 Log::error('shiply.print_parcel_html_conversion_failed', [
                     'parcel_code' => $parcelCode,
                     'mode' => $mode,
-                    'message' => $e->getMessage(),
+                    'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
                 ]);
             }
         }
@@ -345,7 +346,8 @@ class ShiplyService
         string $language = 'arabic',
         ?string $mode = null
     ): string {
-        $this->assertPlatformRequest('GET', '/parcels/parcel-as-pdf');
+        if(config('platform.mode') === 'platform') app(\App\Tenancy\Runtime\OwnedShiplyGateway::class)->owned($parcelCode,$mode,true);
+        else $this->assertPlatformRequest('GET', '/parcels/parcel-as-pdf');
         $parcelCode = trim($parcelCode);
         $size = strtoupper(trim($size));
         $language = strtolower(trim($language));
@@ -393,7 +395,7 @@ class ShiplyService
             Log::error('shiply.print_parcel_v2_connection_failed', [
                 'parcel_code' => $parcelCode,
                 'mode' => $mode,
-                'message' => $e->getMessage(),
+                'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
             ]);
             throw ValidationException::withMessages([
                 'shiply' => [__('messages.shiply_connection_failed')],
@@ -423,7 +425,7 @@ class ShiplyService
                     'mode' => $mode,
                     'size' => $size,
                     'language' => $language,
-                    'message' => $e->getMessage(),
+                    'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
                 ]);
             }
         }
@@ -787,7 +789,7 @@ HTML;
                 } catch (\Throwable $e) {
                     Log::warning('shiply.print_parcel_image_failed', [
                         'url_host' => parse_url($imageUrl, PHP_URL_HOST),
-                        'message' => $e->getMessage(),
+                        'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
                     ]);
 
                     return $matches[0];
@@ -858,7 +860,7 @@ HTML;
             $this->tryUploadMediaAsParcelContent($parcelCode, $media, $mode);
         }
 
-        foreach ($order->items->where('is_hidden', false) as $item) {
+        foreach ($order->items->where('is_hidden', false)->sortBy('id') as $item) {
             $this->tryCreateParcelContent($parcelCode, $mode, [
                 'item_name' => $this->parcelContentItemName($item),
                 'quantity' => max(1, (int) $item->quantity),
@@ -922,7 +924,7 @@ HTML;
             return;
         }
 
-        $isTempFile = str_starts_with($path, sys_get_temp_dir());
+        $isTempFile = str_starts_with($path, sys_get_temp_dir()) || config('platform.mode') === 'platform' && str_contains(str_replace('\\','/',$path),'/private/shiply-tmp/');
 
         $category = $this->resolveShiplyMediaCategory($media);
         if (! in_array($category, [
@@ -1025,7 +1027,7 @@ HTML;
                 'category' => $mediaCategory,
                 'fields' => array_keys($fields),
                 'attachments' => array_keys($validAttachments),
-                'message' => $e->getMessage(),
+                'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
             ]);
         }
     }
@@ -1051,6 +1053,12 @@ HTML;
 
     private function resolveLocalMediaPath(SalesOrderMedia $media): ?string
     {
+        if(config('platform.mode') === 'platform') {
+            $relative=(string)$media->path;
+            $imported=app(\App\Services\Platform\ImportedMedia::class)->reference($relative);
+            try { return $imported ? app(\App\Services\Platform\ImportedMedia::class)->path($imported) : app(\App\Services\Platform\EmployeePrivateMedia::class)->path($relative); }
+            catch(\Throwable) { return null; }
+        }
         $relative = trim((string) $media->path);
         if ($relative === '') {
             return null;
@@ -1109,12 +1117,18 @@ HTML;
             $image = $manager->read($sourcePath);
             $image->scaleDown(1920, 1920);
 
-            $tempBase = tempnam(sys_get_temp_dir(), 'shiply_');
+            $directory=sys_get_temp_dir();
+            if(config('platform.mode') === 'platform') {
+                $directory=app(\App\Tenancy\Operations\TenantFiles::class)->path('private/shiply-tmp');
+                if(!is_dir($directory) && !mkdir($directory,0700,true) && !is_dir($directory)) return null;
+            }
+            $tempBase = tempnam($directory, 'shiply_');
             if ($tempBase === false) {
                 return null;
             }
             @unlink($tempBase);
             $tempPath = $tempBase.'.jpg';
+            if(config('platform.mode') === 'platform') { touch($tempPath); chmod($tempPath,0600); }
 
             for ($quality = 90; $quality >= 40; $quality -= 10) {
                 $image->toJpeg(quality: $quality)->save($tempPath);
@@ -1134,7 +1148,7 @@ HTML;
         } catch (\Throwable $e) {
             Log::warning('shiply.media_convert_failed', [
                 'media_id' => $mediaId,
-                'message' => $e->getMessage(),
+                'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
             ]);
 
             return null;
@@ -1159,7 +1173,17 @@ HTML;
         array $attachments = [],
         ?string $mode = null
     ): array {
-        $this->assertPlatformRequest('POST', $path);
+        if(config('platform.mode') === 'platform') {
+            $files=[];
+            foreach($attachments as $name=>$file) {
+                $files[$name]=['sha256'=>hash_file('sha256',$file),'bytes'=>filesize($file)];
+            }
+            return app(\App\Tenancy\Runtime\OwnedShiplyGateway::class)->call('POST',$path,$fields,$mode,fn()=>$this->sendMultipart($path,$fields,$attachments,$mode),$files);
+        }
+        return $this->sendMultipart($path,$fields,$attachments,$mode);
+    }
+    private function sendMultipart(string $path,array $fields,array $attachments=[],?string $mode=null): array {
+
         if (! ShiplySettings::isEnabled()) {
             throw ValidationException::withMessages([
                 'shiply' => [__('messages.shiply_disabled')],
@@ -1212,7 +1236,7 @@ HTML;
             Log::error('shiply.multipart_connection_failed', [
                 'path' => $path,
                 'mode' => $mode,
-                'message' => $e->getMessage(),
+                'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
             ]);
 
             throw ValidationException::withMessages([
@@ -1222,7 +1246,7 @@ HTML;
             Log::error('shiply.multipart_http_failed', [
                 'path' => $path,
                 'status' => $e->response?->status(),
-                'body' => $e->response?->body(),
+                'body' => config('platform.mode') === 'platform' ? '[redacted]' : $e->response?->body(),
             ]);
 
             throw ValidationException::withMessages([
@@ -1236,7 +1260,7 @@ HTML;
                 'path' => $path,
                 'mode' => $mode,
                 'status' => $response->status(),
-                'body' => $json ?? $response->body(),
+                'body' => config('platform.mode') === 'platform' ? '[redacted]' : ($json ?? $response->body()),
             ]);
 
             throw ValidationException::withMessages([
@@ -1293,7 +1317,7 @@ HTML;
             } catch (\Throwable $e) {
                 Log::warning('shiply.sync_before_parcel_failed', [
                     'mode' => $mode,
-                    'message' => $e->getMessage(),
+                    'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
                 ]);
             }
 
@@ -1364,7 +1388,7 @@ HTML;
             'actual_price' => $actualPrice,
             'description' => $description,
             'note' => $notes !== '' ? mb_substr($notes, 0, 1023) : null,
-            'reference_number' => $order->serial_number ?: (string) $order->id,
+            'reference_number' => config('platform.mode') === 'platform' ? 'RP-'.str_replace('-','',app(\App\Tenancy\TenantContext::class)->store()->id).'-'.$order->id : ($order->serial_number ?: (string)$order->id),
         ];
     }
 
@@ -1374,7 +1398,14 @@ HTML;
      */
     private function request(string $method, string $path, array $payload = [], ?string $mode = null): array
     {
-        $this->assertPlatformRequest($method, $path);
+        if(config('platform.mode') === 'platform' && !in_array(strtoupper($method).' '.$path,['POST /address/getCitiesAndVillages','POST /parcels/fees'],true)) {
+            return app(\App\Tenancy\Runtime\OwnedShiplyGateway::class)->call($method,$path,$payload,$mode,fn()=>$this->sendRequest($method,$path,$payload,$mode,true));
+        }
+        return $this->sendRequest($method,$path,$payload,$mode);
+    }
+    private function sendRequest(string $method, string $path, array $payload = [], ?string $mode = null,bool $admitted=false): array
+    {
+        if(!$admitted) $this->assertPlatformRequest($method, $path);
         if (! ShiplySettings::isEnabled()) {
             throw ValidationException::withMessages([
                 'shiply' => [__('messages.shiply_disabled')],
@@ -1408,7 +1439,7 @@ HTML;
                 'path' => $path,
                 'mode' => $mode,
                 'url' => $url,
-                'message' => $e->getMessage(),
+                'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
             ]);
 
             throw ValidationException::withMessages([
@@ -1419,7 +1450,7 @@ HTML;
                 'method' => $method,
                 'path' => $path,
                 'status' => $e->response?->status(),
-                'body' => $e->response?->body(),
+                'body' => config('platform.mode') === 'platform' ? '[redacted]' : $e->response?->body(),
             ]);
 
             throw ValidationException::withMessages([
@@ -1434,7 +1465,7 @@ HTML;
                 'path' => $path,
                 'mode' => $mode,
                 'status' => $response->status(),
-                'body' => $json ?? $response->body(),
+                'body' => config('platform.mode') === 'platform' ? '[redacted]' : ($json ?? $response->body()),
             ]);
 
             $errors = is_array($json) ? ($json['errors'] ?? $json['message'] ?? null) : null;

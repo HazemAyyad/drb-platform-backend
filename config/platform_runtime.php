@@ -8,5 +8,6 @@ return [
     'batch_size' => 100,
     'stale_minutes' => 35,
     'external_delivery_enabled' => (bool) env('PLATFORM_EXTERNAL_DELIVERY_ENABLED', false),
+    'shiply_writes_enabled' => (bool) env('PLATFORM_SHIPLY_WRITES_ENABLED', false),
     'realtime_delivery_enabled' => (bool) env('PLATFORM_REALTIME_DELIVERY_ENABLED', false),
 ];

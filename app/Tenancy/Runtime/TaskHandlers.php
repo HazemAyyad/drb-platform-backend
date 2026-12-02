@@ -16,7 +16,7 @@ class TaskHandlers
 {
     public function assertKnown(string $task): void
     {
-        if (! in_array($task, ['runtime.health', 'runtime.recovery-mail', 'runtime.notification-mail', 'runtime.push', 'runtime.webhook'], true)) {
+        if (! in_array($task, ['runtime.health', 'runtime.recovery-mail', 'runtime.notification-mail', 'runtime.shiply-status', 'runtime.push', 'runtime.webhook'], true)) {
             app(TaskCatalog::class)->get($task);
         }
     }
@@ -38,6 +38,7 @@ class TaskHandlers
 
             return;
         }
+        if($run->task === 'runtime.shiply-status') { app(ShiplyStatusPoll::class)->execute($store); return; }
         if ($run->task === 'runtime.push') {
             app(PushRegistry::class)->deliver($store, $run, $payload);
 

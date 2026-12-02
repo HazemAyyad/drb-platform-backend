@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 /** Same sales services and math as legacy; only explicit selected-store contracts. */
 final class SalesOperationsWorkspace
 {
-    public const READS = [
+    public const READS = ['GET api/shiply/address-options','POST api/shiply/calculate-delivery-fee','GET api/shiply/print-parcel',
         'GET api/show/instant/sale', 'GET api/show/profit/sale',
         'POST api/get/product/projects', 'POST api/get/subsales', 'POST api/get/instant/sale/invoice',
         'GET api/instant/sale/customer-product-prices',

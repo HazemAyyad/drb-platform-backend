@@ -182,6 +182,9 @@ def main():
                      'app/Services/EmployeeTasks/EmployeeTaskReminderService.php','app/Tenancy/Runtime/NotificationMailOutbox.php',
                      'app/Tenancy/Runtime/ScheduledNotificationCommands.php','app/Tenancy/Runtime/TaskCatalog.php',
                      'app/Tenancy/Runtime/TaskHandlers.php','app/Tenancy/Runtime/TaskRuns.php','app/Tenancy/Runtime/IntegrationConnections.php',
+                     'app/Tenancy/Runtime/OwnedShiplyGateway.php','app/Tenancy/Runtime/ShiplyStatusPoll.php',
+                     'app/Services/ShiplyService.php','app/Services/Platform/SalesOperationsWorkspace.php','config/platform_runtime.php',
+                     'database/platform-migrations/2026_12_02_000002_create_platform_provider_calls.php',
                      'routes/platform_api.php','database/migrations/2026_12_02_000001_create_platform_mail_outbox_table.php'}
         elif args.business_only:
             limited={'app/Services/Platform/BusinessWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php',

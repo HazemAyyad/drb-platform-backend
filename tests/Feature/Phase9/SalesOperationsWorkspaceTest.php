@@ -32,7 +32,7 @@ class SalesOperationsWorkspaceTest extends Phase8StorefrontTestCase
                 $operation();
                 $this->fail('An unmanaged parcel operation reached the legacy provider.');
             } catch (\App\Tenancy\TenantAccessDenied $error) {
-                $this->assertSame('shiply_owned_parcel_gateway_not_ready', $error->getResponse()->getData(true)['code']);
+                $this->assertSame('shiply_store_context_required', $error->getResponse()->getData(true)['code']);
                 $this->assertSame(503, $error->getResponse()->getStatusCode());
             }
         }
