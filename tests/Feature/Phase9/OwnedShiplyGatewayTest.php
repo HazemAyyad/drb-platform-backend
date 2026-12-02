@@ -103,6 +103,19 @@ class OwnedShiplyGatewayTest extends Phase9RuntimeTestCase
         Http::assertSentCount(2);
     }
 
+    public function test_a_provider_response_cannot_turn_an_imported_parcel_into_a_new_claim(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], fn () => DB::table('sales_order_deliveries')->insert(['sales_order_id' => 1, 'shiply_parcel_code' => 'IMPORTED-CODE']));
+        Http::fake(fn () => Http::response(['parcel_code' => 'IMPORTED-CODE'], 200));
+        try {
+            $this->parcelCall('a', (string) Str::uuid(), 'POST', '/parcels/create', ['reference_number' => 'RP-NEW']);
+            $this->fail();
+        } catch (TenantAccessDenied $error) {
+            $this->assertSame('shiply_delivery_requires_review', $error->getResponse()->getData(true)['code']);
+        }
+        $this->assertSame(0, DB::connection('platform')->table('platform_integration_routes')->where('provider', 'shiply-parcel')->count());
+    }
+
     public function test_history_is_read_only_and_uncertain_requests_never_resend(): void
     {
         app(TenantExecution::class)->run($this->stores['a'], fn () => DB::table('sales_order_deliveries')->insert(['sales_order_id' => 1, 'shiply_parcel_code' => 'ORIGINAL-HISTORY']));
@@ -132,7 +145,7 @@ class OwnedShiplyGatewayTest extends Phase9RuntimeTestCase
                 app(ShiplyService::class)->registerWebhook('test');
                 $this->fail();
             } catch (OperationFailed $e) {
-                $this->assertSame('shiply_platform_webhook_not_ready',$e->getMessage());
+                $this->assertSame('shiply_platform_webhook_not_ready', $e->getMessage());
             }
         });
     }

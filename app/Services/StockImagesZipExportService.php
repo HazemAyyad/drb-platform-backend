@@ -4,14 +4,20 @@ namespace App\Services;
 
 use App\Models\Product;
 use App\Models\StockImageExport;
+use App\Services\Platform\EmployeePrivateMedia;
+use App\Services\Platform\ImportedMedia;
+use App\Services\Platform\PublicProductImages;
 use App\Support\ApiImageUrl;
 use App\Support\ProductImageResolver;
-use App\Support\ProductSearchFilter;
 use App\Support\ProductInventoryCostStatusFilter;
+use App\Support\ProductSaleStatusFilter;
+use App\Support\ProductSearchFilter;
 use App\Support\ProductStockStatusFilter;
+use App\Tenancy\Operations\TenantFiles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use ZipArchive;
 
 class StockImagesZipExportService
@@ -56,7 +62,7 @@ class StockImagesZipExportService
         } catch (\Throwable $e) {
             $export->forceFill([
                 'status' => 'failed',
-                'error_message' => config('platform.mode') === 'platform' ? 'تعذر تجهيز ملف الصور؛ أعد المحاولة.' : $e->getMessage(),
+                'error_message' => config('platform.mode') === 'platform' ? ($e->getMessage() === 'platform_zip_budget_exceeded' ? 'حدد تصنيفًا أو مجموعة منتجات أصغر ثم أعد تصدير الصور.' : 'تعذر تجهيز ملف الصور؛ أعد المحاولة.') : $e->getMessage(),
                 'completed_at' => now(),
             ])->save();
 
@@ -86,7 +92,7 @@ class StockImagesZipExportService
     {
         ProductSearchFilter::apply($query, $filters['search'] ?? null);
         ProductStockStatusFilter::apply($query, $filters['stock_status'] ?? null);
-        \App\Support\ProductSaleStatusFilter::apply($query, $filters['sale_status'] ?? null);
+        ProductSaleStatusFilter::apply($query, $filters['sale_status'] ?? null);
 
         if (! empty($filters['category_id'])) {
             $query->where('category_id', (int) $filters['category_id']);
@@ -141,88 +147,107 @@ class StockImagesZipExportService
         @set_time_limit(0);
         @ini_set('memory_limit', '1024M');
 
-        $dir = config('platform.mode') === 'platform' ? app(\App\Tenancy\Operations\TenantFiles::class)->path('private/stock-image-exports') : storage_path('app/stock-image-exports');
+        $dir = config('platform.mode') === 'platform' ? app(TenantFiles::class)->path('private/stock-image-exports') : storage_path('app/stock-image-exports');
         if (! is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }
 
         $fileName = 'doctor-bike-stock-images-'.now()->format('Y-m-d-H-i-s').'.zip';
-        $fileName = config('platform.mode') === 'platform' ? 'stock-images-'.\Illuminate\Support\Str::uuid().'.zip' : $fileName;
+        $fileName = config('platform.mode') === 'platform' ? 'stock-images-'.Str::uuid().'.zip' : $fileName;
         $zipPath = $dir.'/'.$fileName;
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
 
         if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
             throw new \RuntimeException('تعذر إنشاء ملف الصور المضغوط');
         }
 
-        $query = $this->baseQuery();
-        $this->applyFilters($query, $filters);
-        [$sortColumn, $sortDirection] = $this->sort($filters);
+        $deadline = config('platform.mode') === 'platform' ? microtime(true) + max(1, min(30, (int) config('platform_runtime.zip_budget_seconds', 20))) : null;
+        try {
+            $query = $this->baseQuery();
+            $this->applyFilters($query, $filters);
+            [$sortColumn, $sortDirection] = $this->sort($filters);
 
-        if ($export !== null) {
-            $countQuery = Product::query();
-            $this->applyFilters($countQuery, $filters);
-            $export->forceFill(['total_products' => (int) $countQuery->count()])->save();
-        }
+            if ($export !== null) {
+                $countQuery = Product::query();
+                $this->applyFilters($countQuery, $filters);
+                $export->forceFill(['total_products' => (int) $countQuery->count()])->save();
+            }
 
-        $addedFiles = [];
-        $addedImages = 0;
-        $missingImages = 0;
-        $processed = 0;
-        $sourceSummary = $this->initialSourceSummary();
+            $addedFiles = [];
+            $addedImages = 0;
+            $missingImages = 0;
+            $processed = 0;
+            $sourceSummary = $this->initialSourceSummary();
 
-        $query
-            ->orderBy($sortColumn, $sortDirection)
-            ->chunk(100, function ($products) use ($zip, &$addedFiles, &$addedImages, &$missingImages, &$processed, &$sourceSummary, $export) {
-                foreach ($products as $product) {
-                    foreach ($this->productImageRows($product) as $row) {
-                        $image = $this->imageBytes($row['url']);
-                        if ($image === null) {
-                            $missingImages++;
-                            $this->recordSourceSummary($sourceSummary, $row, false, null);
-                            continue;
+            $query
+                ->orderBy($sortColumn, $sortDirection)
+                ->chunk(100, function ($products) use ($zip, &$addedFiles, &$addedImages, &$missingImages, &$processed, &$sourceSummary, $export, $deadline) {
+                    foreach ($products as $product) {
+                        if ($deadline !== null && microtime(true) >= $deadline) {
+                            throw new \RuntimeException('platform_zip_budget_exceeded');
+                        }
+                        foreach ($this->productImageRows($product) as $row) {
+                            if ($deadline !== null && microtime(true) >= $deadline) {
+                                throw new \RuntimeException('platform_zip_budget_exceeded');
+                            }
+                            $image = $this->imageBytes($row['url']);
+                            if ($image === null) {
+                                $missingImages++;
+                                $this->recordSourceSummary($sourceSummary, $row, false, null);
+
+                                continue;
+                            }
+
+                            $zipName = $this->zipImageName(
+                                $product,
+                                $row['kind'],
+                                $row['index'],
+                                $image['extension'],
+                                $addedFiles,
+                            );
+
+                            if ($zip->addFromString($zipName, $image['bytes'])) {
+                                $addedImages++;
+                                $this->recordSourceSummary($sourceSummary, $row, true, $image['source']);
+                            }
                         }
 
-                        $zipName = $this->zipImageName(
-                            $product,
-                            $row['kind'],
-                            $row['index'],
-                            $image['extension'],
-                            $addedFiles,
-                        );
-
-                        if ($zip->addFromString($zipName, $image['bytes'])) {
-                            $addedImages++;
-                            $this->recordSourceSummary($sourceSummary, $row, true, $image['source']);
+                        $processed++;
+                        if ($export !== null && ($processed % 25 === 0)) {
+                            $export->forceFill([
+                                'processed_products' => $processed,
+                                'images_added' => $addedImages,
+                                'source_summary' => $this->finalizeSourceSummary($sourceSummary, $missingImages),
+                            ])->save();
                         }
                     }
+                });
 
-                    $processed++;
-                    if ($export !== null && ($processed % 25 === 0)) {
-                        $export->forceFill([
-                            'processed_products' => $processed,
-                            'images_added' => $addedImages,
-                            'source_summary' => $this->finalizeSourceSummary($sourceSummary, $missingImages),
-                        ])->save();
-                    }
-                }
-            });
+            if ($addedImages === 0) {
+                $zip->addFromString('README.txt', "No product images were found.\n");
+            }
 
-        if ($addedImages === 0) {
-            $zip->addFromString('README.txt', "No product images were found.\n");
+            $zip->close();
+
+            if ($export !== null) {
+                $export->forceFill([
+                    'processed_products' => $processed,
+                    'images_added' => $addedImages,
+                    'source_summary' => $this->finalizeSourceSummary($sourceSummary, $missingImages),
+                ])->save();
+            }
+
+            return $zipPath;
+        } catch (\Throwable $error) {
+            try {
+                $zip->close();
+            } catch (\Throwable) {
+            }
+            if (config('platform.mode') === 'platform' && is_file($zipPath) && ! is_link($zipPath)) {
+                @unlink($zipPath);
+            }
+            throw $error;
         }
-
-        $zip->close();
-
-        if ($export !== null) {
-            $export->forceFill([
-                'processed_products' => $processed,
-                'images_added' => $addedImages,
-                'source_summary' => $this->finalizeSourceSummary($sourceSummary, $missingImages),
-            ])->save();
-        }
-
-        return $zipPath;
     }
 
     private function baseQuery()
@@ -266,6 +291,7 @@ class StockImagesZipExportService
             }
             if (in_array($token, ['none', 'null', '0'], true)) {
                 $includeNone = true;
+
                 continue;
             }
             if (ctype_digit($token)) {
@@ -453,7 +479,9 @@ class StockImagesZipExportService
 
     private function sourceLabelForLocalPath(string $path): string
     {
-        if (config('platform.mode') === 'platform') { return 'tenant-owned'; }
+        if (config('platform.mode') === 'platform') {
+            return 'tenant-owned';
+        }
         $normalized = str_replace('\\', '/', $path);
         $public = str_replace('\\', '/', public_path());
         $storagePublic = str_replace('\\', '/', storage_path('app/public'));
@@ -497,9 +525,10 @@ class StockImagesZipExportService
     private function localImagePath(?string $url): ?string
     {
         if (config('platform.mode') === 'platform') {
-            $relative = app(\App\Services\Platform\ImportedMedia::class)->reference($url ?? '')
-                ?? app(\App\Services\Platform\PublicProductImages::class)->reference($url ?? '');
-            return $relative ? app(\App\Services\Platform\EmployeePrivateMedia::class)->path($relative) : null;
+            $relative = app(ImportedMedia::class)->reference($url ?? '')
+                ?? app(PublicProductImages::class)->reference($url ?? '');
+
+            return $relative ? app(EmployeePrivateMedia::class)->path($relative) : null;
         }
         if (! ProductImageResolver::isValidUrl($url)) {
             return null;

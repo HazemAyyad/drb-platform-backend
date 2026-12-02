@@ -302,6 +302,20 @@ class InventoryWorkspaceTest extends Phase8StorefrontTestCase
         $this->assertSame(1, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM products')->fetchColumn());
     }
 
+    public function test_expired_zip_budget_marks_export_failed_and_removes_partial_archive(): void
+    {
+        $this->productUpload($this->productBody(),(string)Str::uuid(),UploadedFile::fake()->image('slow.png',4,4))->assertJsonPath('status','success');
+        $id=$this->operation('products/images-zip-exports',[],(string)Str::uuid())->assertStatus(202)->json('export.id');
+        config()->set('platform_runtime.zip_budget_seconds',1);
+        $pause=DB::listen(function($query){ if(str_contains($query->sql,'from "products"') && str_contains($query->sql,'order by')) usleep(1100000); });
+        try { app(TenantExecution::class)->run($this->stores['a'],fn()=>app(StockExportFiles::class)->processPending()); $this->fail(); }
+        catch(\RuntimeException $error){ $this->assertSame('platform_zip_budget_exceeded',$error->getMessage()); }
+        $row=$this->anchors['a']->query('SELECT status,error_message FROM stock_image_exports WHERE id='.(int)$id)->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('failed',$row['status']);
+        $this->assertStringContainsString('مجموعة منتجات أصغر',$row['error_message']);
+        $this->assertSame([],glob($this->imageRoot.'/files/tenants/'.$this->stores['a']->id.'/private/stock-image-exports/*.zip'));
+    }
+
     public function test_zip_job_only_builds_new_owned_exports_and_cannot_delete_imported_paths(): void
     {
         $this->productUpload($this->productBody(), (string) Str::uuid(), UploadedFile::fake()->image('zip.png', 4, 4))

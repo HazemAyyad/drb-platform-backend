@@ -64,6 +64,9 @@ final class OwnedShiplyGateway
         }
         $key = ['environment' => config('platform_runtime.environment'), 'provider' => 'shiply-parcel', 'identifier_hash' => $this->resourceHash($connection, $code)];
         $db = DB::connection('platform');
+        if (DB::table('sales_order_deliveries')->where('shiply_parcel_code', $code)->exists() && ! $db->table('platform_integration_routes')->where($key)->where('connection_id', $connection->id)->where('enabled', true)->exists()) {
+            throw new OperationFailed('shiply_existing_parcel_cannot_be_claimed');
+        }
         $db->transaction(function () use ($db, $key, $connection) {
             $db->table('platform_integration_routes')->insertOrIgnore($key + ['id' => (string) Str::uuid(), 'connection_id' => $connection->id, 'enabled' => true, 'created_at' => now(), 'updated_at' => now()]);
             $row = $db->table('platform_integration_routes')->where($key)->first();
@@ -145,8 +148,8 @@ final class OwnedShiplyGateway
 
             return $result;
         } catch (\Throwable $error) {
-            $central->table('platform_provider_calls')->where('id',$row->id)->update(['status' => 'unknown', 'updated_at' => now()]);
-            throw new TenantAccessDenied('shiply_delivery_requires_review',409);
+            $central->table('platform_provider_calls')->where('id', $row->id)->update(['status' => 'unknown', 'updated_at' => now()]);
+            throw new TenantAccessDenied('shiply_delivery_requires_review', 409);
         }
     }
 }
