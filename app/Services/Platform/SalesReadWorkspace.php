@@ -28,7 +28,7 @@ final class SalesReadWorkspace
 
     public function authorize(Request $request): void
     {
-        if (! self::matches($request)) {
+        if (! self::matches($request) && SalesOperationsWorkspace::action($request) === null) {
             throw new TenantAccessDenied('sales_read_route_required');
         }
         $response = app(CheckPermission::class)->handle($request, fn () => response('', 204), 'Sales');

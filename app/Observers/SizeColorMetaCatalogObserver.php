@@ -11,12 +11,14 @@ class SizeColorMetaCatalogObserver
 {
     public function created(SizeColor $variant): void
     {
+        if (config('platform.mode') === 'platform') return;
         $variant->forceFill(['meta_catalog_sync_status' => 'pending'])->saveQuietly();
         $this->dispatch($variant);
     }
 
     public function updated(SizeColor $variant): void
     {
+        if (config('platform.mode') === 'platform') return;
         if (! $variant->wasChanged(['colorAr', 'colorEn', 'normailPrice', 'stock', 'image_url'])) return;
         $variant->forceFill(['meta_catalog_sync_status' => 'pending'])->saveQuietly();
         $this->dispatch($variant);
@@ -24,6 +26,7 @@ class SizeColorMetaCatalogObserver
 
     public function deleted(SizeColor $variant): void
     {
+        if (config('platform.mode') === 'platform') return;
         $productId = $variant->size?->itemId;
         if ($productId && $variant->meta_catalog_item_id) {
             DeleteMetaCatalogItemJob::dispatch(

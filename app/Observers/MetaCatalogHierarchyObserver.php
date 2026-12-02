@@ -14,6 +14,7 @@ class MetaCatalogHierarchyObserver
 {
     public function saved(Model $model): void
     {
+        if (config('platform.mode') === 'platform') return;
         if (! AppSetting::getBool(AppSetting::KEY_AUTO_SYNC_META_CATALOG)) return;
         if ($model instanceof SubCategoryProduct) {
             SyncMetaCatalogProductJob::dispatch((int) $model->product_id);
@@ -25,6 +26,7 @@ class MetaCatalogHierarchyObserver
 
     public function deleted(Model $model): void
     {
+        if (config('platform.mode') === 'platform') return;
         if (! AppSetting::getBool(AppSetting::KEY_AUTO_SYNC_META_CATALOG)) return;
         if ($model instanceof SubCategoryProduct) {
             SyncMetaCatalogProductJob::dispatch((int) $model->product_id);

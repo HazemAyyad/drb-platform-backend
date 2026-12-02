@@ -1071,7 +1071,9 @@ class SalesOrdersController extends Controller
                 return $order;
             });
         } catch (\Throwable $e) {
-            Storage::disk('public')->delete($paths);
+            if (config('platform.mode') !== 'platform') {
+                Storage::disk('public')->delete($paths);
+            }
             throw $e;
         }
     }

@@ -219,6 +219,7 @@ class ShiplyService
      */
     public function getParcelPdf(string $parcelCode, ?string $mode = null): string
     {
+        $this->assertPlatformRequest('GET', '/parcels/print');
         $parcelCode = trim($parcelCode);
         if ($parcelCode === '') {
             throw ValidationException::withMessages([
@@ -344,6 +345,7 @@ class ShiplyService
         string $language = 'arabic',
         ?string $mode = null
     ): string {
+        $this->assertPlatformRequest('GET', '/parcels/parcel-as-pdf');
         $parcelCode = trim($parcelCode);
         $size = strtoupper(trim($size));
         $language = strtolower(trim($language));
@@ -1157,6 +1159,7 @@ HTML;
         array $attachments = [],
         ?string $mode = null
     ): array {
+        $this->assertPlatformRequest('POST', $path);
         if (! ShiplySettings::isEnabled()) {
             throw ValidationException::withMessages([
                 'shiply' => [__('messages.shiply_disabled')],
@@ -1371,6 +1374,7 @@ HTML;
      */
     private function request(string $method, string $path, array $payload = [], ?string $mode = null): array
     {
+        $this->assertPlatformRequest($method, $path);
         if (! ShiplySettings::isEnabled()) {
             throw ValidationException::withMessages([
                 'shiply' => [__('messages.shiply_disabled')],
@@ -1453,6 +1457,17 @@ HTML;
         }
 
         return $json;
+    }
+
+    private function assertPlatformRequest(string $method, string $path): void
+    {
+        // Imported parcel codes still belong to the original running account.
+        // Until an owned-parcel gateway is active, only scoped address/fee reads
+        // may reach the provider; cancel and QR endpoints mutate despite GET.
+        if (config('platform.mode') === 'platform'
+            && ! in_array(strtoupper($method).' '.$path, ['POST /address/getCitiesAndVillages', 'POST /parcels/fees'], true)) {
+            throw new \App\Tenancy\TenantAccessDenied('shiply_owned_parcel_gateway_not_ready', 503);
+        }
     }
 
     private function formatHttpErrorMessage(RequestException $e): string

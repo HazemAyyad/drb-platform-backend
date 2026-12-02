@@ -20,6 +20,7 @@ class ProductImageMetaCatalogObserver
 
     private function queue(Model $image): void
     {
+        if (config('platform.mode') === 'platform') return;
         $productId = (int) ($image->getAttribute('itemId') ?? 0);
         if ($productId <= 0 || ! AppSetting::getBool(AppSetting::KEY_AUTO_SYNC_META_CATALOG)) return;
         SyncMetaCatalogProductJob::dispatch($productId);

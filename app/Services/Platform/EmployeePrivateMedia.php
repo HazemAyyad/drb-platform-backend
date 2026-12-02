@@ -23,13 +23,13 @@ final class EmployeePrivateMedia
 
     public const FOLDERS = ['EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
         'EmployeeSubTasks/EmployeeImages', 'EmployeeSubTasks/AdminImages', 'employeeTasksAudio',
-        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments', 'ImportedAssets'];
+        'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments', 'ImportedAssets', 'profit-sale-media', 'SalesOrderMedia', 'SalesOrderNotes'];
 
     private const FIELDS = ['employee_image', 'employee_img', 'admin_img', 'image', 'image_url', 'image_path',
         'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'document_img', 'document_image', 'url', 'path',
         'original_path', 'processed_path', 'employee_signature_path', 'employee_signature_original_path',
         'imageUrl', 'videoUrl', 'profile_image_path', 'ID_image', 'license_image', 'receipt_image', 'receipt_images',
-        'front_image', 'back_image', 'invoice_img', 'media', 'files', 'file_path', 'poster_path'];
+        'front_image', 'back_image', 'invoice_img', 'media', 'files', 'file_path', 'poster_path', 'video_path'];
 
     public static function matches(Request $request): bool
     {

@@ -77,6 +77,9 @@ final class EmployeeOperationsWorkspace
 
     public static function action(Request $request): ?string
     {
+        if ($sales = SalesOperationsWorkspace::action($request)) {
+            return $sales;
+        }
         if (SalesReadWorkspace::matches($request)) {
             return 'sales_read';
         }
@@ -194,7 +197,7 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
-        if ($action === 'sales_read') {
+        if (in_array($action, ['sales_read', 'sales_write'], true)) {
             app(SalesReadWorkspace::class)->authorize($request);
 
             return;

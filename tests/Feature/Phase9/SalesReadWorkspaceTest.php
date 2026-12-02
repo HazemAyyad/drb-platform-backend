@@ -51,7 +51,7 @@ class SalesReadWorkspaceTest extends Phase8StorefrontTestCase
         $this->anchors['a']->exec('INSERT INTO employee_permissions(employee_id,permission_id) VALUES(1,1)');
         $this->getJson('/api/all/profit/sales', ['Authorization' => 'Bearer '.$this->staffToken])->assertJsonPath('profit_sales.0.buyer_name', 'Buyer a');
         $this->getJson('/api/admin/users', ['Authorization' => 'Bearer '.$this->staffToken])->assertForbidden();
-        $this->postJson('/api/create/instant/sale', [], ['Authorization' => 'Bearer '.$this->tokens['a']])->assertStatus(503);
+        $this->postJson('/api/create/instant/sale', [], ['Authorization' => 'Bearer '.$this->tokens['a']])->assertStatus(503)->assertJsonPath('code', 'employee_operations_not_ready');
         foreach (SalesReadWorkspace::ROUTES as $route) {
             $this->assertStringStartsWith('GET ', $route);
         }

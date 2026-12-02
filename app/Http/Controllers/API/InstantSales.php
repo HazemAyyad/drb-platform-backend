@@ -1310,7 +1310,7 @@ public function store(Request $request)
         );
         $paymentBoxPayload = $this->resolvePaymentBoxForStorage(
             $request,
-            $isClosedDayAdministrativeCorrection || $isClosedDayFinancialSettlement
+            config('platform.mode') === 'platform' || $isClosedDayAdministrativeCorrection || $isClosedDayFinancialSettlement
         );
         if ($isAdjustmentSale) {
             $paymentBoxPayload = [

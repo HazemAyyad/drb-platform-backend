@@ -25,7 +25,9 @@ class SalesOrderNotesService
                     'created_by' => $user->id,
                 ]);
                 foreach ($images as $image) {
-                    $path = $image->store("sales-orders/{$orderId}/notes", 'public');
+                    $path = config('platform.mode') === 'platform'
+                        ? 'public/SalesOrderNotes/'.app(MediaUploadService::class)->storePublic($image, 'SalesOrderNotes', MediaUploadService::imageMimes(true))
+                        : $image->store("sales-orders/{$orderId}/notes", 'public');
                     if (! $path) {
                         throw new \RuntimeException('Could not store sales order note attachment.');
                     }
@@ -45,7 +47,9 @@ class SalesOrderNotesService
                 return $note->load('media');
             });
         } catch (\Throwable $e) {
-            Storage::disk('public')->delete($paths);
+            if (config('platform.mode') !== 'platform') {
+                Storage::disk('public')->delete($paths);
+            }
             throw $e;
         }
     }

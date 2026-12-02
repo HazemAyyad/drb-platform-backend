@@ -124,15 +124,24 @@ def main():
     parser.add_argument('--employee-media-only', action='store_true', help='Promote only the reviewed private employee media service')
     parser.add_argument('--imported-media-only', action='store_true', help='Promote only the five reviewed imported-media contracts')
     parser.add_argument('--sales-reads-only', action='store_true', help='Promote only selected sales reads and the administrative employee list boundary')
+    parser.add_argument('--sales-operations-only', action='store_true', help='Promote only audited sales operations and their private media/provider boundaries')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     release = validate_manifest(manifest)
     revision = git('rev-parse', 'HEAD').decode().strip()
     limited = None
-    if args.only_migrations or args.employee_media_only or args.imported_media_only or args.sales_reads_only:
-        if not args.employee_completion or sum([args.only_migrations,args.employee_media_only,args.imported_media_only,args.sales_reads_only])!=1:
+    if args.only_migrations or args.employee_media_only or args.imported_media_only or args.sales_reads_only or args.sales_operations_only:
+        if not args.employee_completion or sum([args.only_migrations,args.employee_media_only,args.imported_media_only,args.sales_reads_only,args.sales_operations_only])!=1:
             raise ValueError('single_completion_scope_required')
-        if args.sales_reads_only:
+        if args.sales_operations_only:
+            limited={'app/Services/Platform/SalesOperationsWorkspace.php','app/Services/Platform/SalesReadWorkspace.php',
+                     'app/Services/Platform/EmployeeOperationsWorkspace.php','app/Services/Platform/EmployeePrivateMedia.php',
+                     'app/Tenancy/TenantRuntime.php','app/Http/Controllers/API/InstantSales.php',
+                     'app/Http/Controllers/API/SalesOrdersController.php','app/Services/SalesOrderFulfillmentService.php',
+                     'app/Services/SalesOrderNotesService.php','app/Services/ShiplyService.php',
+                     'app/Observers/MetaCatalogHierarchyObserver.php','app/Observers/ProductImageMetaCatalogObserver.php',
+                     'app/Observers/ProductMetaCatalogObserver.php','app/Observers/SizeColorMetaCatalogObserver.php'}
+        elif args.sales_reads_only:
             limited={'app/Services/Platform/SalesReadWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php',
                      'app/Services/Platform/EmployeeManagementWorkspace.php','app/Services/SalesDailySessionService.php',
                      'app/Tenancy/TenantConnectionManager.php','app/Tenancy/TenantRuntime.php'}

@@ -16,12 +16,14 @@ class ProductMetaCatalogObserver
 
     public function created(Product $product): void
     {
+        if (config('platform.mode') === 'platform') return;
         $product->forceFill(['meta_catalog_sync_status' => 'pending'])->saveQuietly();
         $this->dispatchIfEnabled($product);
     }
 
     public function updated(Product $product): void
     {
+        if (config('platform.mode') === 'platform') return;
         if (! $product->wasChanged(self::SYNC_FIELDS)) return;
         $product->forceFill(['meta_catalog_sync_status' => 'pending'])->saveQuietly();
         if ($product->wasChanged('isShow') && ! $product->isShow) {
@@ -42,6 +44,7 @@ class ProductMetaCatalogObserver
 
     public function deleted(Product $product): void
     {
+        if (config('platform.mode') === 'platform') return;
         $product->loadMissing('sizes.colorSizes');
         $variants = $product->sizes->flatMap->colorSizes;
         if ($variants->isEmpty() && $product->meta_catalog_item_id) {

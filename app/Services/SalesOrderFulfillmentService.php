@@ -107,7 +107,7 @@ class SalesOrderFulfillmentService
                 $data[$field] = null;
             }
         }
-        $shiplyMode = ShiplySettings::mode();
+        $shiplyMode = $isShiply ? ShiplySettings::mode() : ShiplySettings::MODE_TEST;
         $employeeEmail = trim((string) $user->email);
 
         if ($isShiply) {
@@ -663,7 +663,10 @@ class SalesOrderFulfillmentService
                     continue;
                 }
 
-                $path = $file->store('sales_orders/'.$order->id, 'public');
+                $path = config('platform.mode') === 'platform'
+                    ? 'public/SalesOrderMedia/'.app(MediaUploadService::class)->storePublic($file, 'SalesOrderMedia',
+                        [...MediaUploadService::imageMimes(true), ...MediaUploadService::videoMimes()])
+                    : $file->store('sales_orders/'.$order->id, 'public');
                 $mime = $file->getMimeType() ?? '';
                 $type = str_starts_with($mime, 'video/') ? 'video' : 'image';
 
