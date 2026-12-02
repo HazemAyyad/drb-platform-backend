@@ -272,6 +272,7 @@ def main():
     try:
         client.connect('147.93.54.40', port=65002, username=identity['username'], password=identity.pop('password'),
                        look_for_keys=False, allow_agent=False, timeout=25, banner_timeout=45, auth_timeout=30)
+        client.get_transport().set_keepalive(15)
         with client.open_sftp() as sftp:
             sftp.get_channel().settimeout(45)
             for path in [PRIVATE, PRIVATE+'/shared', PUBLIC, release]:
