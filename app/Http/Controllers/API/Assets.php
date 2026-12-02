@@ -473,6 +473,14 @@ class Assets extends Controller
         $requestItems = $request->input($field, []);
         foreach ($requestItems as $item) {
             if (is_string($item)) {
+                if (config('platform.mode') === 'platform') {
+                    $retained = app(\App\Services\Platform\ImportedMedia::class)->retainedName($item,
+                        [$basePath.'/images', $basePath.'/videos'], $currentFiles);
+                    if ($retained !== null) {
+                        $keepFiles[] = $retained;
+                    }
+                    continue;
+                }
                 $filename = basename($item); // extract filename if it's a URL
                 if (in_array($filename, $currentFiles)) {
                     $keepFiles[] = $filename;
@@ -503,7 +511,7 @@ class Assets extends Controller
         $removedFiles = array_diff($currentFiles, $keepFiles);
         foreach ($removedFiles as $oldFile) {
             $filePath = public_path(str_replace('public/', '', $oldFile));
-            if (file_exists($filePath)) {
+            if (config('platform.mode') !== 'platform' && file_exists($filePath)) {
                 unlink($filePath);
             }
         }
@@ -557,7 +565,7 @@ class Assets extends Controller
                     }
 
                     $filePath = public_path($this->assetMediaPath.'/'.$type.'/'.$file);
-                    if (file_exists($filePath)) {
+                    if (config('platform.mode') !== 'platform' && file_exists($filePath)) {
                         unlink($filePath);
 
                     }

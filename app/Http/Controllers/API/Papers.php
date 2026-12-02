@@ -47,7 +47,9 @@ class Papers extends Controller
         if ($request->exists('retained_img')) {
             $retained = collect(json_decode((string) $request->input('retained_img'), true) ?: [])
                 ->filter(fn ($file) => is_string($file) && $file !== '')
-                ->map(fn ($file) => $this->imageName($file))
+                ->map(fn ($file) => config('platform.mode') === 'platform'
+                    ? app(\App\Services\Platform\ImportedMedia::class)->retainedName($file, ['Papers'], $currentFiles->all())
+                    : $this->imageName($file))
                 ->filter();
 
             $files = $currentFiles->filter(fn ($file) => $retained->contains($file));

@@ -82,6 +82,7 @@ class ImportedMediaTest extends Phase8MemoryTestCase
         $manifest = ['format' => 1, 'store_id' => $this->stores[$store]->id,
             'files' => [$this->name => ['path' => $path, 'bytes' => filesize($target), 'sha256' => hash_file('sha256', $target)]],
             'references' => ['IncomingCheckImages/front/example.png' => $this->name, 'MaintenanceFiles/example.png' => $this->name,
+                'AssetsMedia/images/example.png' => $this->name, 'Papers/example.png' => $this->name,
                 'tenants/'.$this->stores[$store]->id.'/public/imported/'.$this->name => $this->name]];
         file_put_contents($files->path('imported-media.json'), json_encode($manifest, JSON_THROW_ON_ERROR));
 
@@ -118,6 +119,11 @@ class ImportedMediaTest extends Phase8MemoryTestCase
         $kept = \App\Http\Controllers\API\CommonUse::handleImageUpdate($request, 'files', 'MaintenanceFiles', ['example.png', 'removed.png']);
         $this->assertSame(['example.png'], $kept);
         $this->assertFileExists($target);
+        $assets = \App\Http\Controllers\API\Assets::handleMediaUpdate(
+            \Illuminate\Http\Request::create('/synthetic', 'POST', ['media' => [$url]]), 'media', 'AssetsMedia', ['example.png']);
+        $this->assertSame(['example.png'], $assets);
+        $this->assertSame('example.png', app(ImportedMedia::class)->retainedName($url, ['Papers'], ['example.png']));
+        $this->assertNull(app(ImportedMedia::class)->retainedName($url, ['Papers'], ['unrelated.png']));
     }
 
     public function test_public_catalog_and_staff_resolve_the_same_owned_file_without_source_fallback(): void

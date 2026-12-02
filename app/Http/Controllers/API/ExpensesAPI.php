@@ -464,14 +464,32 @@ class ExpensesAPI extends Controller
             $sheet->getColumnDimension($column)->setAutoSize(true);
         }
 
-        return response()->streamDownload(function () use ($spreadsheet, $format) {
+        $render = function () use ($spreadsheet, $format) {
             $writer = $format === 'csv' ? new Csv($spreadsheet) : new Xlsx($spreadsheet);
             if ($writer instanceof Csv) {
                 $writer->setUseBOM(true)->setDelimiter(',');
             }
             $writer->save('php://output');
             $spreadsheet->disconnectWorksheets();
-        }, $filename.'.'.$format, [
+        };
+        if (config('platform.mode') === 'platform') {
+            // Finish exports before TenantRuntime clears the store connection.
+            ob_start();
+            try {
+                $render();
+                $bytes = ob_get_contents();
+            } finally {
+                ob_end_clean();
+            }
+            abort_if(strlen($bytes) > 16777216, 413);
+
+            return response($bytes, 200, ['Content-Type' => $format === 'csv' ? 'text/csv; charset=UTF-8'
+                : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition' => 'attachment; filename="'.$filename.'.'.$format.'"',
+                'Cache-Control' => 'private, no-store']);
+        }
+
+        return response()->streamDownload($render, $filename.'.'.$format, [
             'Content-Type' => $format === 'csv'
                 ? 'text/csv; charset=UTF-8'
                 : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

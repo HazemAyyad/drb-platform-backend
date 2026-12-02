@@ -406,7 +406,7 @@ class DebtLedger extends Controller
                     $imageName = app(MediaUploadService::class)->storePublic(
                         $image,
                         'DebtsReceipts',
-                        MediaUploadService::imageMimes(),
+                        config('platform.mode') === 'platform' ? [...MediaUploadService::imageMimes(true), ...MediaUploadService::videoMimes()] : MediaUploadService::imageMimes(),
                     );
                     $imageNames[] = $imageName;
                 }
@@ -523,7 +523,7 @@ class DebtLedger extends Controller
                     $imageName = app(MediaUploadService::class)->storePublic(
                         $image,
                         'DebtsReceipts',
-                        MediaUploadService::imageMimes(),
+                        config('platform.mode') === 'platform' ? [...MediaUploadService::imageMimes(true), ...MediaUploadService::videoMimes()] : MediaUploadService::imageMimes(),
                     );
                     $imageNames[] = $imageName;
                 }
@@ -1279,6 +1279,18 @@ class DebtLedger extends Controller
         $raw = $product?->normalImages?->first()?->imageUrl;
         if (! $raw || $raw === 'no image') {
             return null;
+        }
+        if (config('platform.mode') === 'platform') {
+            $relative = app(\App\Services\Platform\ImportedMedia::class)->reference($raw, 'image_path')
+                ?? app(\App\Services\Platform\PublicProductImages::class)->reference($raw);
+            if (! $relative) {
+                return null;
+            }
+            $path = app(\App\Services\Platform\EmployeePrivateMedia::class)->path($relative);
+            $mime = is_file($path) ? mime_content_type($path) : null;
+
+            return in_array($mime, ['image/png', 'image/jpeg', 'image/webp', 'image/gif'], true) && filesize($path) <= 10485760
+                ? 'data:'.$mime.';base64,'.base64_encode(file_get_contents($path)) : null;
         }
 
         if (str_starts_with($raw, 'http://') || str_starts_with($raw, 'https://')) {

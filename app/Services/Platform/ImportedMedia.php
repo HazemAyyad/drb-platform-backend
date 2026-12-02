@@ -15,6 +15,31 @@ final class ImportedMedia
 
     private bool $loaded = false;
 
+    /** A selected capability can preserve only files already on this record. */
+    public function retainedName(string $value, array $folders, array $currentFiles): ?string
+    {
+        $path = parse_url($value, PHP_URL_PATH);
+        $name = basename(is_string($path) ? rawurldecode($path) : '');
+        foreach ($currentFiles as $current) {
+            if (! is_string($current)) {
+                continue;
+            }
+            if (basename($current) === $name) {
+                return $current;
+            }
+            if (str_contains($value, '/ImportedAssets/')) {
+                foreach ($folders as $folder) {
+                    if ($this->reference($folder.'/'.$current) === 'ImportedAssets/'.$name
+                        || $this->reference($current) === 'ImportedAssets/'.$name) {
+                        return $current;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
     public function reference(string $value, string $field = ''): ?string
     {
         $manifest = $this->manifest();
