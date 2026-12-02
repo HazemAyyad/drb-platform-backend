@@ -41,6 +41,7 @@ def main():
   client.connect('147.93.54.40',port=65002,username=identity['username'],password=identity.pop('password'),look_for_keys=False,allow_agent=False,timeout=25)
   entry=PRIVATE+'/shared/retail-runtime-push-'+OLD_RUNNER_HASH+'.php'
   with client.open_sftp() as sftp:
+   sftp.get_channel().settimeout(45)
    def read(path):
     if sftp.normalize(path.rsplit('/',1)[0])!=path.rsplit('/',1)[0]: raise ValueError('linked_runtime_scope')
     with sftp.open(path,'rb') as stream: return stream.read()
@@ -59,6 +60,7 @@ def main():
   if code or report.get('identity_verified') is not True or report.get('mode')!='dry-run': raise ValueError('runner_preflight_failed')
   # Hold the same flock used by cron while atomically replacing its tiny shim.
   with client.open_sftp() as sftp:
+   sftp.get_channel().settimeout(45)
    temporary=entry+'.'+uuid.uuid4().hex
    backup=PRIVATE+'/shared/runtime-entry-before-'+uuid.uuid4().hex+'.php'
    write_new(sftp,backup,current,0o600);write_new(sftp,temporary,shim,0o600)
@@ -67,6 +69,7 @@ def main():
   incoming.close();out.read();err.read();code=out.channel.recv_exit_status()
   if code: raise ValueError('runtime_entry_not_promoted')
   with client.open_sftp() as sftp:
+   sftp.get_channel().settimeout(45)
    if read(entry)!=shim: raise ValueError('runtime_entry_verification_failed')
   print(json.dumps(dict(applied=True,runner_sha256=digest,cron_unchanged=True,database_mutations=False,backup=backup)))
  finally: client.close()

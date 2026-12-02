@@ -273,6 +273,7 @@ def main():
         client.connect('147.93.54.40', port=65002, username=identity['username'], password=identity.pop('password'),
                        look_for_keys=False, allow_agent=False, timeout=25, banner_timeout=45, auth_timeout=30)
         with client.open_sftp() as sftp:
+            sftp.get_channel().settimeout(45)
             for path in [PRIVATE, PRIVATE+'/shared', PUBLIC, release]:
                 if sftp.normalize(path) != path:
                     raise ValueError('linked_staging_scope')
@@ -336,6 +337,7 @@ def main():
         # Classes/migration first; providers, kernel and routes become visible last.
         ordered = promotion_order(changes)
         with client.open_sftp() as sftp:
+            sftp.get_channel().settimeout(45)
             if read(release+'/staging-release.json') != json.dumps(manifest, indent=2).encode():
                 # Existing JSON may have different whitespace; compare data instead.
                 if json.loads(read(release+'/staging-release.json')) != manifest:
