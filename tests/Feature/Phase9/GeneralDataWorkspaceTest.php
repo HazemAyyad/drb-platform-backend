@@ -118,4 +118,19 @@ class GeneralDataWorkspaceTest extends Phase8StorefrontTestCase
         $this->flushHeaders();
         $this->postJson('/api/create/person',['person_type' => 'customer', 'name' => 'Old token'],['Authorization' => 'Bearer 1|synthetic-legacy'])->assertUnauthorized();
     }
+
+    public function test_bank_directory_writes_replay_once_and_stay_in_the_selected_store(): void
+    {
+        $key = (string) Str::uuid();
+        $created = $this->operation('banks', ['name' => 'Synthetic bank'], $key)
+            ->assertOk()->assertJsonPath('status', 'success');
+        $id = $created->json('bank.id');
+        $this->operation('banks', ['name' => 'Synthetic bank'], $key)->assertJsonPath('bank.id', $id);
+        $this->operation('banks/'.$id, ['name' => 'Synthetic renamed bank'], null, 'PUT')->assertJsonPath('status', 'success');
+        $this->operation('banks/find-or-create', ['name' => 'Synthetic renamed bank'])->assertJsonPath('bank.id', $id);
+        $this->operation('banks', [], '', 'GET')->assertJsonCount(1, 'banks');
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM banks')->fetchColumn());
+        $this->operation('banks/'.$id, [], null, 'DELETE')->assertJsonPath('status', 'success');
+        $this->assertSame(0, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM banks')->fetchColumn());
+    }
 }

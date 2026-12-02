@@ -10,6 +10,9 @@ use Illuminate\Http\Request;
 final class GeneralDataWorkspace
 {
     public const ROUTES = [
+        'GET api/banks' => ['Employees Section'],
+        'POST api/banks' => ['Employees Section'],
+        'POST api/banks/find-or-create' => ['Employees Section'],
         'POST api/create/person' => ['General Data', 'Data Completion', 'Sales', 'Maintenance'],
         'POST api/show/person' => ['General Data', 'Data Completion', 'Sales'],
         'POST api/cancel/customer' => ['General Data', 'Data Completion', 'Sales'],
@@ -41,7 +44,7 @@ final class GeneralDataWorkspace
     public static function action(Request $request): ?string
     {
         $route = $request->method().' '.$request->path();
-        if (! isset(self::ROUTES[$route])) {
+        if (self::permissions($request) === []) {
             return null;
         }
 
@@ -50,10 +53,20 @@ final class GeneralDataWorkspace
 
     public function authorize(Request $request): void
     {
-        $permissions = self::ROUTES[$request->method().' '.$request->path()] ?? [];
+        $permissions = self::permissions($request);
         if (! $permissions || app(CheckPermission::class)->handle($request, fn () => response('', 204), ...$permissions)->getStatusCode() !== 204) {
             throw new TenantAccessDenied('general_data_permission_required');
         }
+    }
+
+    private static function permissions(Request $request): array
+    {
+        $route = $request->method().' '.$request->path();
+        if (preg_match('~^(?:PUT|DELETE) api/banks/[1-9][0-9]{0,17}$~D', $route)) {
+            return ['Employees Section'];
+        }
+
+        return self::ROUTES[$route] ?? [];
     }
 
     public static function upload(Request $request): bool
