@@ -34,11 +34,11 @@ class IncomingChecks extends Controller
             //         continue;
             //     }
             if(is_string($request->input($field))){
-                $data[$field] = basename($request->input($field));
+                $data[$field] = config('platform.mode') === 'platform' ? $existing?->$field : basename($request->input($field));
             }
             if ($request->hasFile($field)) {
                 // Delete old image if editing
-                if ($existing && $existing->$field && file_exists(public_path("$path/" . $existing->$field))) {
+                if (config('platform.mode') !== 'platform' && $existing && $existing->$field && file_exists(public_path("$path/" . $existing->$field))) {
                     unlink(public_path("$path/" . $existing->$field));
                 }
 
@@ -243,6 +243,10 @@ private function handleBatchImages(Request $request, array $row, int $index): ar
             continue;
         }
 
+        if (config('platform.mode') === 'platform') {
+            $row[$field] = app(MediaUploadService::class)->storePublic($file, $path, MediaUploadService::imageMimes());
+            continue;
+        }
         $extension = $file->getClientOriginalExtension() ?: 'jpg';
         $name = Str::uuid()->toString() . '.' . $extension;
         $file->move(public_path($path), $name);

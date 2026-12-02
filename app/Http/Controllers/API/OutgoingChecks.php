@@ -142,7 +142,11 @@ class OutgoingChecks extends Controller
                         $file = $request->file("checks.$index.$field");
                         if ($file) {
                             $name = Str::uuid().'.'.($file->getClientOriginalExtension() ?: 'jpg');
+                            if (config('platform.mode') === 'platform') {
+                            $name = app(\App\Services\MediaUploadService::class)->storePublic($file, $path, \App\Services\MediaUploadService::imageMimes());
+                        } else {
                             $file->move(public_path($path), $name);
+                        }
                             $row[$column] = $name;
                         }
                     }
@@ -547,12 +551,12 @@ class OutgoingChecks extends Controller
             if ($check->settlements()->exists() || $check->installments()->exists() || $check->scheduledChecks()->exists()) {
                 $files = $purgeService->purge($check);
                 foreach ($files['front'] as $file) {
-                    if (! OutgoingCheck::query()->where('img', $file)->exists()) {
+                    if (config('platform.mode') !== 'platform' && ! OutgoingCheck::query()->where('img', $file)->exists()) {
                         @unlink(public_path('OutgoingChecksImages/'.$file));
                     }
                 }
                 foreach ($files['back'] as $file) {
-                    if (! OutgoingCheck::query()->where('back_image', $file)->exists()) {
+                    if (config('platform.mode') !== 'platform' && ! OutgoingCheck::query()->where('back_image', $file)->exists()) {
                         @unlink(public_path('OutgoingChecksImages/back/'.$file));
                     }
                 }
@@ -971,9 +975,14 @@ class OutgoingChecks extends Controller
                     if ($request->hasFile("installments.$index.$field")) {
                         $file = $request->file("installments.$index.$field");
                         $name = Str::uuid().'.'.($file->getClientOriginalExtension() ?: 'jpg');
-                        $file->move(public_path($path), $name);
+                        if (config('platform.mode') === 'platform') {
+                            $name = app(\App\Services\MediaUploadService::class)->storePublic($file, $path, \App\Services\MediaUploadService::imageMimes());
+                        } else {
+                            $file->move(public_path($path), $name);
+                        }
                         $row[$column] = $name;
-                        $uploaded[] = public_path($path.'/'.$name);
+                        $uploaded[] = config('platform.mode') === 'platform'
+                            ? app(\App\Services\Platform\EmployeePrivateMedia::class)->path($path.'/'.$name) : public_path($path.'/'.$name);
                     }
                     unset($row[$field]);
                 }
@@ -1034,9 +1043,14 @@ class OutgoingChecks extends Controller
                     if ($request->hasFile("installments.$index.$field")) {
                         $file = $request->file("installments.$index.$field");
                         $name = Str::uuid().'.'.$file->getClientOriginalExtension();
-                        $file->move(public_path($path), $name);
+                        if (config('platform.mode') === 'platform') {
+                            $name = app(\App\Services\MediaUploadService::class)->storePublic($file, $path, \App\Services\MediaUploadService::imageMimes());
+                        } else {
+                            $file->move(public_path($path), $name);
+                        }
                         $row[$column] = $name;
-                        $uploaded[] = public_path($path.'/'.$name);
+                        $uploaded[] = config('platform.mode') === 'platform'
+                            ? app(\App\Services\Platform\EmployeePrivateMedia::class)->path($path.'/'.$name) : public_path($path.'/'.$name);
                     }
                 }
             }

@@ -77,6 +77,9 @@ final class EmployeeOperationsWorkspace
 
     public static function action(Request $request): ?string
     {
+        if ($checks = ChecksWorkspace::action($request)) {
+            return $checks;
+        }
         if ($purchases = PurchasesWorkspace::action($request)) {
             return $purchases;
         }
@@ -206,6 +209,11 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
+        if (in_array($action, ['checks_read', 'checks_write'], true)) {
+            app(ChecksWorkspace::class)->authorize($request);
+
+            return;
+        }
         if (in_array($action, ['purchases_read', 'purchases_write'], true)) {
             app(PurchasesWorkspace::class)->authorize($request);
 

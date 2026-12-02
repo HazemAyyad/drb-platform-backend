@@ -77,9 +77,26 @@ class CheckSmsNotificationService
             return $log;
         }
 
-        $accountSid = config('services.twilio.account_sid');
-        $authToken = config('services.twilio.auth_token');
-        $from = config('services.twilio.from');
+        if (config('platform.mode') === 'platform') {
+            try {
+                $settings = app(\App\Tenancy\Runtime\IntegrationConnections::class)->require(
+                    app(\App\Tenancy\TenantContext::class)->store()->id, 'sms');
+                if (! config('platform_runtime.external_delivery_enabled')) {
+                    throw new \App\Tenancy\Operations\OperationFailed('external_delivery_disabled');
+                }
+                $accountSid = $settings['account_sid'];
+                $authToken = $settings['auth_token'];
+                $from = $settings['from'];
+            } catch (\App\Tenancy\Operations\OperationFailed $error) {
+                $log->fill(['status' => 'skipped', 'response' => $error->getMessage()])->save();
+
+                return $log;
+            }
+        } else {
+            $accountSid = config('services.twilio.account_sid');
+            $authToken = config('services.twilio.auth_token');
+            $from = config('services.twilio.from');
+        }
 
         if (! $accountSid || ! $authToken || ! $from) {
             $log->fill([
@@ -165,7 +182,7 @@ class CheckSmsNotificationService
                 });
         }
 
-        $fallback = $this->normalizePhone(config('services.twilio.admin_phone'));
+        $fallback = config('platform.mode') === 'platform' ? null : $this->normalizePhone(config('services.twilio.admin_phone'));
         if ($fallback) {
             $phones[] = $fallback;
         }
