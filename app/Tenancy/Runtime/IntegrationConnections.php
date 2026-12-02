@@ -53,6 +53,15 @@ final class IntegrationConnections
         }
         $settings = json_decode(Crypt::decryptString($row->encrypted_settings), true, flags: JSON_THROW_ON_ERROR);
         $this->validate($provider, $settings);
+        if ($provider === 'fingerprint') {
+            $others = DB::connection('platform')->table('platform_integration_connections')->where('provider', 'fingerprint')->where('environment', config('platform_runtime.environment'))->where('enabled', true)->where('store_id', '!=', $storeId)->get();
+            foreach ($others as $other) {
+                $candidate = json_decode(Crypt::decryptString($other->encrypted_settings), true, flags: JSON_THROW_ON_ERROR);
+                if (($candidate['device_serial'] ?? null) === $settings['device_serial']) {
+                    throw new OperationFailed('fingerprint_device_already_claimed');
+                }
+            }
+        }
 
         return $settings;
     }

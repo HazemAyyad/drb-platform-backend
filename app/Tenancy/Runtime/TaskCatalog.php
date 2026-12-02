@@ -26,7 +26,7 @@ final class TaskCatalog
             'employees:dispatch-task-reminders' => ['cron' => '*/5 * * * *', 'requires' => ['fcm']],
             'employees:dispatch-operational-reminders' => ['cron' => '*/5 * * * *', 'requires' => ['fcm']],
             'employees:mark-overdue-tasks' => ['cron' => '0 * * * *', 'requires' => ['fcm']],
-            'fingerprint:process-pending' => ['cron' => '* * * * *'],
+            'fingerprint:process-pending' => ['cron' => '* * * * *', 'requires' => ['fingerprint']],
             'attendance:notify-absent-employees' => ['cron' => '0 15 * * *', 'requires' => ['fcm']],
             'shiply:sync-addresses' => ['cron' => '0 3 * * *', 'requires' => ['shiply']],
             'employee-tasks:ensure-occurrences' => ['cron' => '10 0 * * *'],

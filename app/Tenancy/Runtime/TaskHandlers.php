@@ -2,8 +2,12 @@
 
 namespace App\Tenancy\Runtime;
 
+use App\Models\FingerprintRawLog;
 use App\Models\Platform\Store;
 use App\Services\EmployeeReminderService;
+use App\Services\FingerprintAttendanceProcessor;
+use App\Services\Platform\StockExportFiles;
+use App\Services\ShiplyService;
 use App\Tenancy\Operations\OperationFailed;
 use App\Tenancy\Operations\TenantOperations;
 use Illuminate\Support\Facades\Artisan;
@@ -12,7 +16,7 @@ class TaskHandlers
 {
     public function assertKnown(string $task): void
     {
-        if (! in_array($task, ['runtime.health', 'runtime.recovery-mail', 'runtime.push', 'runtime.webhook'], true)) {
+        if (! in_array($task, ['runtime.health', 'runtime.recovery-mail', 'runtime.notification-mail', 'runtime.push', 'runtime.webhook'], true)) {
             app(TaskCatalog::class)->get($task);
         }
     }
@@ -26,6 +30,11 @@ class TaskHandlers
         }
         if ($run->task === 'runtime.recovery-mail') {
             app(RecoveryDelivery::class)->deliver($store, $run, $payload);
+
+            return;
+        }
+        if ($run->task === 'runtime.notification-mail') {
+            app(NotificationMailOutbox::class)->deliver($store, $payload);
 
             return;
         }
@@ -59,6 +68,21 @@ class TaskHandlers
 
             return;
         }
+        if ($run->task === 'fingerprint:process-pending') {
+            app(RuntimeScope::class)->run($store, fn ($db) => $db->transaction(function () use ($store) {
+                $rows = FingerprintRawLog::where('processing_status', 'pending')->where('raw_payload->platform_store_id', $store->id)->orderBy('scan_time')->limit(200)->lockForUpdate()->get();
+                foreach ($rows as $row) {
+                    app(FingerprintAttendanceProcessor::class)->processRawLog($row);
+                }
+            }));
+
+            return;
+        }
+        if ($run->task === 'shiply:sync-addresses') {
+            app(RuntimeScope::class)->run($store, fn () => app(ShiplyService::class)->syncAddresses());
+
+            return;
+        }
         if (($spec['handler'] ?? null) === 'backup') {
             $operation = app(TenantOperations::class)->request('backup', $store->id, 'runtime-'.$run->id);
             app(TenantOperations::class)->enqueue($operation);
@@ -66,7 +90,7 @@ class TaskHandlers
             return;
         }
         if (($spec['handler'] ?? null) === 'export-queue') {
-            app(RuntimeScope::class)->run($store, fn () => app(\App\Services\Platform\StockExportFiles::class)->processPending());
+            app(RuntimeScope::class)->run($store, fn () => app(StockExportFiles::class)->processPending());
 
             return;
         }

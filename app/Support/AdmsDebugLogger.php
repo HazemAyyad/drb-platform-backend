@@ -9,6 +9,7 @@ class AdmsDebugLogger
 {
     public static function log(Request $request, string $routeLabel): void
     {
+        if(config('platform.mode') === 'platform') return;
         $payload = [
             'route' => $routeLabel,
             'url' => $request->fullUrl(),
@@ -35,6 +36,7 @@ class AdmsDebugLogger
 
     public static function logOutcome(string $routeLabel, array $data): void
     {
+        if(config('platform.mode') === 'platform') return;
         $payload = array_merge(['route' => $routeLabel, 'type' => 'outcome'], $data);
 
         try {

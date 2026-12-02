@@ -62,7 +62,8 @@ final class PlatformApiBoundary
                 || ($request->isMethod('post') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/orders/[1-9][0-9]{0,18}/cancel$~D', $request->path()))
                 || ($request->isMethod('put') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/(?:cart|favorites)$~D', $request->path()))
                 || ($request->isMethod('delete') && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/cart$~D', $request->path()));
-            if (! $customer && ! $publicBranding && (! $public || $request->bearerToken())) {
+            $fingerprint=in_array($request->method(),['GET','POST'],true) && preg_match('~^api/platform/fingerprint/[a-f0-9-]{36}/iclock/(?:cdata|getrequest|devicecmd)$~D',$request->path());
+            if (! $fingerprint && ! $customer && ! $publicBranding && (! $public || $request->bearerToken())) {
                 [$context->user, $context->session] = app(CentralIdentity::class)->authenticate($request->bearerToken());
             }
             if ($context->user) {

@@ -142,6 +142,7 @@ def main():
     parser.add_argument('--customer-support-media-only', action='store_true', help='Promote private customer chat media and engagement contracts')
     parser.add_argument('--shared-statement-only', action='store_true', help='Promote tenant-bound public debt statements and shop identity')
     parser.add_argument('--general-data-only', action='store_true', help='Promote scoped contacts, person pricing and category settings')
+    parser.add_argument('--runtime-adapters-only', action='store_true', help='Promote audited notification/mail/fingerprint/address adapters without activating schedules')
     parser.add_argument('--business-only', action='store_true', help='Promote projects, goals and followup contracts with private project media')
     parser.add_argument('--connection-warmup-only', action='store_true', help='Promote only central connection startup and request diagnostics')
     args = parser.parse_args()
@@ -152,7 +153,7 @@ def main():
     scopes = [args.only_migrations, args.employee_media_only, args.imported_media_only, args.sales_reads_only,
               args.sales_operations_only, args.customer_support_images_only, args.boxes_only, args.inventory_only,
               args.products_only, args.purchases_only, args.checks_only, args.reports_only, args.maintenance_only,
-              args.finance_only, args.inventory_extras_only, args.inventory_files_only, args.business_only, args.shared_statement_only, args.customer_support_media_only, args.general_data_only, args.connection_warmup_only]
+              args.finance_only, args.inventory_extras_only, args.inventory_files_only, args.business_only, args.shared_statement_only, args.customer_support_media_only, args.general_data_only, args.runtime_adapters_only, args.connection_warmup_only]
     if any(scopes):
         if not args.employee_completion or sum(scopes) != 1:
             raise ValueError('single_completion_scope_required')
@@ -175,6 +176,13 @@ def main():
             limited={'app/Services/Platform/NotesWorkspace.php','app/Http/Controllers/API/NotesController.php','app/Services/MediaUploadService.php','app/Services/Platform/GeneralDataWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php',
                      'app/Services/Platform/EmployeePrivateMedia.php','app/Http/Controllers/API/CategoryController.php',
                      'app/Tenancy/TenantRuntime.php'}
+        elif args.runtime_adapters_only:
+            limited={'app/Http/Controllers/Platform/FingerprintIngressController.php','app/Http/Controllers/API/FingerprintPushController.php',
+                     'app/Http/Middleware/PlatformApiBoundary.php','app/Support/AdmsDebugLogger.php',
+                     'app/Services/EmployeeTasks/EmployeeTaskReminderService.php','app/Tenancy/Runtime/NotificationMailOutbox.php',
+                     'app/Tenancy/Runtime/ScheduledNotificationCommands.php','app/Tenancy/Runtime/TaskCatalog.php',
+                     'app/Tenancy/Runtime/TaskHandlers.php','app/Tenancy/Runtime/TaskRuns.php','app/Tenancy/Runtime/IntegrationConnections.php',
+                     'routes/platform_api.php','database/migrations/2026_12_02_000001_create_platform_mail_outbox_table.php'}
         elif args.business_only:
             limited={'app/Services/Platform/BusinessWorkspace.php','app/Services/Platform/EmployeeOperationsWorkspace.php',
                      'app/Services/Platform/EmployeePrivateMedia.php','app/Tenancy/TenantRuntime.php'}

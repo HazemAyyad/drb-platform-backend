@@ -176,6 +176,7 @@ class FingerprintPushController extends Controller
      */
     protected function admsTimezone(): string
     {
+        if(config('platform.mode') === 'platform') return \App\Support\StoreTimezone::name();
         $configured = (string) config('app.timezone', 'Asia/Hebron');
 
         return $configured === 'Asia/Hebron' ? $configured : 'Asia/Hebron';
@@ -199,7 +200,7 @@ class FingerprintPushController extends Controller
                 return response('mode_not_push', 200)->header('Content-Type', 'text/plain');
             }
 
-            $configuredToken = trim((string) AppSetting::get(AppSetting::KEY_FINGERPRINT_PUSH_TOKEN, ''));
+            $configuredToken = config('platform.mode') === 'platform' ? app(\App\Tenancy\Runtime\IntegrationConnections::class)->require(app(\App\Tenancy\TenantContext::class)->store()->id,'fingerprint')['webhook_secret'] : trim((string) AppSetting::get(AppSetting::KEY_FINGERPRINT_PUSH_TOKEN, ''));
             if ($configuredToken !== '') {
                 $incoming = trim((string) ($request->header('X-ADMS-Token')
                     ?? $request->header('X-ZKTeco-Token')
@@ -245,7 +246,7 @@ class FingerprintPushController extends Controller
                 }
             }
 
-            if ($saved === 0 && trim($rawBody) !== '') {
+            if ($saved === 0 && trim($rawBody) !== '' && (config('platform.mode') !== 'platform' || $rows === [])) {
                 $fallback = $this->fallbackRowFromLine(trim($rawBody), $pushTable);
                 if ($this->saveRawLogRow($device, $sn, $fallback, $request, $pushTable)) {
                     $saved = 1;
@@ -259,7 +260,7 @@ class FingerprintPushController extends Controller
                     'table' => $pushTable,
                     'rows_parsed' => count($rows),
                     'raw_length' => strlen($rawBody),
-                    'raw_preview' => substr($rawBody, 0, 500),
+                    'raw_preview' => config('platform.mode') === 'platform' ? '[redacted]' : substr($rawBody, 0, 500),
                 ]);
             }
 
@@ -318,6 +319,8 @@ class FingerprintPushController extends Controller
         $status = isset($row['Status']) ? (string) $row['Status'] : (isset($row['status']) ? (string) $row['status'] : null);
         $deviceLogUid = isset($row['UID']) ? (string) $row['UID'] : (isset($row['uid']) ? (string) $row['uid'] : null);
 
+        if(config('platform.mode') === 'platform' && FingerprintRawLog::where('attendance_device_id',$device->id)->where('device_user_id',$deviceUserId)
+            ->where('scan_time',$scanTime->toDateTimeString())->where('status',$status)->where('device_log_uid',$deviceLogUid)->exists()) return false;
         if (FingerprintAttendanceLogFilter::isValidDeviceUserPin($deviceUserId)) {
             FingerprintDeviceUser::query()->firstOrCreate(
                 [
@@ -338,6 +341,7 @@ class FingerprintPushController extends Controller
             'verify_type' => $verifyType,
             'status' => $status,
             'raw_payload' => [
+                'platform_store_id'=>config('platform.mode') === 'platform' ? app(\App\Tenancy\TenantContext::class)->store()->id : null,
                 'sn' => $sn,
                 'table' => $pushTable,
                 'row' => $row,
@@ -349,7 +353,7 @@ class FingerprintPushController extends Controller
             'processing_error' => $isAttendance ? null : 'not_processed_for_attendance',
         ]);
 
-        if ($isAttendance) {
+        if ($isAttendance && config('platform.mode') !== 'platform') {
             app(FingerprintAttendanceProcessor::class)->processRawLog($rawLog);
         }
 

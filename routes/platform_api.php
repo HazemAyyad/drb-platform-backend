@@ -106,3 +106,5 @@ Route::get('customer/stores/{slug}/realtime', [CustomerRealtimeController::class
 Route::post('customer/stores/{slug}/realtime/auth', [CustomerRealtimeController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 
 Route::post('customer/stores/{slug}/support/{conversation}/messages/{message}/reaction', [CustomerSupportController::class, 'reaction'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'conversation' => '[1-9][0-9]{0,18}', 'message' => '[1-9][0-9]{0,18}']);
+
+Route::match(['GET','POST'],'fingerprint/{store}/iclock/{action}', [\App\Http\Controllers\Platform\FingerprintIngressController::class,'handle'])->whereUuid('store')->where('action','cdata|getrequest|devicecmd');

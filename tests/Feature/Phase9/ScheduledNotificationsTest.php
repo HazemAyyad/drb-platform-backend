@@ -113,15 +113,33 @@ class ScheduledNotificationsTest extends Phase9RuntimeTestCase
         }
     }
 
-    public function test_all_nine_audited_commands_reach_the_boundary_without_admitting_mail_or_polling(): void
+    public function test_reviewed_notification_commands_reach_the_boundary_without_legacy_provider_polling(): void
     {
-        Artisan::shouldReceive('call')->times(9)->andReturn(0);
+        Artisan::shouldReceive('call')->times(11)->andReturn(0);
         foreach (ScheduledNotificationCommands::TASKS as $task) {
             app(TaskHandlers::class)->execute($this->stores['a'], (object) ['task' => $task], []);
         }
-        foreach (['employees:dispatch-task-reminders', 'shiply:sync-addresses', 'fingerprint:process-pending', 'whatsapp:send-no-reply-reminders'] as $task) {
+        foreach (['shiply:sync-addresses', 'fingerprint:process-pending', 'whatsapp:send-no-reply-reminders'] as $task) {
             $this->assertFalse(ScheduledNotificationCommands::handles($task));
         }
+        $this->assertFalse(app(TenantContext::class)->active());
+    }
+
+    public function test_actual_low_stock_command_notifies_its_shop_once_without_changing_inventory(): void
+    {
+        foreach ($this->stores as $store) {
+            app(TenantExecution::class)->run($store, function () {
+                User::forceCreate(['id' => 10, 'name' => 'Synthetic manager', 'email' => 'manager@example.test', 'type' => 'admin', 'password' => 'unused', 'is_blocked' => false]);
+                DB::table('online_store_listings')->update(['status' => 'published', 'online_stock_limit' => 0]);
+            });
+        }
+        $command = app(ScheduledNotificationCommands::class);
+        $command->execute($this->stores['a'], 'online-store:notify-low-stock');
+        $count = (int) $this->anchors['a']->query("SELECT COUNT(*) FROM admin_notifications WHERE type='online_store_low_stock'")->fetchColumn();
+        $this->assertGreaterThan(0, $count);
+        $command->execute($this->stores['a'], 'online-store:notify-low-stock');
+        $this->assertSame($count, (int) $this->anchors['a']->query("SELECT COUNT(*) FROM admin_notifications WHERE type='online_store_low_stock'")->fetchColumn());
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM admin_notifications')->fetchColumn());
         $this->assertFalse(app(TenantContext::class)->active());
     }
 

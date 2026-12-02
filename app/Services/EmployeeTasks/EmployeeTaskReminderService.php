@@ -208,11 +208,12 @@ class EmployeeTaskReminderService
 
             return true;
         } catch (\Throwable $e) {
+            if(config('platform.mode') === 'platform') app(\App\Tenancy\Runtime\NotificationRunGuard::class)->failed();
             Log::error('task_reminder.send_failed', [
                 'kind' => $kind,
                 'id' => $id,
                 'employee_id' => $employee->id,
-                'message' => $e->getMessage(),
+                'message' => config('platform.mode') === 'platform' ? class_basename($e) : $e->getMessage(),
             ]);
 
             return false;
@@ -242,6 +243,10 @@ class EmployeeTaskReminderService
             throw new \RuntimeException('Employee has no email');
         }
 
+        if(config('platform.mode') === 'platform') {
+            app(\App\Tenancy\Runtime\NotificationMailOutbox::class)->user($employee->user,'تذكير مهمة: '.$taskName,$body);
+            return;
+        }
         Mail::to($email)->send(new EmployeeTaskReminderMail(
             $employee->user->name ?? '',
             $taskName,

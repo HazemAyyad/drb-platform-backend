@@ -108,6 +108,7 @@ final class TaskRuns
                             }
                         }
                         $counts['queued'] += app(BusinessPushOutbox::class)->dispatch($store);
+                        $counts['queued'] += app(NotificationMailOutbox::class)->dispatch($store);
                         if (config('platform_runtime.external_delivery_enabled') && DB::connection('platform')->table('platform_integration_connections')
                             ->where(['store_id' => $store->id, 'environment' => config('platform_runtime.environment'), 'provider' => 'smtp', 'enabled' => true])->exists()) {
                             $pending = app(StoreOperationLock::class)->run($store->id, fn () => app(RuntimeScope::class)->run($store,
@@ -175,7 +176,7 @@ final class TaskRuns
                 $query->update(['status' => 'succeeded', 'finished_at' => now(), 'updated_at' => now()]);
             } catch (OperationFailed|TenantAccessDenied $error) {
                 $code = preg_match('/^[A-Za-z0-9_]{1,100}$/D', $error->getMessage()) ? $error->getMessage() : 'runtime_dependency_unavailable';
-                $unknown = in_array($code, ['runtime_command_failed', 'recovery_delivery_unknown'], true);
+                $unknown = in_array($code, ['runtime_command_failed', 'recovery_delivery_unknown', 'mail_delivery_unknown'], true);
                 $query->update(['status' => $unknown ? 'unknown' : 'blocked', 'error_code' => $code, 'finished_at' => now(), 'updated_at' => now()]);
             } catch (\Throwable) {
                 $query->update(['status' => 'unknown', 'error_code' => 'runtime_handler_failed', 'finished_at' => now(), 'updated_at' => now()]);

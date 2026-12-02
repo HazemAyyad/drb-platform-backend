@@ -15,7 +15,7 @@ final class ScheduledNotificationCommands
         'employees:send-daily-task-reminders', 'employees:send-hourly-reminders',
         'goals:send-daily-summary', 'goals:send-no-progress-reminders',
         'sales-daily:notify-previous-day-open', 'maintenance-daily:notify-previous-day-open',
-        'attendance:notify-absent-employees'];
+        'attendance:notify-absent-employees', 'online-store:notify-low-stock', 'employees:dispatch-task-reminders'];
 
     public static function handles(string $task): bool
     {
