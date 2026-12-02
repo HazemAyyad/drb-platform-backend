@@ -77,6 +77,9 @@ final class EmployeeOperationsWorkspace
 
     public static function action(Request $request): ?string
     {
+        if ($boxes = BoxesWorkspace::action($request)) {
+            return $boxes;
+        }
         if ($sales = SalesOperationsWorkspace::action($request)) {
             return $sales;
         }
@@ -197,6 +200,11 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
+        if (in_array($action, ['boxes_read', 'boxes_write'], true)) {
+            app(BoxesWorkspace::class)->authorize($request);
+
+            return;
+        }
         if (in_array($action, ['sales_read', 'sales_write'], true)) {
             app(SalesReadWorkspace::class)->authorize($request);
 
