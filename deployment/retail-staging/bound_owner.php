@@ -102,7 +102,9 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
                 '/api/get/all/assets','/api/get/all/asset/logs','/api/assets/depreciation/preview','/api/expenses/available-boxes',
                 '/api/expenses/report','/api/get/all/expenses','/api/get/all/destructions','/api/get/all/treasuries','/api/all/file-boxes',
                 '/api/get/all/files','/api/get/all/pictures','/api/get/all/papers','/api/debt-ledger/summary','/api/debt-ledger/people',
-                '/api/debt-ledger/people-picker','/api/debt-ledger/categories'] as $path) {
+                '/api/debt-ledger/people-picker','/api/debt-ledger/categories',
+                '/api/main/page/customers','/api/main/page/sellers','/api/admin/categories','/api/notes','/api/notes/users',
+                '/api/products/images-zip-exports','/api/products/images-zip-exports/latest'] as $path) {
                 if(in_array($path,['/api/debt-ledger/people','/api/debt-ledger/people-picker'],true))$path.='?type=customers';
                 if($path==='/api/product/assembly/operations') {
                     if($probeProduct===null) {
