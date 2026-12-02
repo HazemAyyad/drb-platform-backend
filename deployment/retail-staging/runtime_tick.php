@@ -74,7 +74,7 @@ try {
     rtAssert(config('platform.mode') === 'platform' && config('platform_runtime.enabled')
         && config('platform_runtime.environment') === 'staging' && ! config('platform_runtime.external_delivery_enabled'), 'runtime_flags_require_review');
     $report = ['schema' => 1, 'service' => 'retail-runtime-push', 'environment' => 'staging', 'domain' => RT_DOMAIN,
-        'mode' => $execute ? 'run' : 'dry-run', 'identity_verified' => true, 'created_push_runs' => 0, 'states' => [], 'finished_at' => gmdate(DATE_ATOM)];
+        'mode' => $execute ? 'run' : 'dry-run', 'identity_verified' => true, 'created_push_runs' => 0, 'processed_zip_stores' => 0, 'states' => [], 'finished_at' => gmdate(DATE_ATOM)];
     if ($execute) {
         $lockPath = RT_ROOT.'/shared/retail-runtime-push.lock';
         rtAssert(! is_link($lockPath), 'runner_lock_linked');
@@ -82,7 +82,8 @@ try {
         rtAssert($lock !== false && flock($lock, LOCK_EX | LOCK_NB), 'runner_already_active');
         chmod($lockPath, 0600);
         $deadline = microtime(true) + 45;
-        // This override exists only in this process. Only runtime.push is executed.
+        // Only user-requested tenant ZIP exports are processed here. No legacy
+        // queue, financial schedules, mail or carrier delivery runs are enabled.
         config()->set('platform_runtime.external_delivery_enabled', true);
         foreach (RT_STORES as $id) {
             $report['created_push_runs'] += app(BusinessPushOutbox::class)->dispatch(Store::findOrFail($id), enqueue: false);
@@ -94,6 +95,14 @@ try {
             app(TaskRuns::class)->execute($run->store_id, $run->id);
             $state = DB::connection('platform')->table('platform_task_runs')->where('id', $run->id)->value('status');
             $report['states'][$state] = ($report['states'][$state] ?? 0) + 1;
+        }
+        config()->set('platform_runtime.external_delivery_enabled', false);
+        foreach (RT_STORES as $id) {
+            if(microtime(true) >= $deadline) break;
+            try {
+                app(\App\Tenancy\Operations\StoreOperationLock::class)->run($id,fn()=>app(\App\Tenancy\Runtime\RuntimeScope::class)->run(Store::findOrFail($id),fn()=>app(\App\Services\Platform\StockExportFiles::class)->processPending()));
+                $report['processed_zip_stores']++;
+            } catch(\Throwable) { $report['states']['zip_deferred']=($report['states']['zip_deferred'] ?? 0)+1; }
         }
         $report['finished_at'] = gmdate(DATE_ATOM);
         $health = RT_ROOT.'/shared/retail-runtime-push-health.json';
