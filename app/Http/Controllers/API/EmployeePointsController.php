@@ -41,11 +41,17 @@ class EmployeePointsController extends Controller
             $employeeModel = EmployeeDetail::findOrFail($employee);
 
             if ($request->hasFile('image')) {
+                if (config('platform.mode') === 'platform') {
+                    $data['image_path'] = 'EmployeePointsEvidence/'.app(\App\Services\MediaUploadService::class)->storePublic(
+                        $request->file('image'), 'EmployeePointsEvidence',
+                        [...\App\Services\MediaUploadService::imageMimes(), ...\App\Services\MediaUploadService::videoMimes()]);
+                } else {
                 $storedImagePath = $request->file('image')->store(
                     'employee-points/'.$employeeModel->id,
                     'public',
                 );
                 $data['image_path'] = $storedImagePath;
+                }
             }
 
             $category = null;

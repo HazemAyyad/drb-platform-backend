@@ -12,6 +12,12 @@ use Illuminate\Http\Request;
 final class EmployeeManagementWorkspace
 {
     public const READS = [
+        'GET api/employees/points/categories' => ['Employees Points View', 'Employees Points Manage'],
+        'GET api/employee-points/employees' => ['Employees Points View', 'Employees Points Manage'],
+        'GET api/employee-points/reports' => ['Employees Points View', 'Employees Points Manage'],
+        'GET api/employee-reward-rules' => [],
+        'GET api/employee-point-categories' => [],
+        'GET api/employee-point-rules' => ['Employees Points View', 'Employees Points Manage'],
         'GET api/admin/users' => [],
         'GET api/employee-reminders' => ['Employee Tasks'],
         'GET api/admin/employee-suggestions' => ['Projects and Purchases Management'],
@@ -39,6 +45,10 @@ final class EmployeeManagementWorkspace
     ];
 
     public const WRITES = [
+        'POST api/employee-reward-rules' => ['Employees Rewards Rules Manage'],
+        'POST api/employee-point-categories' => ['Employees Points Manage'],
+        'POST api/employee-point-rules' => ['Employees Points Manage'],
+        'POST api/employee-point-rules/run' => ['Employees Points Manage'],
         'POST api/employee-reminders' => ['Employee Tasks'],
         'POST api/permissions/grant-policy' => [],
         'POST api/create/employee' => ['Employees Create'],
@@ -68,6 +78,7 @@ final class EmployeeManagementWorkspace
             return ['write' => true, 'permissions' => self::WRITES[$route]];
         }
         $reads = [
+            '~^GET api/employees/[1-9][0-9]{0,17}/(?:points/(?:logs|monthly-summary)|point-rule-overrides)$~D' => ['Employees Points View', 'Employees Points Manage'],
             '~^GET api/employee-reminders/[1-9][0-9]{0,17}/history$~D' => ['Employee Tasks'],
             '~^GET api/payroll/(?:periods|batches|receipts)/[1-9][0-9]{0,17}$~D' => ['Employees Financial View', 'Employees Salary Pay'],
             '~^GET api/employees/[1-9][0-9]{0,17}/activity-logs$~D' => ['Employees Logs View', 'Employees View'],
@@ -79,6 +90,12 @@ final class EmployeeManagementWorkspace
             if (preg_match($pattern, $route)) {
                 return ['write' => false, 'permissions' => $permissions];
             }
+        }
+        if (preg_match('~^(?:PUT|DELETE) api/employee-reward-rules/[1-9][0-9]{0,17}$~D', $route)) {
+            return ['write' => true, 'permissions' => ['Employees Rewards Rules Manage']];
+        }
+        if (preg_match('~^(?:(?:PUT|DELETE) api/employee-point-(?:categories|rules)/[1-9][0-9]{0,17}|POST api/employee-point-rules/[1-9][0-9]{0,17}/run|POST api/employees/[1-9][0-9]{0,17}/(?:points/(?:add|deduct)|point-rule-overrides)|DELETE api/employees/[1-9][0-9]{0,17}/point-rule-overrides/[1-9][0-9]{0,17})$~D', $route)) {
+            return ['write' => true, 'permissions' => ['Employees Points Manage']];
         }
         if (preg_match('~^(?:PUT|DELETE) api/employee-reminders/[1-9][0-9]{0,17}$~D', $route)) {
             return ['write' => true, 'permissions' => ['Employee Tasks']];

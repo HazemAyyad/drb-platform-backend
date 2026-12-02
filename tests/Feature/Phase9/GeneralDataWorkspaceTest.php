@@ -115,6 +115,7 @@ class GeneralDataWorkspaceTest extends Phase8StorefrontTestCase
         $this->operation('create/person', ['person_type' => 'customer', 'name' => 'Forbidden'])->assertForbidden();
         $this->operation('admin/category/store', ['nameAr' => 'Forbidden'])->assertForbidden();
         $this->operation('all/customers',[],'','GET')->assertForbidden();
+        $this->operation('employees/1/points/add', ['points' => 5, 'category' => 'Forbidden'])->assertForbidden();
         $this->flushHeaders();
         $this->postJson('/api/create/person',['person_type' => 'customer', 'name' => 'Old token'],['Authorization' => 'Bearer 1|synthetic-legacy'])->assertUnauthorized();
     }
@@ -171,5 +172,31 @@ class GeneralDataWorkspaceTest extends Phase8StorefrontTestCase
         $this->operation('sales/settings', ['sales_daily_variance_alert_threshold' => 99, 'shiply' => ['api_key' => 'forbidden']], null, 'PUT')->assertUnprocessable();
         $this->operation('sales/settings', [], '', 'GET')->assertJsonPath('settings.sales_daily_variance_alert_threshold', 45);
         $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM app_settings')->fetchColumn());
+    }
+
+    public function test_employee_points_evidence_and_mutations_do_not_cross_shops_or_repeat(): void
+    {
+        foreach ($this->stores as $store) {
+            app(TenantExecution::class)->run($store, function () {
+                User::forceCreate(['id' => 2, 'name' => 'Synthetic staff', 'email' => 'staff@example.test', 'type' => 'employee', 'password' => 'unused']);
+                DB::table('employee_details')->insert(['id' => 1, 'user_id' => 2, 'is_suspended' => false]);
+            });
+        }
+        $key = (string) Str::uuid();
+        $body = ['points' => 5, 'category' => 'Synthetic award', 'points_date' => '2026-12-03'];
+        $this->operation('employees/1/points/add', $body, $key)->assertJsonPath('status', 'success');
+        $this->operation('employees/1/points/add', $body, $key)->assertJsonPath('status', 'success');
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM employee_points_logs')->fetchColumn());
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM employee_points_logs')->fetchColumn());
+        $this->flushHeaders();
+        $created = $this->call('POST', '/api/employees/1/points/deduct', $body, [],
+            ['image' => UploadedFile::fake()->image('proof.png', 4, 4)],
+            ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer '.$this->tokens['a'], 'HTTP_X_STORE_ID' => $this->stores['a']->id, 'HTTP_X_OPERATION_ID' => (string) Str::uuid()])->assertJsonPath('status', 'success');
+        $url = $created->json('log.image_url');
+        $this->assertStringContainsString('/EmployeePointsEvidence/', $url);
+        $this->flushHeaders();
+        $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->flushHeaders();
+        $this->get(str_replace($this->stores['a']->id, $this->stores['b']->id, $url))->assertNotFound();
     }
 }

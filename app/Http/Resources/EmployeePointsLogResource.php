@@ -18,6 +18,12 @@ class EmployeePointsLogResource extends JsonResource
             ? Storage::disk('public')->url($this->image_path)
             : null;
         $extension = strtolower(pathinfo((string) $this->image_path, PATHINFO_EXTENSION));
+        if ($this->image_path && config('platform.mode') === 'platform') {
+            $relative = str_starts_with($this->image_path, 'EmployeePointsEvidence/') ? $this->image_path
+                : (app(\App\Services\Platform\ImportedMedia::class)->reference('storage/'.$this->image_path)
+                    ?? app(\App\Services\Platform\ImportedMedia::class)->reference($this->image_path));
+            $mediaUrl = $relative ? app(\App\Services\Platform\EmployeePrivateMedia::class)->url($relative) : null;
+        }
         $mediaType = in_array($extension, ['mp4', 'mov', '3gp', 'webm'], true)
             ? 'video'
             : 'image';
