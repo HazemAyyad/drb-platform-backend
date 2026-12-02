@@ -71,6 +71,7 @@ def completion_targets(manifest, revision, limited=None):
 def promotion_order(changes):
     last = ['app/Providers/AppServiceProvider.php', 'app/Providers/PlatformRuntimeServiceProvider.php',
             'app/Http/Controllers/API/PlatformSupportController.php',
+            'app/Services/Platform/InventoryWorkspace.php',
             'app/Tenancy/TenantRuntime.php', 'app/Http/Kernel.php', 'app/Http/Middleware/EnsureApplicationMode.php',
             'config/platform_runtime.php', 'config/app.php', 'app/Console/Kernel.php',
             'routes/platform_api.php', 'routes/api.php', 'config/platform.php']
@@ -129,18 +130,25 @@ def main():
     parser.add_argument('--customer-support-images-only', action='store_true', help='Promote only the customer chat image transport and private capability readers')
     parser.add_argument('--boxes-only', action='store_true', help='Promote only audited box operations and their transactional boundary')
     parser.add_argument('--inventory-only', action='store_true', help='Promote only inventory contracts and owned product-image capabilities')
+    parser.add_argument('--products-only', action='store_true', help='Promote only native product CRUD, catalog and owned media contracts')
     parser.add_argument('--connection-warmup-only', action='store_true', help='Promote only central connection startup and request diagnostics')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     release = validate_manifest(manifest)
     revision = git('rev-parse', 'HEAD').decode().strip()
     limited = None
-    if args.only_migrations or args.employee_media_only or args.imported_media_only or args.sales_reads_only or args.sales_operations_only or args.customer_support_images_only or args.boxes_only or args.inventory_only or args.connection_warmup_only:
-        if not args.employee_completion or sum([args.only_migrations,args.employee_media_only,args.imported_media_only,args.sales_reads_only,args.sales_operations_only,args.customer_support_images_only,args.boxes_only,args.inventory_only,args.connection_warmup_only])!=1:
+    if args.only_migrations or args.employee_media_only or args.imported_media_only or args.sales_reads_only or args.sales_operations_only or args.customer_support_images_only or args.boxes_only or args.inventory_only or args.products_only or args.connection_warmup_only:
+        if not args.employee_completion or sum([args.only_migrations,args.employee_media_only,args.imported_media_only,args.sales_reads_only,args.sales_operations_only,args.customer_support_images_only,args.boxes_only,args.inventory_only,args.products_only,args.connection_warmup_only])!=1:
             raise ValueError('single_completion_scope_required')
         if args.connection_warmup_only:
             limited={'app/Tenancy/PlatformConnectionWarmup.php','app/Tenancy/TenantRuntime.php',
                      'app/Http/Middleware/PlatformApiBoundary.php'}
+        elif args.products_only:
+            limited={'app/Services/Platform/ProductMedia.php','app/Services/Platform/ProductCatalog.php',
+                     'app/Services/ProductFormService.php','app/Services/StoreManageItemService.php',
+                     'app/Services/Platform/InventoryWorkspace.php','app/Tenancy/TenantRuntime.php',
+                     'app/Services/Platform/EmployeePrivateMedia.php','app/Services/Platform/PublicProductImages.php',
+                     'app/Http/Controllers/Platform/PublicStoreController.php'}
         elif args.inventory_only:
             limited={'app/Services/Platform/InventoryWorkspace.php','app/Services/Platform/PublicProductImages.php',
                      'app/Services/Platform/EmployeeOperationsWorkspace.php','app/Services/Platform/EmployeePrivateMedia.php'}

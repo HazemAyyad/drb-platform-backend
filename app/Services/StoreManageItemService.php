@@ -23,6 +23,9 @@ class StoreManageItemService
      */
     public function syncProductStockToStore(Product $product, ?callable $step = null): array
     {
+        if (config('platform.mode') === 'platform') {
+            return ['ok' => true, 'skipped' => true, 'tenant_local' => true];
+        }
         $trace = $this->makeTracer($step);
 
         $trace('بدء المزامنة', [
@@ -126,6 +129,9 @@ class StoreManageItemService
      */
     public function syncProductEditToStore(Product $product, ?callable $step = null, ?Request $request = null): array
     {
+        if (config('platform.mode') === 'platform') {
+            return app(\App\Services\Platform\ProductCatalog::class)->sync($product, ($request ?? request())->user(), $request ?? request());
+        }
         $trace = $this->makeTracer($step);
 
         $trace('بدء مزامنة تعديل المنتج', ['product_id' => $product->id]);
@@ -347,6 +353,9 @@ class StoreManageItemService
      */
     public function saveUploadedMediaToLaravelOnly(Request $request, Product $product, ?callable $step = null): array
     {
+        if (config('platform.mode') === 'platform') {
+            return app(\App\Services\Platform\ProductMedia::class)->save($request, $product);
+        }
         $trace = $this->makeTracer($step);
         $itemId = (int) $product->id;
 
@@ -784,6 +793,9 @@ class StoreManageItemService
 
     private function login(string $base, string $email, string $password, ?callable $trace = null): ?string
     {
+        if (config('platform.mode') === 'platform') {
+            throw new \App\Tenancy\TenantAccessDenied('legacy_catalog_bridge_not_available', 503);
+        }
         $trace = $trace ?? function (): void {};
         $trace('Auth/login: إرسال الطلب', ['url' => $base.'/Auth/login']);
 

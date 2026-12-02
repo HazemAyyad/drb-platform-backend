@@ -113,7 +113,7 @@ class ProductFormService
 
     public function wantsStoreSync(Request $request): bool
     {
-        return $request->input('save_scope', 'full') === 'full';
+        return config('platform.mode') !== 'platform' && $request->input('save_scope', 'full') === 'full';
     }
 
     /**
@@ -184,7 +184,7 @@ class ProductFormService
         $trace('طلب إنشاء منتج', ['save_scope' => $validated['save_scope'], 'local_only' => $localOnly]);
 
         if ($localOnly) {
-            $newId = (int) (Product::query()->max('id') ?? 0) + 1;
+            $newId = (int) ((config('platform.mode') === 'platform' ? Product::withTrashed() : Product::query())->max('id') ?? 0) + 1;
             if (Product::query()->where('id', $newId)->exists()) {
                 return [
                     'success' => false,
@@ -230,6 +230,10 @@ class ProductFormService
             if (empty($mediaRes['ok'])) {
                 $result['ok'] = false;
                 $result['media_error'] = $mediaRes['error'] ?? 'فشل حفظ الملفات';
+            }
+            if (config('platform.mode') === 'platform') {
+                $result = app(\App\Services\Platform\ProductCatalog::class)->sync($product->fresh(), $request->user(), $request,
+                    $request->input('save_scope') === 'full');
             }
 
             return [
@@ -450,6 +454,10 @@ class ProductFormService
             $request->user()?->id,
             'product_full_edit',
         );
+        if (config('platform.mode') === 'platform') {
+            $result = app(\App\Services\Platform\ProductCatalog::class)->sync($product->fresh(), $request->user(), $request,
+                $request->input('save_scope') === 'full');
+        }
 
         return [
             'success' => true,
@@ -560,6 +568,11 @@ class ProductFormService
 
     private function deletePublicDiskFileFromProductUrl(?string $imageUrl): void
     {
+        if (config('platform.mode') === 'platform') {
+            // Shared, content-addressed or imported assets are retained until
+            // reference-aware retention; deleting a product relation is enough.
+            return;
+        }
         if ($imageUrl === null || $imageUrl === '') {
             return;
         }
@@ -1012,6 +1025,10 @@ class ProductFormService
                     continue;
                 }
 
+                if (config('platform.mode') === 'platform') {
+                    $color->update(['image_url' => app(\App\Services\Platform\ProductMedia::class)->image($file)]);
+                    continue;
+                }
                 $filename = app(MediaUploadService::class)->storePublic(
                     $file,
                     'SizeColorImages',

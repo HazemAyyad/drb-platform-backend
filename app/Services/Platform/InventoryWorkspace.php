@@ -4,6 +4,7 @@ namespace App\Services\Platform;
 
 use App\Http\Middleware\CheckPermission;
 use App\Tenancy\TenantAccessDenied;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 
 /** Explicit inventory contracts; legacy media/export/provider paths stay closed. */
@@ -19,7 +20,8 @@ final class InventoryWorkspace
         'GET api/get/all/categories', 'GET api/get/all/subcategories', 'GET api/get/all/projects',
         'GET api/offer/packages', 'GET api/offer/packages/show'];
 
-    public const WRITES = ['POST api/product/sale-status', 'POST api/product/stock/adjust', 'POST api/product/inventory/revalue',
+    public const WRITES = ['POST api/create/product', 'POST api/update/product/full', 'POST api/edit/product', 'POST api/delete/products',
+        'POST api/product/sale-status', 'POST api/product/stock/adjust', 'POST api/product/inventory/revalue',
         'POST api/product/inventory/initialize-cost', 'POST api/product/inventory/initialize-sales-cost', 'POST api/product/cost-price',
         'POST api/product/assembly/execute', 'POST api/product/assembly/disassemble',
         'POST api/products/quick-edit/update', 'POST api/products/quick-edit/price', 'POST api/products/quick-edit/mark',
@@ -39,6 +41,12 @@ final class InventoryWorkspace
     public function authorize(Request $request): void
     {
         $path = $request->path();
+        if (in_array($path, ['api/create/product', 'api/update/product/full', 'api/edit/product'], true)
+            && array_intersect(array_keys($request->all()), ['minimum_sale_quantity', 'retail_enabled', 'wholesale_enabled',
+                'wholesale_min_quantity', 'wholesale_eligibility']) !== []
+            && (app(TenantContext::class)->membership()?->role !== 'owner' || $request->user()?->type !== 'admin')) {
+            throw new TenantAccessDenied('store_owner_required');
+        }
         // Existing shared form lookups contain category/project names only.
         if ($request->isMethod('get') && in_array($path,
             ['api/get/all/categories', 'api/get/all/subcategories', 'api/get/all/projects'], true)) {
@@ -57,5 +65,10 @@ final class InventoryWorkspace
             || app(CheckPermission::class)->handle($request, fn () => response('', 204), ...$permissions)->getStatusCode() !== 204) {
             throw new TenantAccessDenied('inventory_permission_required');
         }
+    }
+
+    public static function upload(Request $request): bool
+    {
+        return in_array($request->method().' '.$request->path(), ['POST api/create/product', 'POST api/update/product/full'], true);
     }
 }

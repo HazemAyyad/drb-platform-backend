@@ -370,6 +370,11 @@ final class PublicStoreController extends StoreItemsController
                     'Content-Disposition' => 'attachment; filename="'.basename($path).'"']);
             }
             $limit = $video ? 52428800 : 5242880;
+            if (! $video && filesize($file) > $limit && preg_match('~^product-images/([a-f0-9]{64}\.(?:jpg|jpeg|png|webp|gif))$~D', $path, $owned)) {
+                $approved = app(\App\Services\Platform\PublicProductImages::class)->path('PublicProductImages/product-images_'.$owned[1]);
+                abort_unless(self::pathKey($approved) === self::pathKey($file), 404);
+                $limit = 10485760;
+            }
             // Preserve original snapshot images without broadening ordinary uploads.
             if (! $video && filesize($file) > $limit && preg_match('~^imported/[a-f0-9]{64}\.(?:jpg|jpeg|png|webp|gif)$~D', $path)) {
                 $approved = app(ImportedMedia::class)->path('ImportedAssets/'.basename($path));
