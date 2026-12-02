@@ -10,6 +10,22 @@ use Illuminate\Http\Request;
 final class GeneralDataWorkspace
 {
     public const ROUTES = [
+        'GET api/completed/special/tasks' => ['Special Tasks'],
+        'GET api/ongoing/special/tasks' => ['Special Tasks'],
+        'GET api/canceled/special/tasks' => ['Special Tasks'],
+        'GET api/no-date/special/tasks' => ['Special Tasks'],
+        'POST api/show/special/task' => ['Special Tasks'],
+        'POST api/create/special/task' => ['Special Tasks'],
+        'POST api/update/special/task' => ['Special Tasks'],
+        'POST api/cancel/special/task' => ['Special Tasks'],
+        'POST api/restore/special/task' => ['Special Tasks'],
+        'POST api/cancel/special/task/with/repitition' => ['Special Tasks'],
+        'POST api/change/special/task/to/completed' => ['Special Tasks'],
+        'POST api/change/sub/special/task/to/completed' => ['Special Tasks'],
+        'POST api/change/sub/special/task/to/pending' => ['Special Tasks'],
+        'POST api/cancel/sub/special/task' => ['Special Tasks'],
+        'POST api/transfer/special/task' => ['Special Tasks'],
+        'POST api/convert/special/task/to/employee' => ['Special Tasks'],
         'GET api/banks' => ['Employees Section'],
         'POST api/banks' => ['Employees Section'],
         'POST api/banks/find-or-create' => ['Employees Section'],
@@ -39,7 +55,7 @@ final class GeneralDataWorkspace
         'POST api/admin/subcategory/toggle-status' => ['Stock Inventory Settings'],
     ];
 
-    public const POST_READS = ['POST api/show/person', 'POST api/admin/subcategories/by-category'];
+    public const POST_READS = ['POST api/show/person', 'POST api/admin/subcategories/by-category', 'POST api/show/special/task'];
 
     public static function action(Request $request): ?string
     {

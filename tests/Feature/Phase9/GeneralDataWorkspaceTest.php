@@ -133,4 +133,31 @@ class GeneralDataWorkspaceTest extends Phase8StorefrontTestCase
         $this->operation('banks/'.$id, [], null, 'DELETE')->assertJsonPath('status', 'success');
         $this->assertSame(0, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM banks')->fetchColumn());
     }
+
+    public function test_special_tasks_keep_private_media_and_replay_without_creating_duplicates(): void
+    {
+        $key = (string) Str::uuid();
+        $body = ['name' => 'Synthetic special task', 'start_date' => '2026-12-03 09:00:00',
+            'end_date' => '2026-12-03 10:00:00', 'task_recurrence' => 'noRepeat'];
+        $this->operation('create/special/task', $body, $key)->assertJsonPath('status', 'success');
+        $this->operation('create/special/task', $body, $key)->assertJsonPath('status', 'success');
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM special_tasks')->fetchColumn());
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM special_tasks')->fetchColumn());
+        $id = (int) $this->anchors['a']->query('SELECT id FROM special_tasks')->fetchColumn();
+        $this->operation('cancel/special/task', ['special_task_id' => $id])->assertJsonPath('status', 'success');
+        $this->operation('restore/special/task', ['special_task_id' => $id])->assertJsonPath('status', 'success');
+        $this->assertSame(0, (int) $this->anchors['a']->query('SELECT is_canceled FROM special_tasks')->fetchColumn());
+        $this->flushHeaders();
+        $this->call('POST', '/api/create/special/task', $body + ['name' => 'Synthetic media task'], [],
+            ['admin_img' => [UploadedFile::fake()->image('proof.png', 4, 4)]],
+            ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer '.$this->tokens['a'], 'HTTP_X_STORE_ID' => $this->stores['a']->id, 'HTTP_X_OPERATION_ID' => (string) Str::uuid()])->assertJsonPath('status', 'success');
+        $id = (int) $this->anchors['a']->query('SELECT MAX(id) FROM special_tasks')->fetchColumn();
+        $shown = $this->operation('show/special/task', ['special_task_id' => $id], '')->assertJsonPath('status', 'success');
+        $url = $shown->json('special_task.admin_img.0');
+        $this->assertStringContainsString('/platform-media/'.$this->stores['a']->id.'/', $url);
+        $this->flushHeaders();
+        $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->flushHeaders();
+        $this->get(str_replace($this->stores['a']->id, $this->stores['b']->id, $url))->assertNotFound();
+    }
 }

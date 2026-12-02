@@ -271,6 +271,16 @@ public function cancelSpecialTaskWithRepition(Request $request)
     return $this->cancelSpecialTaskHandler($request, true);
 }
 
+public function restoreSpecialTask(Request $request)
+{
+    $data = $request->validate(['special_task_id' => 'required|exists:special_tasks,id']);
+    $task = SpecialTask::findOrFail($data['special_task_id']);
+    $task->update(['is_canceled' => 0]);
+    Logs::createLog('استعادة مهمة خاصة', 'استعادة مهمة خاصة باسم '.$task->name, 'special_tasks');
+
+    return response()->json(['status' => 'success', 'message' => __('messages.task_restored')]);
+}
+
 private function cancelSpecialTaskHandler(Request $request, bool $withRepetition)
 {
     try {

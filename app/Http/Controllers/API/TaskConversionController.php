@@ -327,6 +327,22 @@ class TaskConversionController extends Controller
             : trim($fromDir.'/'.$file, '/');
 
         $source = public_path($relative);
+        if (config('platform.mode') === 'platform') {
+            $media = app(\App\Services\Platform\EmployeePrivateMedia::class);
+            $source = $media->path($relative);
+            if (! is_file($source) || is_link($source)) {
+                throw ValidationException::withMessages(['file' => 'تعذر العثور على مرفق المهمة داخل المحل.']);
+            }
+            $name = (string) \Illuminate\Support\Str::uuid().'.'.pathinfo($relative, PATHINFO_EXTENSION);
+            $target = $media->path($toDir.'/'.$name);
+            File::ensureDirectoryExists(dirname($target));
+            if (! File::copy($source, $target)) {
+                throw ValidationException::withMessages(['file' => 'تعذر نسخ مرفق المهمة.']);
+            }
+            $media->remember($target);
+
+            return $name;
+        }
         $name = basename(str_replace('\\', '/', $relative));
         $targetDir = public_path($toDir);
         $target = $targetDir.DIRECTORY_SEPARATOR.$name;
