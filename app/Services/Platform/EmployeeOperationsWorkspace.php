@@ -77,6 +77,7 @@ final class EmployeeOperationsWorkspace
 
     public static function action(Request $request): ?string
     {
+        if ($general = GeneralDataWorkspace::action($request)) { return $general; }
         if ($business = BusinessWorkspace::action($request)) {
             return $business;
         }
@@ -221,6 +222,10 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
+        if (in_array($action, ['general_data_read','general_data_write'],true)) {
+            app(GeneralDataWorkspace::class)->authorize($request);
+            return;
+        }
         if (in_array($action, ['business_read', 'business_write'], true)) {
             app(BusinessWorkspace::class)->authorize($request);
 

@@ -19,6 +19,9 @@ class CategoryController extends Controller
     /** Store an uploaded image on the 'public' disk and generate a thumbnail. */
     private function storeImage(\Illuminate\Http\UploadedFile $file, string $folder): string
     {
+        if(config('platform.mode') === 'platform') {
+            return app(\App\Services\Platform\ProductMedia::class)->image($file);
+        }
         $path = $file->store($folder, 'public');
 
         try {
@@ -165,7 +168,7 @@ class CategoryController extends Controller
             ];
 
             if ($request->hasFile('image')) {
-                if ($category->imageUrl && str_starts_with($category->imageUrl, '/storage/')) {
+                if (config('platform.mode') !== 'platform' && $category->imageUrl && str_starts_with($category->imageUrl, '/storage/')) {
                     $oldPath = str_replace('/storage/', '', $category->imageUrl);
                     Storage::disk('public')->delete($oldPath);
                     Storage::disk('public')->delete(dirname($oldPath) . '/thumb/' . basename($oldPath));
@@ -303,7 +306,7 @@ class CategoryController extends Controller
             ];
 
             if ($request->hasFile('image')) {
-                if ($sub->imageUrl && str_starts_with($sub->imageUrl, '/storage/')) {
+                if (config('platform.mode') !== 'platform' && $sub->imageUrl && str_starts_with($sub->imageUrl, '/storage/')) {
                     $oldPath = str_replace('/storage/', '', $sub->imageUrl);
                     Storage::disk('public')->delete($oldPath);
                     Storage::disk('public')->delete(dirname($oldPath) . '/thumb/' . basename($oldPath));

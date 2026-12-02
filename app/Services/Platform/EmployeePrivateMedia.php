@@ -21,7 +21,7 @@ final class EmployeePrivateMedia
 
     private array $created = [];
 
-    public const FOLDERS = ['Projects/Images', 'Projects/PartnershipPapers', 'AssetsMedia/images', 'AssetsMedia/videos', 'Expenses/ExpensesMedia/images', 'Expenses/ExpensesMedia/videos',
+    public const FOLDERS = ['customerImages/ID','customerImages/License','sellerImages/ID','sellerImages/License','Projects/Images', 'Projects/PartnershipPapers', 'AssetsMedia/images', 'AssetsMedia/videos', 'Expenses/ExpensesMedia/images', 'Expenses/ExpensesMedia/videos',
         'Expenses/InvoiceImages', 'DestructionsMedia/images', 'DestructionsMedia/videos', 'Pictures', 'Papers',
         'MaintenanceFiles', 'MaintenanceServiceMedia', 'IncomingCheckImages/front', 'IncomingCheckImages/back', 'OutgoingChecksImages', 'OutgoingChecksImages/back',
         'PurchaseEvidence', 'DebtsReceipts', 'EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
