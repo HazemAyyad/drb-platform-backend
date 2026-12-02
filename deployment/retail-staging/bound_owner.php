@@ -66,7 +66,10 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
             bdAssert(preg_match('/^rtp_([a-f0-9-]{36})\.[a-f0-9]{64}$/D',$token,$match)===1,'owner_probe_token_invalid');$tokens[]=$match[1];
             foreach(['/api/employees','/api/admin/users','/api/working/times','/api/financial/dues','/api/all/instant/sales','/api/all/profit/sales',
                 '/api/sales/daily-session/current','/api/sales/daily-session/current?session_type=sales_orders','/api/sales/daily-closing/pending','/api/sales/cancellation/pending',
-                '/api/suspended/instant/sales/count','/api/ongoing/project','/api/all/products','/api/offer/packages/for-sale'] as $path) {
+                '/api/suspended/instant/sales/count','/api/ongoing/project','/api/all/products','/api/offer/packages/for-sale',
+                '/api/sales/orders','/api/sales/returns','/api/sales/returns/people','/api/suspended/instant/sales',
+                '/api/sales/daily-sessions','/api/sales/daily-sessions/open','/api/sales/daily-reopen/pending',
+                '/api/cities','/api/delivery/companies','/api/all/customers','/api/all/sellers'] as $path) {
                 [$status,$body]=bdHttp($path,'GET',$token,$store['id']);$payload=json_decode($body,true);
                 $report['checks'][]=['store_id'=>$store['id'],'path'=>$path,'http_status'=>$status,'body_status'=>is_string($payload['status']??null)?substr($payload['status'],0,30):null,
                     'code'=>preg_match('/^[a-z_]{1,90}$/D',(string)($payload['code']??''))?$payload['code']:null];
