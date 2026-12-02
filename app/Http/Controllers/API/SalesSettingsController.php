@@ -38,6 +38,17 @@ class SalesSettingsController extends Controller
         }
         $data = $request->validate($rules);
 
+        if (config('platform.mode') === 'platform' && $request->has('shiply')) {
+            $current = ShiplySettings::toArray();
+            foreach ($data['shiply'] as $key => $value) {
+                if (! array_key_exists($key, $current) || $value !== $current[$key]) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'shiply' => 'إعداد ربط الشحن يُدار من إعدادات المحل في المنصة.',
+                    ]);
+                }
+            }
+        }
+
         if ($request->has('sales_daily_variance_alert_threshold')) {
             AppSetting::set(
                 AppSetting::KEY_SALES_DAILY_VARIANCE_ALERT_THRESHOLD,
@@ -56,7 +67,7 @@ class SalesSettingsController extends Controller
                 json_encode($merged, JSON_UNESCAPED_UNICODE)
             );
         }
-        if ($request->has('shiply')) {
+        if ($request->has('shiply') && config('platform.mode') !== 'platform') {
             ShiplySettings::updateFromArray($data['shiply']);
         }
         if ($request->has('sales_order_media_requirements')) {

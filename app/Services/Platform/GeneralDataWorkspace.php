@@ -10,6 +10,8 @@ use Illuminate\Http\Request;
 final class GeneralDataWorkspace
 {
     public const ROUTES = [
+        'GET api/sales/settings' => ['Sales Settings'],
+        'PUT api/sales/settings' => ['Sales Settings'],
         'GET api/completed/special/tasks' => ['Special Tasks'],
         'GET api/ongoing/special/tasks' => ['Special Tasks'],
         'GET api/canceled/special/tasks' => ['Special Tasks'],

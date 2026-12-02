@@ -160,4 +160,16 @@ class GeneralDataWorkspaceTest extends Phase8StorefrontTestCase
         $this->flushHeaders();
         $this->get(str_replace($this->stores['a']->id, $this->stores['b']->id, $url))->assertNotFound();
     }
+
+    public function test_sales_preferences_do_not_change_another_shop_or_carrier_credentials(): void
+    {
+        $this->operation('sales/settings', [], '', 'GET')->assertOk()->assertJsonPath('status', 'success');
+        $key = (string) Str::uuid();
+        $this->operation('sales/settings', ['sales_daily_variance_alert_threshold' => 45], $key, 'PUT')->assertJsonPath('status', 'success');
+        $this->operation('sales/settings', ['sales_daily_variance_alert_threshold' => 45], $key, 'PUT')->assertJsonPath('status', 'success');
+        $this->operation('sales/settings', [], '', 'GET')->assertJsonPath('settings.sales_daily_variance_alert_threshold', 45);
+        $this->operation('sales/settings', ['sales_daily_variance_alert_threshold' => 99, 'shiply' => ['api_key' => 'forbidden']], null, 'PUT')->assertUnprocessable();
+        $this->operation('sales/settings', [], '', 'GET')->assertJsonPath('settings.sales_daily_variance_alert_threshold', 45);
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM app_settings')->fetchColumn());
+    }
 }
