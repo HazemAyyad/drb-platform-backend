@@ -110,7 +110,8 @@ final class TenantRuntime
         } catch (\Throwable $error) {
             Log::warning('tenant.request_failed', ['exception_type' => class_basename($error),
                 'sql_state' => $error instanceof \PDOException ? ($error->errorInfo[0] ?? null) : null,
-                'driver_code' => $error instanceof \PDOException ? ($error->errorInfo[1] ?? null) : null]);
+                'driver_code' => $error instanceof \PDOException ? ($error->errorInfo[1] ?? null) : null,
+                'connection_failure' => TenantConnectionManager::failureKind($error)]);
             $response = response()->json(['code' => 'tenant_request_failed', 'message' => 'تعذر تنفيذ الطلب.'], 500);
         } finally {
             if ($support) {

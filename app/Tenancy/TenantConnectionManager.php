@@ -43,8 +43,23 @@ final class TenantConnectionManager
                 'exception_type' => class_basename($error),
                 'sql_state' => $error instanceof \PDOException ? ($error->errorInfo[0] ?? null) : null,
                 'driver_code' => $error instanceof \PDOException ? ($error->errorInfo[1] ?? null) : null,
+                'connection_failure' => self::failureKind($error),
             ]);
             throw new TenantAccessDenied('tenant_database_unavailable', 503);
         }
+    }
+
+    public static function failureKind(\Throwable $error): string
+    {
+        $message = strtolower($error->getMessage());
+        foreach (['no such file' => 'socket_missing', 'connection refused' => 'connection_refused', 'too many open files' => 'file_limit',
+            'resource temporarily unavailable' => 'resource_limit', 'cannot assign requested address' => 'address_unavailable', 'permission denied' => 'permission_denied',
+            'too many connections' => 'connection_limit', 'max_user_connections' => 'account_connection_limit'] as $needle => $code) {
+            if (str_contains($message, $needle)) {
+                return $code;
+            }
+        }
+
+        return 'unclassified';
     }
 }
