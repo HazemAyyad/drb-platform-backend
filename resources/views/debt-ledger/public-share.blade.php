@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $person['name'] ?? 'دفتر الديون' }} - دكتور بايك</title>
+    <title>{{ $person['name'] ?? 'دفتر الديون' }} - {{ $store_name ?? 'دكتور بايك' }}</title>
     <style>
         :root { --purple:#6b65bd; --ink:#263238; --soft:#f4f3fc; --line:#d9dce5; --muted:#667085; --green:#15803d; --red:#b91c1c; }
         * { box-sizing:border-box; }
@@ -59,7 +59,7 @@
     $currencyLabel = $currency ?? 'شيكل';
 @endphp
 <main class="report">
-    <header class="brand"><img src="{{ asset('appImages/logo.jpg') }}" alt="Doctor Bike"><span class="brand-space"></span><div class="brand-title">دكتور بايك - تقرير دفتر الديون</div></header>
+    <header class="brand">@if(($store_logo ?? asset('appImages/logo.jpg')) !== '')<img src="{{ $store_logo ?? asset('appImages/logo.jpg') }}" alt="{{ $store_name ?? 'دكتور بايك' }}">@endif<span class="brand-space"></span><div class="brand-title">{{ $store_name ?? 'دكتور بايك' }} - تقرير دفتر الديون</div></header>
     <h1>كشف حساب</h1>
     <section class="meta">
         <div><strong>صاحب الحساب:</strong> {{ $person['name'] ?? '—' }}</div>

@@ -49,6 +49,8 @@ class DebtLedgerShareWebController extends Controller
 
         return view($view, [
             'person' => $person,
+            'store_name' => config('platform.mode') === 'platform' ? app(\App\Tenancy\TenantContext::class)->store()->name : 'دكتور بايك',
+            'store_logo' => config('platform.mode') === 'platform' ? $this->storeLogo() : asset('appImages/logo.jpg'),
             'transactions' => $transactions,
             'total_taken' => $transactions->where('type', 'taken')->sum('amount'),
             'total_given' => $transactions->where('type', 'given')->sum('amount'),
@@ -227,8 +229,28 @@ class DebtLedgerShareWebController extends Controller
         ];
     }
 
+    private function storeLogo(): string
+    {
+        $brand = app(\App\Services\Platform\Branding::class)->payload(app(\App\Tenancy\TenantContext::class)->store());
+        $bytes = base64_decode($brand['logo_base64'] ?? '', true);
+        $info = $bytes ? @getimagesizefromstring($bytes) : false;
+        return $info && in_array($info['mime'], ['image/png', 'image/jpeg', 'image/webp'], true)
+            ? 'data:'.$info['mime'].';base64,'.base64_encode($bytes) : '';
+    }
+
     private function productImageUrl($product): ?string
     {
+        if (config('platform.mode') === 'platform') {
+            $raw = $product?->normalImages?->first()?->imageUrl;
+            $relative = app(\App\Services\Platform\ImportedMedia::class)->reference($raw ?? '')
+                ?? app(\App\Services\Platform\PublicProductImages::class)->reference($raw ?? '');
+            if (! $relative) { return null; }
+            $path = app(\App\Services\Platform\EmployeePrivateMedia::class)->path($relative);
+            $mime = mime_content_type($path);
+            return in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], true) && filesize($path) <= 10485760
+                ? 'data:'.$mime.';base64,'.base64_encode(file_get_contents($path)) : null;
+        }
+
         $raw = $product?->normalImages?->first()?->imageUrl;
         if (! $raw || $raw === 'no image') {
             return null;

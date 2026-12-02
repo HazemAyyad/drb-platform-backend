@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\InventoryCostingService;
 use App\Tenancy\Operations\TenantExecution;
 use App\Tenancy\StoreTokenIssuer;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -125,5 +126,22 @@ class FinanceWorkspaceTest extends Phase8StorefrontTestCase
         $this->operation('store/expense', ['name' => 'Forbidden', 'price' => 100, 'box_id' => 1])->assertForbidden();
         $this->operation('debt-ledger/summary', [], '', 'GET')->assertForbidden();
         $this->operation('get/all/assets', [], '', 'GET')->assertForbidden();
+    }
+
+    public function test_shared_statement_capability_works_only_in_its_store_and_expires(): void
+    {
+        $this->operation('debt-ledger/transaction', ['customer_id' => 1, 'type' => 'given', 'amount' => 50,
+            'box_id' => 1, 'transaction_date' => '2026-12-02'])->assertJsonPath('status', 'success');
+        $url = $this->operation('debt-ledger/person/share-link', ['customer_id' => 1, 'currency' => 'شيكل'])
+            ->assertJsonPath('status', 'success')->json('share_url');
+        $this->assertStringContainsString('/s/'.$this->stores['a']->slug.'/debt-statement/', $url);
+        $this->flushHeaders();
+        $this->get($url)->assertOk()->assertSee('Synthetic customer')->assertSee($this->stores['a']->name)
+            ->assertHeader('Referrer-Policy', 'no-referrer')->assertHeader('X-Robots-Tag', 'noindex, nofollow');
+        $this->get(str_replace('/'.$this->stores['a']->slug.'/', '/'.$this->stores['b']->slug.'/', $url))->assertNotFound();
+        \App\Models\Platform\Subscription::where('store_id', $this->stores['a']->id)->update(['ends_at' => now()->addYear()->toDateString()]);
+        $this->travel(91)->days();
+        $this->get($url)->assertNotFound();
+        $this->assertFalse(app(TenantContext::class)->active());
     }
 }

@@ -14,6 +14,11 @@ class EnsureApplicationMode
 {
     public function handle(Request $request, Closure $next): Response
     {
+        if (config('platform.mode') === 'platform' && $request->isMethod('GET')
+            && preg_match('~^s/([a-z0-9][a-z0-9-]{0,79})/debt-statement/([a-f0-9-]{36})$~D', $request->path(), $share)) {
+            PlatformDatabase::assertConfigured();
+            return app(\App\Services\Platform\SharedDebtStatement::class)->show($request, $share[1], $share[2]);
+        }
         if ($request->is('api/platform', 'api/platform/*')) {
             abort_unless(config('platform.mode') === 'platform', 404);
             PlatformDatabase::assertConfigured();

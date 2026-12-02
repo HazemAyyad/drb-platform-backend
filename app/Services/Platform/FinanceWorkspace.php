@@ -71,6 +71,7 @@ final class FinanceWorkspace
         'POST api/debt-ledger/categories/{id}/delete' => ['Debts'],
         'GET api/debt-ledger/person' => ['Debts'],
         'POST api/debt-ledger/person/meta' => ['Debts'],
+        'POST api/debt-ledger/person/share-link' => ['Debts'],
         'GET api/debt-ledger/person/archive' => ['Debts'],
         'GET api/debt-ledger/person/deleted' => ['Debts'],
         'POST api/debt-ledger/transactions/archive' => ['Debts'],

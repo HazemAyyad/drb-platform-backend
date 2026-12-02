@@ -695,7 +695,9 @@ class DebtLedger extends Controller
 
             return response()->json([
                 'status' => 'success',
-                'share_url' => url('debt-ledger/share/' . $token),
+                'share_url' => config('platform.mode') === 'platform'
+                    ? url('s/'.app(\App\Tenancy\TenantContext::class)->store()->slug.'/debt-statement/'.$token)
+                    : url('debt-ledger/share/' . $token),
             ], 200);
         } catch (ValidationException $e) {
             return response()->json([

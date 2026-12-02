@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $person['name'] ?? 'دفتر الديون' }} - دكتور بايك</title>
+    <title>{{ $person['name'] ?? 'دفتر الديون' }} - {{ $store_name ?? 'دكتور بايك' }}</title>
     <style>
         :root { --primary:#6b65bd; --soft:#f1efff; --border:#d0d7e2; --text:#1a1a1a; --muted:#667085; --taken:#1b8a4a; --given:#c62828; }
         * { box-sizing:border-box; }
@@ -28,7 +28,7 @@
 </head>
 <body>
 <main class="report">
-    <header class="header"><img src="{{ asset('appImages/logo.jpg') }}" alt="Doctor Bike"><span class="header-space"></span><h1>دكتور بايك - تقرير دفتر الديون</h1></header>
+    <header class="header">@if(($store_logo ?? asset('appImages/logo.jpg')) !== '')<img src="{{ $store_logo ?? asset('appImages/logo.jpg') }}" alt="{{ $store_name ?? 'دكتور بايك' }}">@endif<span class="header-space"></span><h1>{{ $store_name ?? 'دكتور بايك' }} - تقرير دفتر الديون</h1></header>
     <h2>كشف حساب</h2>
     <section class="meta">
         <p><strong>الاسم:</strong> {{ $person['name'] ?? '—' }}</p><p><strong>الهاتف:</strong> {{ $person['phone'] ?? '—' }}</p>
