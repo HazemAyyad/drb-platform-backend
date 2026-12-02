@@ -35,14 +35,14 @@ def forwarder(target, digest):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action', choices=['preview', 'apply', 'verify', 'owner-preview', 'owner-apply', 'diagnose-owner'])
+    p.add_argument('action', choices=['preview', 'apply', 'verify', 'owner-preview', 'owner-apply', 'diagnose-owner', 'demo-preview', 'demo-apply'])
     p.add_argument('--release', type=Path, required=True)
     p.add_argument('--snapshot', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--plan-sha256')
     p.add_argument('--http-checks', action='store_true', help='Verify read endpoints with disposable authentication tokens')
     args = p.parse_args()
-    if args.action in ['apply', 'owner-apply'] and re.fullmatch('[a-f0-9]{64}', args.plan_sha256 or '') is None:
+    if args.action in ['apply', 'owner-apply', 'demo-apply'] and re.fullmatch('[a-f0-9]{64}', args.plan_sha256 or '') is None:
         raise ValueError('reviewed_binding_plan_required')
     if args.http_checks and args.action != 'verify':
         raise ValueError('http_verification_scope_required')
@@ -61,6 +61,10 @@ def main():
     if not owner_helper.startswith(b'<?php') or source.count(b'// __OWNER_FUNCTIONS__') != 1:
         raise ValueError('owner_helper_scope_changed')
     source = source.replace(b'// __OWNER_FUNCTIONS__', owner_helper[5:])
+    demo_helper = Path(__file__).with_name('bound_demo.php').read_bytes()
+    if not demo_helper.startswith(b'<?php') or source.count(b'// __DEMO_FUNCTIONS__') != 1:
+        raise ValueError('demo_helper_scope_changed')
+    source = source.replace(b'// __DEMO_FUNCTIONS__', demo_helper[5:])
     runner = runner_source()
     runner_hash = hashlib.sha256(runner).hexdigest()
     runner_path = PRIVATE+'/shared/retail-runtime-push-'+runner_hash+'.php'

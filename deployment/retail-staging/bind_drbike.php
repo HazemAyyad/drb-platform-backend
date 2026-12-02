@@ -45,6 +45,7 @@ function bdDimensions(array $source,array $served,int $orientation): bool {
         && abs(($w/$h)/($width/$height)-1)<0.005;
 }
 // __OWNER_FUNCTIONS__
+// __DEMO_FUNCTIONS__
 function bdReadChecks(PDO $central,array $members,array $users,array $registry,string $timezone,string $namespace): array {
     $minted=[];$checks=['account_identity'=>0,'public_bootstrap'=>0,'public_catalog'=>0,'imported_images'=>0,'cross_shop_denials'=>0];
     try {
@@ -100,7 +101,7 @@ $central=null;$committed=false;$markerCreated=false;$moves=[];$claimBefore=null;
 try {
     bdAssert(PHP_SAPI==='cli','explicit_cli_required');
     $input=json_decode(stream_get_contents(STDIN),true,64,JSON_THROW_ON_ERROR);
-    $action=$input['action']??''; bdAssert(in_array($action,['preview','apply','verify','owner-preview','owner-apply','diagnose-owner'],true),'binding_action_rejected');
+    $action=$input['action']??''; bdAssert(in_array($action,['preview','apply','verify','owner-preview','owner-apply','diagnose-owner','demo-preview','demo-apply'],true),'binding_action_rejected');
     $library=$input['library']??'';
     bdAssert(preg_match('~^'.preg_quote(BD_ROOT,'~').'/shared/legacy-snapshot-([a-f0-9]{64})\.php$~D',$library,$match)===1
         && $match[1]===($input['library_sha256']??'') && !is_link($library) && hash_file('sha256',$library)===$match[1],'pinned_library_required');
@@ -147,7 +148,7 @@ try {
     bdAssert($runner===BD_ROOT.'/shared/retail-runtime-push-'.$input['runner_sha256'].'.php' && !is_link($runner) && hash_file('sha256',$runner)===$input['runner_sha256'],'runner_source_changed');
     bdAssert(hash('sha256',$input['forwarder'])===$input['forwarder_sha256'],'forwarder_source_changed');
     $donePath=$directory.'/binding-completed.json';
-    if(in_array($action,['verify','owner-preview','owner-apply','diagnose-owner'],true)) {
+    if(in_array($action,['verify','owner-preview','owner-apply','diagnose-owner','demo-preview','demo-apply'],true)) {
         $done=bdJson($donePath); bdAssert($store['database_name']===BD_DATABASE,'application_not_bound');
         $profile=json_decode($cipher->decryptString($store['connection_config']),true,32,JSON_THROW_ON_ERROR);
         bdAssert($profile['database']===BD_DATABASE && $profile['username']===BD_DATABASE && hash_equals($profile['password'],$input['database']['password']),'bound_profile_changed');
@@ -163,6 +164,7 @@ try {
             bdAssert($account['status']==='active' && !$account['is_super_admin'] && strtolower($account['email'])===strtolower(trim($user['email'])) && hash_equals($account['password'],$user['password']),'central_credentials_changed');
         }
         bdAssert(hash_file('sha256',$oldRunnerPath)===$input['forwarder_sha256'] && is_file($namespace.'/imported-media.json') && is_dir($namespace.'/employee-media') && is_dir($namespace.'/public/imported'),'bound_files_or_runner_missing');
+        if(in_array($action,['demo-preview','demo-apply'],true)) { echo json_encode(bdDemo($central,$tenant,$cipher,$claim,$input,$directory,$filesRoot),JSON_THROW_ON_ERROR).PHP_EOL;exit; }
         if($action!=='verify') { $tenant=null;echo json_encode(bdOwnerAccess($central,$cipher,$claim,$input,$directory,$env['APP_TIMEZONE']??'Asia/Hebron'),JSON_THROW_ON_ERROR).PHP_EOL;exit; }
         $report=['application_bound'=>true,'database'=>BD_DATABASE,'active_accounts'=>9,'owners'=>2,'managers'=>1,'employees'=>6,'password_hashes_preserved'=>true,'original_changed'=>false,'database_writes'=>false];
         if($input['http_checks']??false) { $tenant=null;$report['http_checks']=bdReadChecks($central,$members,$users,bdJson($namespace.'/imported-media.json'),$env['APP_TIMEZONE']??'Asia/Hebron',$namespace);$report['database_writes']=true;$report['write_scope']='disposable_auth_metadata_only'; }
