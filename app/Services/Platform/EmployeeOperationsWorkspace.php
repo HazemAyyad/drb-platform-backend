@@ -77,6 +77,9 @@ final class EmployeeOperationsWorkspace
 
     public static function action(Request $request): ?string
     {
+        if ($business = BusinessWorkspace::action($request)) {
+            return $business;
+        }
         if ($finance = FinanceWorkspace::action($request)) {
             return $finance;
         }
@@ -218,6 +221,11 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
+        if (in_array($action, ['business_read', 'business_write'], true)) {
+            app(BusinessWorkspace::class)->authorize($request);
+
+            return;
+        }
         if (in_array($action, ['finance_read', 'finance_write'], true)) {
             app(FinanceWorkspace::class)->authorize($request);
 
