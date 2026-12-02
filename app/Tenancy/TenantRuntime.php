@@ -51,6 +51,7 @@ final class TenantRuntime
                 && ! \App\Services\Platform\CustomerSupportImages::upload($request)) {
                 throw new TenantAccessDenied('tenant_uploads_not_available', 503);
             }
+            app(PlatformConnectionWarmup::class)->connect();
             $token = EmployeePrivateMedia::matches($request)
                 ? app(EmployeePrivateMedia::class)->authenticate($request) : $this->authenticate($request);
             $release = app(StoreOperationLock::class)->acquire($token->store_id);
@@ -111,6 +112,8 @@ final class TenantRuntime
             $response = response()->json(['code' => 'tenant_resource_unavailable'], 404);
         } catch (\Throwable $error) {
             Log::warning('tenant.request_failed', ['exception_type' => class_basename($error),
+                'connection_name' => $error instanceof \Illuminate\Database\QueryException ? $error->getConnectionName() : null,
+                'exception_file' => basename($error->getFile()), 'exception_line' => $error->getLine(),
                 'sql_state' => $error instanceof \PDOException ? ($error->errorInfo[0] ?? null) : null,
                 'driver_code' => $error instanceof \PDOException ? ($error->errorInfo[1] ?? null) : null,
                 'connection_failure' => TenantConnectionManager::failureKind($error)]);

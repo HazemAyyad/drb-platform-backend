@@ -29,6 +29,7 @@ final class PlatformApiBoundary
         $requestId = (string) Str::uuid();
         Auth::forgetGuards();
         try {
+            app(\App\Tenancy\PlatformConnectionWarmup::class)->connect();
             $publicBranding = $request->isMethod('get') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/(?:startup|engagement|branding|bootstrap|home|catalog|categories|information|(?:products|catalog-products|legacy-products)/[1-9][0-9]{0,15}|products/[1-9][0-9]{0,15}/(?:related|reviews)|media/[a-zA-Z0-9._/-]+)$~D', $request->path())
                 || $request->isMethod('head') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/media/[a-zA-Z0-9._/-]+$~D', $request->path());
             $publicBranding = $publicBranding || ($request->isMethod('post') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/engagement$~D', $request->path()));
