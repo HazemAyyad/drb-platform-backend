@@ -124,7 +124,8 @@ try {
         $grant=str_replace(['\\_','\\%'],['_','%'],$grant);
         bdAssert(preg_match('~^GRANT USAGE ON \*\.\* TO ~i',$grant)===1 || preg_match('~ ON `'.BD_DATABASE.'`\.\* TO ~i',$grant)===1,'database_account_not_confined');
     }
-    $central=new PDO('mysql:host=localhost;dbname=u227071417_rp_central;charset=utf8mb4','u227071417_rp_central',$env['PLATFORM_DB_PASSWORD'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+    $GLOBALS['bdProbeCentralFactory']=static fn () => new PDO('mysql:host=localhost;dbname=u227071417_rp_central;charset=utf8mb4','u227071417_rp_central',$env['PLATFORM_DB_PASSWORD'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+    $central=($GLOBALS['bdProbeCentralFactory'])();
     $claim=bdJson($claimPath); bdAssert(($claim['domain']??'')==='retail-platform.dr-bike.shop','claim_domain_changed'); bdMarker($central,$claim['databases']['central']);
     $cipher=new Illuminate\Encryption\Encrypter(base64_decode(substr($env['APP_KEY'],7)),'AES-256-CBC');
     $store=bdRows($central,'SELECT * FROM stores WHERE id=?',[BD_STORE])[0]??null; bdAssert($store!==null,'store_missing');

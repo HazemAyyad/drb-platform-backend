@@ -50,6 +50,15 @@ function bdOwnerAccess(PDO $central,$cipher,array $claim,array $input,string $di
         throw $e;
     }
 }
+function bdProbeKeepalive(PDO &$central): void {
+    try { bdRows($central,'SELECT 1 AS probe_keepalive'); }
+    catch(PDOException $error) {
+        if(!in_array((int)($error->errorInfo[1]??0),[2006,2013],true))throw $error;
+        // Reconnect only the disposable probe metadata connection. Never retry a business write.
+        $central=($GLOBALS['bdProbeCentralFactory'])();
+        bdRows($central,'SELECT 1 AS probe_keepalive');
+    }
+}
 function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
     $GLOBALS['bdProbe']=['phase'=>'owner_session'];
     $session=bdUuid();$secret=bin2hex(random_bytes(32));$tokens=[];
@@ -118,7 +127,7 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
                 usleep(600000); // Honor the existing 120/minute tenant API limit.
                 // The long HTTPS sweep otherwise leaves this CLI connection idle
                 // until cleanup; keep it alive without touching business rows.
-                bdRows($central,'SELECT 1 AS probe_keepalive');
+                bdProbeKeepalive($central);
                 if($path==='/api/get/products/list' && $status===200 && ($payload['status']??null)==='success'
                     && filter_var($payload['products'][0]['product_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]])!==false)
                     $probeProduct=(int)$payload['products'][0]['product_id'];
@@ -130,6 +139,7 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
     } finally {
         $GLOBALS['bdProbe']=['phase'=>'owner_cleanup','completed'=>count($report['checks']??[]),
             'checks'=>$report['checks']??[]];
+        bdProbeKeepalive($central);
         foreach($tokens as $id)bdSql($central,'DELETE FROM platform_personal_access_tokens WHERE id=?',[$id]);
         bdSql($central,'DELETE FROM platform_sessions WHERE id=?',[$session]);
     }
