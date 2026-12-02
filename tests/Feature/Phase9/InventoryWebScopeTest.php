@@ -50,6 +50,8 @@ class InventoryWebScopeTest extends Phase8StorefrontTestCase
 
     public function test_portal_login_preserves_local_role_and_uses_per_shop_cookie_path(): void
     {
+        $this->get('/s/store-a/inventory/assets/portal.css')->assertOk()->assertHeader('Content-Type','text/css; charset=UTF-8');
+        $this->get('/s/store-a/inventory/assets/private.env')->assertNotFound();
         $this->get('/s/store-a/inventory/login')->assertOk()->assertHeader('X-Store-ID', $this->stores['a']->id);
         $result = $this->postJson('/s/store-a/inventory/login', ['email' => 'counter@example.test', 'password' => 'synthetic-only'])->assertOk()->assertJsonPath('redirect', url('/s/store-a/inventory'));
         $cookie = collect($result->headers->getCookies())->first(fn ($cookie) => str_starts_with($cookie->getName(), 'rp_inventory_'));

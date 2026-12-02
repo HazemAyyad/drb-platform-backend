@@ -5,6 +5,7 @@ use App\Http\Middleware\InventoryWebAccess;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix(config('platform.mode') === 'platform' ? 's/{slug}/inventory' : 'inventory')->where(['slug'=>'[a-z0-9][a-z0-9-]{0,79}'])->name('inventory-web.')->middleware(\App\Http\Middleware\InventoryWebParameters::class)->group(function () {
+    Route::get('assets/{file}', [\App\Services\Platform\InventoryWebScope::class,'asset'])->where('file','portal\\.css|workflow\\.css|portal\\.js');
     Route::get('login', [Portal::class, 'loginForm'])->name('login');
     Route::post('login', [Portal::class, 'login'])->middleware('throttle:20,1');
     Route::middleware(InventoryWebAccess::class)->group(function () {

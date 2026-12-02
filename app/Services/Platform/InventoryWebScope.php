@@ -99,6 +99,14 @@ return $value;
         }
     }
 
+    public function asset(Request $request,string $file)
+    {
+        abort_unless(config('platform.mode') === 'platform' && in_array($file,['portal.css','workflow.css','portal.js'],true),404);
+        $path=public_path('inventory-web/'.$file);
+        abort_unless(is_file($path) && !is_link($path),404);
+        return response()->file($path,['Content-Type'=>str_ends_with($file,'.css') ? 'text/css; charset=UTF-8' : 'application/javascript; charset=UTF-8','X-Content-Type-Options'=>'nosniff']);
+    }
+
     public function media(Request $request, string $reference)
     {
         $relative = base64_decode(strtr($reference, '-_', '+/'), true);
