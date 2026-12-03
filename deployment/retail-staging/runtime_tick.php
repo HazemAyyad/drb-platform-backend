@@ -8,7 +8,7 @@ use App\Tenancy\Runtime\TaskRuns;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 
-// Staging-only, bounded FCM runner. It never starts the legacy scheduler,
+// Staging-only, bounded FCM/Meta-read runner. It never starts the legacy scheduler,
 // a global queue worker, SMTP, Shiply, financial jobs or a database migration.
 ini_set('display_errors', '0');
 ini_set('log_errors', '0');
@@ -74,7 +74,7 @@ try {
     rtAssert(config('platform.mode') === 'platform' && config('platform_runtime.enabled')
         && config('platform_runtime.environment') === 'staging' && ! config('platform_runtime.external_delivery_enabled'), 'runtime_flags_require_review');
     $report = ['schema' => 1, 'service' => 'retail-runtime-push', 'environment' => 'staging', 'domain' => RT_DOMAIN,
-        'mode' => $execute ? 'run' : 'dry-run', 'identity_verified' => true, 'created_push_runs' => 0, 'processed_zip_stores' => 0, 'states' => [], 'finished_at' => gmdate(DATE_ATOM)];
+        'mode' => $execute ? 'run' : 'dry-run', 'identity_verified' => true, 'created_push_runs' => 0, 'processed_meta_stores' => 0, 'processed_zip_stores' => 0, 'states' => [], 'finished_at' => gmdate(DATE_ATOM)];
     if ($execute) {
         $lockPath = RT_ROOT.'/shared/retail-runtime-push.lock';
         rtAssert(! is_link($lockPath), 'runner_lock_linked');
@@ -82,6 +82,24 @@ try {
         rtAssert($lock !== false && flock($lock, LOCK_EX | LOCK_NB), 'runner_already_active');
         chmod($lockPath, 0600);
         $deadline = microtime(true) + 45;
+        // Only explicitly bound poll-mode pages. No webhook subscription changes,
+        // provider message sends, mail or original scheduler are made here.
+        foreach (RT_STORES as $id) {
+            if (microtime(true) >= $deadline) break;
+            $bound = DB::connection('platform')->table('platform_integration_connections')->where([
+                'store_id' => $id, 'environment' => 'staging', 'provider' => 'meta', 'enabled' => true,
+            ])->exists();
+            if (!$bound) continue;
+            try {
+                $settings = app(\App\Tenancy\Runtime\IntegrationConnections::class)->require($id, 'meta');
+                if (($settings['receive_mode'] ?? null) !== 'poll') continue;
+                $run = app(TaskRuns::class)->create($id, 'runtime.meta-poll', 'meta-poll:'.gmdate('Y-m-d\TH:i:00\Z'));
+                app(TaskRuns::class)->execute($id, $run->id);
+                $state = DB::connection('platform')->table('platform_task_runs')->where('id', $run->id)->value('status');
+                $report['states']['meta_'.$state] = ($report['states']['meta_'.$state] ?? 0) + 1;
+                if ($state === 'succeeded') $report['processed_meta_stores']++;
+            } catch (\Throwable) { $report['states']['meta_deferred'] = ($report['states']['meta_deferred'] ?? 0) + 1; }
+        }
         // Only user-requested tenant ZIP exports are processed here. No legacy
         // queue, financial schedules, mail or carrier delivery runs are enabled.
         config()->set('platform_runtime.external_delivery_enabled', true);

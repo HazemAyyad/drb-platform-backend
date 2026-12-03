@@ -50,7 +50,7 @@ def main():
    if current not in [before_shim,shim]: raise ValueError('retained_cron_entry_changed')
    if read(PRIVATE+'/shared/retail-runtime-push-'+before_hash+'.php')!=before: raise ValueError('runner_baseline_changed')
    if not args.apply:
-    print(json.dumps(dict(preview=True,cron_unchanged=True,runner_sha256=digest,allows=['runtime.push','owned-stock-zip'],database_mutations=False)));return
+    print(json.dumps(dict(preview=True,cron_unchanged=True,runner_sha256=digest,allows=['runtime.push','owned-stock-zip','bound-meta-poll'],database_mutations=False)));return
    try:
     if read(target)!=after: raise ValueError('pinned_runner_changed')
    except FileNotFoundError: write_new(sftp,target,after,0o600)

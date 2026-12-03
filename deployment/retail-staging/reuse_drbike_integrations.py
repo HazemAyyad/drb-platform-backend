@@ -18,9 +18,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release', required=True, type=Path)
     parser.add_argument('--apply-review')
+    parser.add_argument('--diagnose', action='store_true')
     args = parser.parse_args()
     if args.apply_review and not re.fullmatch('[a-f0-9]{64}', args.apply_review):
         raise ValueError('invalid_binding_review')
+    if args.apply_review and args.diagnose:
+        raise ValueError('one_binding_action_required')
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     validate_manifest(manifest)
     sources = {}
@@ -33,7 +36,7 @@ def main():
         raise ValueError('host_account_changed')
     operator = Path(__file__).with_suffix('.php').read_bytes()
     payload = dict(release=manifest, sources=sources,
-                   action='apply' if args.apply_review else 'preview', review=args.apply_review)
+                   action='diagnose' if args.diagnose else 'apply' if args.apply_review else 'preview', review=args.apply_review)
     envelope = dict(source=base64.b64encode(operator[5:]).decode(), payload=payload)
     import paramiko
     client = paramiko.SSHClient()

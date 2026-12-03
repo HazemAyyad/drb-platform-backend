@@ -13,7 +13,7 @@ function riJson(string $path): array {
 try {
     riAssert(PHP_SAPI === 'cli', 'cli_only'); umask(0077); ini_set('display_errors', '0'); ob_start();
     $input = $envelope['payload']; $manifest = $input['release']; $release = $manifest['private_release'] ?? '';
-    riAssert(in_array($input['action'] ?? '', ['preview', 'apply'], true), 'explicit_binding_action_required');
+    riAssert(in_array($input['action'] ?? '', ['preview', 'apply', 'diagnose'], true), 'explicit_binding_action_required');
     riAssert(preg_match('~^'.preg_quote(RI_ROOT, '~').'/releases/[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}-[a-f0-9]{8}$~D', $release) === 1 && realpath($release) === $release, 'release_scope_changed');
     riAssert(riJson($release.'/staging-release.json') === $manifest && riJson(RI_ROOT.'/shared/active-release.json')['release'] === basename($release), 'release_metadata_changed');
     foreach ($input['sources'] as $name => $hash) riAssert(hash_file('sha256', $release.'/'.$name) === $hash, 'reviewed_binding_source_changed');
@@ -53,6 +53,31 @@ try {
     if (!empty($original['INSTAGRAM_BUSINESS_ACCOUNT_ID'])) $settings['meta']['instagram_business_account_id'] = $original['INSTAGRAM_BUSINESS_ACCOUNT_ID'];
     $bindings = app(App\Tenancy\Runtime\IntegrationConnections::class);
     foreach ($settings as $provider => $values) $bindings->validate($provider, $values);
+    if ($input['action'] === 'diagnose') {
+        $bound = $bindings->require(RI_STORE, 'meta');
+        riAssert($bound === $settings['meta'], 'bound_meta_settings_changed');
+        $checks = [];
+        foreach (['account', 'instagram_account', 'facebook', 'instagram'] as $kind) {
+            if (str_starts_with($kind, 'instagram') && empty($bound['instagram_business_account_id'])) continue;
+            $account = in_array($kind, ['account', 'instagram_account'], true);
+            $id = $kind === 'instagram_account' ? $bound['instagram_business_account_id'] : $bound['page_id'];
+            $query = $account ? ['fields' => 'id'] : ['platform' => $kind === 'facebook' ? 'MESSENGER' : 'INSTAGRAM', 'fields' => 'id,participants,updated_time,messages.limit(1){id,message,created_time,from,to,attachments}', 'limit' => 1];
+            $path = $kind === 'account' ? 'me' : $id.($account ? '' : '/conversations');
+            try {
+                $response = Illuminate\Support\Facades\Http::withToken($bound['page_access_token'])->acceptJson()->connectTimeout(3)->timeout(8)->withoutRedirecting()
+                    ->get('https://graph.facebook.com/'.$bound['api_version'].'/'.$path, $query);
+                $ok = $response->successful() && strlen($response->body()) < 1048576;
+                if ($account) $ok = $ok && (string) $response->json('id') === $id;
+                else $ok = $ok && is_array($response->json('data'));
+                $code = $response->json('error.code');
+                $message = (string) $response->json('error.message', '');
+                $checks[$kind] = ['ok' => $ok, 'http_status' => $response->status(), 'provider_error_code' => is_int($code) ? $code : null,
+                    'needs_page_read_engagement' => str_contains($message, 'pages_read_engagement'),
+                    'unsupported_field' => str_contains($message, 'nonexisting field') || str_contains($message, 'Unknown field')];
+            } catch (Throwable) { $checks[$kind] = ['ok' => false, 'transport_failed' => true]; }
+        }
+        ob_end_clean(); echo json_encode(['action' => 'diagnose', 'store_id' => RI_STORE, 'checks' => $checks, 'provider_writes' => false, 'database_writes' => false, 'original_files_changed' => false], JSON_THROW_ON_ERROR).PHP_EOL; exit;
+    }
     $where = ['store_id' => RI_STORE, 'environment' => config('platform_runtime.environment')];
     $before = $central->table('platform_integration_connections')->where($where)->whereIn('provider', ['tuya', 'meta'])->orderBy('provider')->get()->map(fn ($row) => (array) $row)->all();
     // HMAC binds the private review to the source settings without exposing token hashes.
