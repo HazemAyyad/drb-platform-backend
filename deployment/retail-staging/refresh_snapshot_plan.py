@@ -20,9 +20,13 @@ FORBIDDEN={'u227071417_dr_bike','u227071417_rp_central','u227071417_rp_tamayoz',
 # injected blindly into source ERP rows. Person/product ID collisions halt merge.
 OVERLAY_TABLES=['online_store_listings','online_store_media_presentations','online_store_categories',
 'online_store_category_listing','online_store_customer_support_requests','online_store_customer_images',
-'employee_operation_requests','employee_push_outbox','employee_identity_outbox','platform_mail_outbox']
+'online_store_customer_cart_lines','online_store_customer_address_requests','online_store_customer_cancellations',
+'online_store_customer_review_requests','online_store_engagement_receipts','online_store_customer_cart_merges']
 STALE_TABLES=['personal_access_tokens','online_store_customer_sessions','online_store_customer_recovery',
-'online_store_customer_recovery_outbox','jobs','failed_jobs','sessions']
+'online_store_customer_recovery_outbox','jobs','failed_jobs','sessions','admin_device_tokens','notification_device_sounds']
+ARCHIVE_TABLES=['employee_operation_requests','employee_push_outbox','employee_identity_outbox','platform_mail_outbox']
+RECONCILE_TABLES=['social_contacts','social_conversations','social_messages','notification_sounds','notification_policies',
+'notification_templates','notification_policy_audits']
 
 def build(before,after,target):
  if not re.fullmatch(r'u227071417_rp_[a-z0-9_]{1,30}',target) or target in FORBIDDEN:
@@ -49,6 +53,9 @@ def build(before,after,target):
    media='Reuse immutable owned tenant media; copy only newly referenced missing files, never download the full archive.',
    branding='Retain platform branding, package IDs and shop names.',
    overlay_tables=OVERLAY_TABLES,stale_sessions_to_revoke=STALE_TABLES,
+   archive_without_replay=ARCHIVE_TABLES,reviewed_natural_key_merge=RECONCILE_TABLES,
+   filtered_app_settings=['platform_meta_poll_*'],
+   pending_outbox_gate='Stop ingestion/dispatch and resolve or explicitly archive pending delivery; never replay old financial receipts against a refreshed snapshot.',
    conflict_gate='Reject platform-created ERP rows or customers whose IDs conflict with the new source. Never replace financial history with an overlay.'),
   gates=['SQL source checksum and accepted statements only','Claimed empty independent target, original database denied',
    'Import and all selected-tenant migrations on the new target only','Compare all source row counts and numeric totals before overlays',

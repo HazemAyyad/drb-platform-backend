@@ -20,3 +20,9 @@ class FinalRefreshPlanTest(unittest.TestCase):
   with self.assertRaises(ValueError):refresh.build(old,new,'u227071417_rp_drbike_next')
   new=self.manifest('b');del new['tables']['products']
   with self.assertRaises(ValueError):refresh.build(old,new,'u227071417_rp_drbike_next')
+ def test_old_operation_receipts_are_archived_and_provider_state_is_reconciled(self):
+  plan=refresh.build(self.manifest('a'),self.manifest('b'),'u227071417_rp_drbike_next')['preservation']
+  self.assertNotIn('employee_operation_requests',plan['overlay_tables'])
+  self.assertIn('employee_operation_requests',plan['archive_without_replay'])
+  self.assertIn('social_messages',plan['reviewed_natural_key_merge'])
+  self.assertIn('admin_device_tokens',plan['stale_sessions_to_revoke'])
