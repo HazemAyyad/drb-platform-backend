@@ -12,6 +12,7 @@ try {
  ipAssert(ipJson($release.'/staging-release.json')===$manifest && ipJson($root.'/shared/active-release.json')['release']===basename($release),'release_metadata_changed');
  $allowed=['app/Services/Platform/InventoryWebScope.php','app/Http/Middleware/InventoryWebParameters.php','app/Http/Middleware/InventoryWebAccess.php','app/Http/Middleware/EnsureApplicationMode.php','app/Http/Controllers/InventoryWebController.php','routes/inventory-web.php','resources/views/inventory-web/login.blade.php','resources/views/inventory-web/index.blade.php','public/inventory-web/portal.css','public/inventory-web/workflow.css','public/inventory-web/portal.js','app/Services/StockImagesZipExportService.php','app/Tenancy/Runtime/OwnedShiplyGateway.php'];
  if($input['employee_compat_only']??false)$allowed=['app/Services/Platform/GeneralDataWorkspace.php','app/Services/Platform/EmployeePrivateMedia.php','app/Http/Controllers/API/SpecialTasks.php','app/Http/Controllers/API/TaskConversionController.php','app/Http/Controllers/API/SalesSettingsController.php','app/Services/Platform/EmployeeManagementWorkspace.php','app/Tenancy/TenantRuntime.php','app/Http/Controllers/API/EmployeePointsController.php','app/Http/Resources/EmployeePointsLogResource.php','app/Tenancy/Operations/TenantExecution.php','app/Services/Platform/InventoryWebScope.php','app/Services/Platform/SharedDebtStatement.php','app/Services/Platform/BoxesWorkspace.php','app/Http/Controllers/API/Deposits.php'];
+ if($input['integrations_only']??false)$allowed=['app/Http/Controllers/API/SmartHomeController.php', 'app/Services/Platform/SmartHomeWorkspace.php', 'app/Http/Controllers/API/SocialCenterController.php', 'app/Http/Middleware/EnsureApplicationMode.php', 'app/Services/Meta/MetaMessagingService.php', 'app/Services/Platform/EmployeeOperationsWorkspace.php', 'app/Services/Platform/EmployeePrivateMedia.php', 'app/Services/Platform/MetaMedia.php', 'app/Services/Platform/MetaRemoteMedia.php', 'app/Services/Platform/SocialWorkspace.php', 'app/Services/Social/LinkPreviewService.php', 'app/Tenancy/Runtime/IntegrationConnections.php', 'app/Tenancy/Runtime/TaskHandlers.php', 'app/Tenancy/Runtime/OwnedMetaTransport.php', 'app/Tenancy/Runtime/MetaConversationPoll.php', 'app/Tenancy/TenantRuntime.php', 'config/platform_runtime.php', 'routes/api.php'];
  $changes=[];
  foreach($input['files'] as $name=>$item){
   ipAssert(in_array($name,$allowed,true),'source_not_allowlisted'); $path=$release.'/'.$name;
@@ -33,7 +34,7 @@ try {
   }
   ipAtomic($backup.'/files.json',json_encode($hashes,JSON_THROW_ON_ERROR));
   // New services and assets before the global middleware that admits the portal.
-  $priority=fn($name)=>match($name){'app/Tenancy/Operations/TenantExecution.php'=>-1,'app/Http/Middleware/EnsureApplicationMode.php'=>2,'app/Tenancy/TenantRuntime.php'=>1,default=>0};
+  $priority=fn($name)=>match($name){'app/Tenancy/Operations/TenantExecution.php'=>-1,'routes/api.php'=>3,'app/Http/Middleware/EnsureApplicationMode.php'=>2,'app/Tenancy/TenantRuntime.php'=>1,default=>0};
   $names=array_keys($changes);usort($names,fn($a,$b)=>$priority($a)<=>$priority($b));
   foreach($names as $name){
    $path=$release.'/'.$name;$parent=dirname($path);if(!is_dir($parent))ipAssert(mkdir($parent,0700,true),'source_directory_failed');
@@ -42,7 +43,7 @@ try {
    ipAtomic($path,$changes[$name]['after']);$promoted[]=$name;
   }
   foreach($hashes as $name=>$hash)ipAssert(hash_file('sha256',$release.'/'.$name)===$hash,'promoted_integrity_failed');
-  $manifest['runtime_patches'][]=['revision'=>$input['revision'],'purpose'=>($input['employee_compat_only']??false)?'employee-compatibility-finishing':'inventory-portal-finishing','database_operations'=>false,'files'=>$hashes];
+  $manifest['runtime_patches'][]=['revision'=>$input['revision'],'purpose'=>($input['integrations_only']??false)?'owned-tuya-meta-integration':(($input['employee_compat_only']??false)?'employee-compatibility-finishing':'inventory-portal-finishing'),'database_operations'=>false,'files'=>$hashes];
   ipAtomic($release.'/staging-release.json',json_encode($manifest,JSON_PRETTY_PRINT|JSON_THROW_ON_ERROR));
  } catch(Throwable $error){
   foreach(array_reverse($promoted) as $name){if($changes[$name]['before']===null)unlink($release.'/'.$name);else ipAtomic($release.'/'.$name,$changes[$name]['before']);}
