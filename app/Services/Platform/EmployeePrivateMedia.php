@@ -22,14 +22,14 @@ final class EmployeePrivateMedia
 
     private array $created = [];
 
-    public const FOLDERS = ['DepositReceipts', 'EmployeePointsEvidence', 'SpecialTasksAdminImages', 'SpecialTasksAudio', 'SupSpecialTasksAdminImages', 'NoteAttachments','customerImages/ID','customerImages/License','sellerImages/ID','sellerImages/License','Projects/Images', 'Projects/PartnershipPapers', 'AssetsMedia/images', 'AssetsMedia/videos', 'Expenses/ExpensesMedia/images', 'Expenses/ExpensesMedia/videos',
+    public const FOLDERS = ['MetaRemote', 'SocialMessages', 'DepositReceipts', 'EmployeePointsEvidence', 'SpecialTasksAdminImages', 'SpecialTasksAudio', 'SupSpecialTasksAdminImages', 'NoteAttachments','customerImages/ID','customerImages/License','sellerImages/ID','sellerImages/License','Projects/Images', 'Projects/PartnershipPapers', 'AssetsMedia/images', 'AssetsMedia/videos', 'Expenses/ExpensesMedia/images', 'Expenses/ExpensesMedia/videos',
         'Expenses/InvoiceImages', 'DestructionsMedia/images', 'DestructionsMedia/videos', 'Pictures', 'Papers',
         'MaintenanceFiles', 'MaintenanceServiceMedia', 'IncomingCheckImages/front', 'IncomingCheckImages/back', 'OutgoingChecksImages', 'OutgoingChecksImages/back',
         'PurchaseEvidence', 'DebtsReceipts', 'EmployeeImages', 'EmployeeDocumetImages', 'EmployeeTasksImages', 'AdminEmployeeTasksImages',
         'EmployeeSubTasks/EmployeeImages', 'EmployeeSubTasks/AdminImages', 'employeeTasksAudio',
         'EmployeeSignatures/Originals', 'EmployeeSignatures/Processed', 'SalaryReceipts/SignatureOriginals', 'SalaryReceipts/Signatures', 'SupportAttachments', 'ImportedAssets', 'profit-sale-media', 'SalesOrderMedia', 'SalesOrderNotes', 'CustomerSupportImages', 'PublicProductImages', 'PublicProductVideos'];
 
-    private const FIELDS = ['employee_image', 'employee_img', 'admin_img', 'image', 'image_url', 'image_path',
+    private const FIELDS = ['profile_picture_url', 'media_url', 'employee_image', 'employee_img', 'admin_img', 'image', 'image_url', 'image_path',
         'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'document_img', 'document_image', 'url', 'path',
         'original_path', 'processed_path', 'employee_signature_path', 'employee_signature_original_path',
         'imageUrl', 'videoUrl', 'profile_image_path', 'ID_image', 'license_image', 'receipt_image', 'receipt_images',
@@ -101,6 +101,12 @@ final class EmployeePrivateMedia
     public function path(string $relative): string
     {
         $this->assertRelative($relative);
+        if (str_starts_with($relative, 'SocialMessages/')) {
+            return app(MetaMedia::class)->path($relative);
+        }
+        if (str_starts_with($relative, 'MetaRemote/')) {
+            return app(MetaRemoteMedia::class)->path($relative);
+        }
         if (str_starts_with($relative, 'PublicProductImages/') || str_starts_with($relative, 'PublicProductVideos/')) {
             return app(PublicProductImages::class)->path($relative);
         }
@@ -222,7 +228,8 @@ final class EmployeePrivateMedia
             if (! is_string($value) || ! in_array($field, self::FIELDS, true)) {
                 return $value;
             }
-            $relative = $imported->reference($value, $field) ?? app(PublicProductImages::class)->reference($value)
+            $relative = $imported->reference($value, $field) ?? app(PublicProductImages::class)->reference($value) ?? app(MetaMedia::class)->reference($value)
+                ?? app(MetaRemoteMedia::class)->reference($value)
                 ?? $this->relativeReference($value, $field, $container);
             if ($relative === null) {
                 return $value;

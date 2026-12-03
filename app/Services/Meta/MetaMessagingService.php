@@ -17,6 +17,10 @@ class MetaMessagingService
 {
     public function validateConfig(): void
     {
+        if (config('platform.mode') === 'platform') {
+            \App\Tenancy\Runtime\OwnedMetaTransport::settings();
+            return;
+        }
         $missing = collect([
             'META_PAGE_ACCESS_TOKEN' => config('meta_messaging.page_access_token'),
             'FACEBOOK_PAGE_ID' => config('meta_messaging.page_id'),
@@ -172,6 +176,9 @@ class MetaMessagingService
         ?int $adminId = null
     ): array {
         $this->validateConfig();
+        if (config('platform.mode') === 'platform') {
+            $url = app(\App\Services\Platform\MetaMedia::class)->fromReference($url);
+        }
 
         $payload = [
             'recipient' => ['id' => $conversation->contact->external_id],
@@ -295,7 +302,7 @@ class MetaMessagingService
         }
     }
 
-    public function saveIncoming(string $channel, array $event): ?SocialMessage
+    public function saveIncoming(string $channel, array $event, ?array $verifiedProfile = null, bool $historical = false): ?SocialMessage
     {
         $message = data_get($event, 'message');
         if (! is_array($message)) {
@@ -325,7 +332,7 @@ class MetaMessagingService
             return null;
         }
 
-        $profile = $this->readProfile($channel, $senderId);
+        $profile = $verifiedProfile ?? $this->readProfile($channel, $senderId);
         $contact = $this->findOrCreateContact($channel, $senderId, data_get($profile, 'name') ?: data_get($profile, 'username'), $profile);
         $conversation = $this->findOrCreateConversation($contact);
         $type = $this->messageType($message);
@@ -352,12 +359,12 @@ class MetaMessagingService
             'updated_at' => $timestamp,
         ]);
 
-        $conversation->update([
-            'last_message' => $body,
-            'last_message_at' => $timestamp,
-            'unread_count' => $conversation->unread_count + 1,
-        ]);
-        $contact->update(['last_message_at' => $timestamp]);
+        $latest = config('platform.mode') !== 'platform' || ! $conversation->last_message_at || $timestamp->gte($conversation->last_message_at);
+        $conversation->update(($latest ? ['last_message' => $body, 'last_message_at' => $timestamp] : [])
+            + ['unread_count' => $conversation->unread_count + ($historical ? 0 : 1)]);
+        if (config('platform.mode') !== 'platform' || ! $contact->last_message_at || $timestamp->gte($contact->last_message_at)) {
+            $contact->update(['last_message_at' => $timestamp]);
+        }
 
         return $saved;
     }
@@ -392,6 +399,10 @@ class MetaMessagingService
 
     private function senderId(string $channel): string
     {
+        if (config('platform.mode') === 'platform') {
+            $settings = \App\Tenancy\Runtime\OwnedMetaTransport::settings();
+            return $channel === 'instagram' ? (string) ($settings['instagram_business_account_id'] ?? '') : $settings['page_id'];
+        }
         return $channel === 'instagram'
             ? (string) config('meta_messaging.instagram_business_account_id')
             : (string) config('meta_messaging.page_id');
@@ -399,6 +410,7 @@ class MetaMessagingService
 
     private function client()
     {
+        if (config('platform.mode') === 'platform') return app(\App\Tenancy\Runtime\OwnedMetaTransport::class);
         return Http::withToken(config('meta_messaging.page_access_token'))
             ->acceptJson()
             ->asJson()
@@ -407,6 +419,7 @@ class MetaMessagingService
 
     private function profileClient()
     {
+        if (config('platform.mode') === 'platform') return app(\App\Tenancy\Runtime\OwnedMetaTransport::class);
         return Http::withToken(config('meta_messaging.page_access_token'))
             ->acceptJson()
             ->timeout(min((int) config('meta_messaging.timeout', 20), 4));
@@ -414,6 +427,7 @@ class MetaMessagingService
 
     private function endpoint(string $path): string
     {
+        if (config('platform.mode') === 'platform') return \App\Tenancy\Runtime\OwnedMetaTransport::endpoint($path);
         return sprintf(
             'https://graph.facebook.com/%s/%s',
             trim(config('meta_messaging.api_version'), '/'),
@@ -423,6 +437,7 @@ class MetaMessagingService
 
     private function sendEndpoint(string $channel): string
     {
+        if (config('platform.mode') === 'platform') return $this->endpoint(\App\Tenancy\Runtime\OwnedMetaTransport::settings()['page_id'].'/messages');
         return $this->endpoint(config('meta_messaging.page_id').'/messages');
     }
 
@@ -439,6 +454,7 @@ class MetaMessagingService
 
     private function storePublicMedia(UploadedFile $file): string
     {
+        if (config('platform.mode') === 'platform') return app(\App\Services\Platform\MetaMedia::class)->upload($file);
         $directory = public_path('social-messages');
         if (! is_dir($directory)) {
             mkdir($directory, 0755, true);

@@ -77,6 +77,9 @@ final class EmployeeOperationsWorkspace
 
     public static function action(Request $request): ?string
     {
+        if (($social = SocialWorkspace::definition($request)) !== null) {
+            return $social ? 'social_write' : 'social_read';
+        }
         if ($smart = SmartHomeWorkspace::definition($request)) {
             return $smart['write'] ? 'smart_home_write' : 'smart_home_read';
         }
@@ -226,6 +229,10 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
+        if (in_array($action, ['social_read', 'social_write'], true)) {
+            app(SocialWorkspace::class)->authorize($request);
+            return;
+        }
         if (in_array($action, ['smart_home_read', 'smart_home_write'], true)) {
             app(SmartHomeWorkspace::class)->authorize($request);
             return;

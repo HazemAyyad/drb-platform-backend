@@ -68,13 +68,17 @@ class LinkPreviewService
     private function fetch(string $url): array
     {
         for ($redirects = 0; $redirects < 4; $redirects++) {
+            $host = (string) parse_url($url, PHP_URL_HOST);
+            $address = $this->publicAddresses($host)[0];
+            $port = (int) (parse_url($url, PHP_URL_PORT) ?: (parse_url($url, PHP_URL_SCHEME) === 'https' ? 443 : 80));
             $response = Http::connectTimeout(3)
                 ->timeout(7)
                 ->withHeaders([
                     'Accept' => 'text/html,application/xhtml+xml',
                     'User-Agent' => 'DoctorBike-LinkPreview/1.0',
                 ])
-                ->withOptions(['allow_redirects' => false, 'stream' => true])
+                ->withOptions(['allow_redirects' => false, 'stream' => true,
+                    'curl' => [CURLOPT_RESOLVE => [$host.':'.$port.':'.$address]]])
                 ->get($url);
 
             if (in_array($response->status(), [301, 302, 303, 307, 308], true)) {
@@ -116,6 +120,13 @@ class LinkPreviewService
             throw ValidationException::withMessages(['url' => 'الرابط غير صالح للمعاينة.']);
         }
 
+        $this->publicAddresses($host);
+
+        return $url;
+    }
+
+    private function publicAddresses(string $host): array
+    {
         $addresses = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
         if ($addresses === []) {
             throw ValidationException::withMessages(['url' => 'تعذر التحقق من نطاق الرابط.']);
@@ -126,7 +137,7 @@ class LinkPreviewService
             }
         }
 
-        return $url;
+        return $addresses;
     }
 
     private function absoluteUrl(string $base, string $value): string

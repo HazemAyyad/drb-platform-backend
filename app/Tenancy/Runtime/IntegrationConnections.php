@@ -80,12 +80,22 @@ final class IntegrationConnections
             'sms' => ['account_sid', 'auth_token', 'from'],
             default => throw new OperationFailed('invalid_integration_provider'),
         };
-        $optional = $provider === 'tuya' ? ['uid_logins', 'country_code'] : [];
+        $optional = match ($provider) {
+            'tuya' => ['uid_logins', 'country_code'],
+            'meta' => ['instagram_business_account_id', 'api_version', 'receive_mode', 'app_mode', 'app_published'],
+            default => [],
+        };
         if (array_diff(array_keys($settings), [...$keys, ...$optional]) || array_diff($keys, array_keys($settings))) {
             throw new OperationFailed('invalid_integration_settings');
         }
         foreach ($settings as $key => $value) {
-            if ($provider === 'tuya' && $key === 'uid_logins') {
+            if ($provider === 'meta' && $key === 'app_published') {
+                if (! is_bool($value)) throw new OperationFailed('invalid_meta_account_settings');
+                continue;
+            } elseif ($provider === 'meta' && $key === 'app_secret' && $value === '' && ($settings['receive_mode'] ?? null) === 'poll') {
+                // Polling authenticates with the page token; an unsigned webhook stays closed.
+                continue;
+            } elseif ($provider === 'tuya' && $key === 'uid_logins') {
                 if (! is_array($value) || count($value) > 1000) {
                     throw new OperationFailed('invalid_tuya_uid_bindings');
                 }
@@ -124,6 +134,13 @@ final class IntegrationConnections
         }
         if ($provider === 'shiply' && ! in_array($settings['mode'], ['test', 'live'], true)) {
             throw new OperationFailed('invalid_shiply_mode');
+        }
+        if ($provider === 'meta' && (! preg_match('/^[0-9]{1,64}$/D', $settings['page_id'])
+            || isset($settings['instagram_business_account_id']) && ! preg_match('/^[0-9]{1,64}$/D', $settings['instagram_business_account_id'])
+            || isset($settings['api_version']) && ! preg_match('/^v[0-9]{1,3}\.[0-9]{1,2}$/D', $settings['api_version'])
+            || isset($settings['receive_mode']) && ! in_array($settings['receive_mode'], ['webhook', 'poll'], true)
+            || isset($settings['app_mode']) && ! in_array($settings['app_mode'], ['development', 'live'], true))) {
+            throw new OperationFailed('invalid_meta_account_settings');
         }
     }
 }

@@ -15,6 +15,12 @@ class EnsureApplicationMode
 {
     public function handle(Request $request, Closure $next): Response
     {
+        if (config('platform.mode') === 'platform' && in_array($request->method(), ['GET', 'HEAD'], true)
+            && preg_match('~^s/([a-z0-9][a-z0-9-]{0,79})/meta-media/([a-f0-9]{64}\.[a-z0-9]{2,5})/([0-9]{10,11})/([a-f0-9]{64})$~D', $request->path(), $media)) {
+            PlatformDatabase::assertConfigured();
+            app(\App\Tenancy\PlatformConnectionWarmup::class)->connect();
+            return app(\App\Services\Platform\MetaMedia::class)->show($request, $media[1], $media[2], (int) $media[3], $media[4]);
+        }
         if(config('platform.mode') === 'platform' && preg_match('~^s/([a-z0-9][a-z0-9-]{0,79})/inventory(?:/|$)~D',$request->path(),$portal)) {
             PlatformDatabase::assertConfigured();
             return app(\App\Services\Platform\InventoryWebScope::class)->handle($request,$portal[1],$next);

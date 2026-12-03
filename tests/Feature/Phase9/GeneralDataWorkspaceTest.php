@@ -239,5 +239,122 @@ class GeneralDataWorkspaceTest extends Phase8StorefrontTestCase
         $other = $this->getJson('/api/smart-home/tuya-user', ['Authorization' => 'Bearer '.$this->tokens['b'], 'X-Store-ID' => $this->stores['b']->id])->assertOk();
         $this->assertStringStartsWith('rp_', $other->json('tuya_user.uid_login.uid'));
         $this->assertNotSame($login->json('tuya_user.uid_login.password'), $other->json('tuya_user.uid_login.password'));
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            User::forceCreate(['id' => 2, 'name' => 'Synthetic device employee', 'email' => 'device-staff@example.test', 'type' => 'employee', 'password' => 'unused']);
+            DB::table('employee_details')->insert(['id' => 1, 'user_id' => 2, 'is_suspended' => false]);
+            DB::table('permissions')->insert(['id' => 1, 'name' => 'Synthetic devices', 'name_en' => 'Smart Home']);
+            DB::table('employee_permissions')->insert(['employee_id' => 1, 'permission_id' => 1]);
+        });
+        $this->memberships['a']->update(['role' => 'employee', 'tenant_user_id' => 2]);
+        $this->tokens['a'] = app(StoreTokenIssuer::class)->issue($this->owner, $this->memberships['a']);
+        $this->operation('smart-home/homes', [], '', 'GET')->assertJsonCount(0, 'homes');
+        $this->operation('smart-home/homes', ['name' => 'Forbidden employee home'])->assertForbidden();
+        $this->anchors['a']->exec('INSERT INTO smart_home_employee_permissions(smart_home_id,employee_id,can_view,can_control,can_schedule) VALUES('.(int) $home.',1,1,0,0)');
+        $this->operation('smart-home/homes', [], '', 'GET')->assertJsonCount(1, 'homes');
+        $this->operation('smart-home/tuya-user', [], '', 'GET')->assertJsonPath('tuya_user.uid_login.uid', 'doctorbike_user_1');
+    }
+
+    public function test_meta_media_capability_is_stable_private_and_cannot_cross_shops(): void
+    {
+        foreach ($this->stores as $store) {
+            app(\App\Tenancy\Runtime\IntegrationConnections::class)->save($store->id, 'meta', [
+                'page_id' => '111', 'page_access_token' => 'synthetic-page-token', 'app_secret' => '',
+                'verify_token' => 'synthetic-verify', 'receive_mode' => 'poll'], true);
+        }
+        $request = \Illuminate\Http\Request::create('/api/social/conversations/facebook/1/send-media', 'POST');
+        $request->headers->set('X-Operation-ID', (string) Str::uuid());
+        $this->app->instance('request', $request);
+        $file = UploadedFile::fake()->image('private.png', 4, 4);
+        $first = app(TenantExecution::class)->run($this->stores['a'], fn () => app(\App\Services\Platform\MetaMedia::class)->upload($file));
+        $retry = app(TenantExecution::class)->run($this->stores['a'], fn () => app(\App\Services\Platform\MetaMedia::class)->upload($file));
+        $this->assertSame($first, $retry);
+        $this->assertStringNotContainsString('rtp_', $first);
+        app(TenantExecution::class)->run($this->stores['b'], fn () => app(\App\Services\Platform\MetaMedia::class)->upload($file));
+        $this->flushHeaders();
+        $this->get($first)->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->get(str_replace('/'.$this->stores['a']->slug.'/', '/'.$this->stores['b']->slug.'/', $first))->assertNotFound();
+        $this->get($first, ['Authorization' => 'Bearer synthetic-legacy-token'])->assertNotFound();
+        $this->flushHeaders();
+        \App\Models\Platform\Subscription::whereIn('store_id', array_map(fn ($store) => $store->id, $this->stores))->update(['ends_at' => now()->addYear()->toDateString()]);
+        $this->travel(2)->days();
+        $this->get($first)->assertNotFound();
+        $this->assertFalse(app(\App\Tenancy\TenantContext::class)->active());
+    }
+
+    public function test_social_api_keeps_history_and_replies_in_this_shop_and_enforces_channel_permissions(): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::connection('platform')->hasTable('platform_provider_calls')) {
+            (require database_path('platform-migrations/2026_12_02_000002_create_platform_provider_calls.php'))->up();
+        }
+        config()->set('platform_runtime.meta_writes_enabled', true);
+        foreach ($this->stores as $key => $store) {
+            app(\App\Tenancy\Runtime\IntegrationConnections::class)->save($store->id, 'meta', [
+                'page_id' => $key === 'a' ? '111' : '333', 'instagram_business_account_id' => $key === 'a' ? '222' : '444',
+                'page_access_token' => 'synthetic-meta-'.$key, 'app_secret' => '', 'verify_token' => 'synthetic-verify',
+                'receive_mode' => 'poll', 'app_mode' => 'live', 'app_published' => true], true);
+            app(TenantExecution::class)->run($store, function () use ($key) {
+                $contact = \App\Models\SocialContact::create(['channel' => 'facebook', 'external_id' => $key === 'a' ? '99' : '88', 'name' => 'Synthetic contact '.$key]);
+                $conversation = \App\Models\SocialConversation::create(['social_contact_id' => $contact->id, 'channel' => 'facebook', 'status' => 'open', 'last_message_at' => now()]);
+                \App\Models\SocialMessage::create(['social_conversation_id' => $conversation->id, 'social_contact_id' => $contact->id, 'channel' => 'facebook',
+                    'external_sender_id' => $contact->external_id, 'direction' => 'inbound', 'message_type' => 'text', 'body' => 'Synthetic inbound '.$key,
+                    'status' => 'received', 'meta_message_id' => $key.'-incoming', 'created_at' => now()->subMinute()]);
+            });
+        }
+        \Illuminate\Support\Facades\Http::fake(fn () => \Illuminate\Support\Facades\Http::response(['message_id' => 'synthetic-ack'], 200));
+        $this->operation('social/dashboard', [], '', 'GET')->assertJsonPath('dashboard.total_conversations', 1);
+        $this->operation('social/products', [], '', 'GET')->assertJsonPath('status', 'success');
+        $this->operation('social/link-preview', ['url' => 'http://127.0.0.1/private'], '', 'GET')->assertUnprocessable();
+        $this->operation('social/conversations', [], '', 'GET')->assertJsonPath('status', 'success');
+        $this->operation('social/conversations/facebook/1', [], '', 'GET')->assertJsonPath('meta_app_status.published', true);
+        $key = (string) Str::uuid();
+        $this->operation('social/conversations/facebook/1/send', ['message' => 'Synthetic reply'], $key)->assertJsonPath('status', 'success');
+        $this->operation('social/conversations/facebook/1/send', ['message' => 'Synthetic reply'], $key)->assertJsonPath('status', 'success');
+        \Illuminate\Support\Facades\Http::assertSentCount(1);
+        $this->assertSame(2, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM social_messages')->fetchColumn());
+        $this->assertSame(1, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM social_messages')->fetchColumn());
+        $this->operation('social/conversations', ['channel' => 'whatsapp'], '', 'GET')->assertForbidden();
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            User::forceCreate(['id' => 2, 'name' => 'Synthetic social employee', 'email' => 'social-staff@example.test', 'type' => 'employee', 'password' => 'unused']);
+            DB::table('employee_details')->insert(['id' => 1, 'user_id' => 2, 'is_suspended' => false]);
+            DB::table('permissions')->insert([['id' => 1, 'name' => 'Messages', 'name_en' => 'Messages Section'], ['id' => 2, 'name' => 'Instagram', 'name_en' => 'Social Center Instagram']]);
+            DB::table('employee_permissions')->insert([['employee_id' => 1, 'permission_id' => 1], ['employee_id' => 1, 'permission_id' => 2]]);
+        });
+        $this->memberships['a']->update(['role' => 'employee', 'tenant_user_id' => 2]);
+        $this->tokens['a'] = app(StoreTokenIssuer::class)->issue($this->owner, $this->memberships['a']);
+        $this->operation('social/dashboard', [], '', 'GET')->assertJsonPath('dashboard.total_conversations', 0);
+        $this->operation('social/conversations/facebook/1', [], '', 'GET')->assertForbidden();
+        $this->operation('social/conversations/facebook/1/send', ['message' => 'Forbidden'])->assertForbidden();
+    }
+
+    public function test_meta_cdn_cache_does_not_send_tokens_or_reuse_another_shop_file(): void
+    {
+        $remote = \Mockery::mock(\App\Services\Platform\MetaRemoteMedia::class)->makePartial()->shouldAllowMockingProtectedMethods();
+        $remote->shouldReceive('publicAddresses')->andReturn(['8.8.8.8']);
+        $this->app->instance(\App\Services\Platform\MetaRemoteMedia::class, $remote);
+        $image = UploadedFile::fake()->image('synthetic.png', 4, 4);
+        $bytes = file_get_contents($image->getRealPath());
+        \Illuminate\Support\Facades\Http::fake(fn () => \Illuminate\Support\Facades\Http::response($bytes, 200, ['Content-Type' => 'image/png']));
+        $reference = app(TenantExecution::class)->run($this->stores['a'], fn () => $remote->reference('https://lookaside.fbsbx.com/synthetic-media?signature=synthetic'));
+        $path = app(TenantExecution::class)->run($this->stores['a'], fn () => $remote->path($reference));
+        $this->assertSame(hash('sha256', $bytes), hash_file('sha256', $path));
+        $this->assertSame($path, app(TenantExecution::class)->run($this->stores['a'], fn () => $remote->path($reference)));
+        \Illuminate\Support\Facades\Http::assertSentCount(1);
+        \Illuminate\Support\Facades\Http::assertSent(fn ($request) => ! $request->hasHeader('Authorization'));
+        try {
+            app(TenantExecution::class)->run($this->stores['b'], fn () => $remote->path($reference));
+            $this->fail('A cached CDN URL must stay in its own shop.');
+        } catch (\App\Tenancy\Operations\OperationFailed $error) {
+            $this->assertSame('meta_remote_unavailable', $error->getMessage());
+        }
+        foreach (['http://lookaside.fbsbx.com/file', 'https://lookaside.fbsbx.com.evil.test/file', 'https://lookaside.fbsbx.com@127.0.0.1/file', 'https://127.0.0.1/file'] as $url) {
+            $this->assertNull(app(TenantExecution::class)->run($this->stores['a'], fn () => $remote->reference($url)));
+        }
+        file_put_contents($path, 'tampered');
+        try {
+            app(TenantExecution::class)->run($this->stores['a'], fn () => $remote->path($reference));
+            $this->fail('A changed cached file must not be returned.');
+        } catch (\App\Tenancy\Operations\OperationFailed $error) {
+            $this->assertSame('meta_remote_integrity_failed', $error->getMessage());
+        }
     }
 }

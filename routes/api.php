@@ -1393,6 +1393,7 @@ Route::group(['middleware'=>['auth:sanctum','check.permission:Manage Purchases,P
 Route::group(['middleware'=>['auth:sanctum','check.permission:Messages Section','refresh.token.expiry']] , function() {
     // Social Center — unified inbox for WhatsApp, Facebook, and Instagram.
     Route::get('/social/dashboard', [SocialCenterController::class, 'dashboard']);
+    Route::get('/social/products', [WhatsAppController::class, 'products']);
     Route::get('/social/link-preview', [SocialCenterController::class, 'linkPreview'])
         ->middleware('throttle:30,1');
     Route::get('/social/conversations', [SocialCenterController::class, 'conversations']);

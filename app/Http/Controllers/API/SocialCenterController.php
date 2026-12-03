@@ -23,6 +23,20 @@ class SocialCenterController extends Controller
 {
     public function dashboard()
     {
+        if (config('platform.mode') === 'platform') {
+            $channels = $this->allowedChannels(request());
+            $conversations = SocialConversation::whereIn('channel', $channels);
+            $messages = SocialMessage::whereIn('channel', $channels)->whereDate('created_at', today());
+            return $this->ok([
+                'total_contacts' => \App\Models\SocialContact::whereIn('channel', $channels)->count(),
+                'total_conversations' => (clone $conversations)->count(),
+                'open_conversations' => (clone $conversations)->where('status', 'open')->count(),
+                'unread_conversations' => (clone $conversations)->where('unread_count', '>', 0)->count(),
+                'messages_today' => (clone $messages)->count(),
+                'failed_messages_today' => (clone $messages)->where('status', 'failed')->count(),
+                'channel_stats' => array_map(fn ($channel) => $this->channelStats($channel), $channels),
+            ], 'dashboard');
+        }
         return $this->ok([
             'total_contacts' => $this->activeWhatsAppConversations()->distinct()->count('whatsapp_contact_id')
                 + DB::table('social_contacts')->count(),
@@ -202,7 +216,7 @@ class SocialCenterController extends Controller
         } catch (ValidationException $e) {
             throw $e;
         } catch (\Throwable $e) {
-            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 422);
+            return response()->json(\App\Services\Platform\SocialWorkspace::failure($e), 422);
         }
     }
 
@@ -412,7 +426,7 @@ class SocialCenterController extends Controller
         } catch (ValidationException $e) {
             throw $e;
         } catch (\Throwable $e) {
-            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 422);
+            return response()->json(\App\Services\Platform\SocialWorkspace::failure($e), 422);
         }
     }
 
@@ -465,7 +479,7 @@ class SocialCenterController extends Controller
         } catch (ValidationException $e) {
             throw $e;
         } catch (\Throwable $e) {
-            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 422);
+            return response()->json(\App\Services\Platform\SocialWorkspace::failure($e), 422);
         }
     }
 
@@ -503,7 +517,7 @@ class SocialCenterController extends Controller
         } catch (ValidationException $e) {
             throw $e;
         } catch (\Throwable $e) {
-            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 422);
+            return response()->json(\App\Services\Platform\SocialWorkspace::failure($e), 422);
         }
     }
 
@@ -1215,8 +1229,13 @@ class SocialCenterController extends Controller
 
     private function allowedChannels(Request $request): array
     {
+        $enabled = ['whatsapp', 'facebook', 'instagram'];
+        if (config('platform.mode') === 'platform') {
+            $settings = \App\Tenancy\Runtime\OwnedMetaTransport::settings();
+            $enabled = empty($settings['instagram_business_account_id']) ? ['facebook'] : ['facebook', 'instagram'];
+        }
         if ($request->user()?->type === 'admin') {
-            return ['whatsapp', 'facebook', 'instagram'];
+            return $enabled;
         }
 
         $permissionNames = $request->user()?->employee?->permissions()
@@ -1234,7 +1253,7 @@ class SocialCenterController extends Controller
             'Social Center WhatsApp' => 'whatsapp',
             'Social Center Facebook' => 'facebook',
             'Social Center Instagram' => 'instagram',
-        ])->only($permissionNames)->values()->all();
+        ])->only($permissionNames)->filter(fn ($channel) => in_array($channel, $enabled, true))->values()->all();
     }
 
     private function authorizeChannel(Request $request, string $channel): void
@@ -1244,8 +1263,9 @@ class SocialCenterController extends Controller
 
     private function metaAppStatus(): array
     {
-        $published = (bool) config('meta_messaging.app_published', false);
-        $mode = (string) config('meta_messaging.app_mode', $published ? 'live' : 'development');
+        $settings = config('platform.mode') === 'platform' ? \App\Tenancy\Runtime\OwnedMetaTransport::settings() : [];
+        $published = (bool) ($settings['app_published'] ?? config('meta_messaging.app_published', false));
+        $mode = (string) ($settings['app_mode'] ?? config('meta_messaging.app_mode', $published ? 'live' : 'development'));
 
         return [
             'published' => $published,
