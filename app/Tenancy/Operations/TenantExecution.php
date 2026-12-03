@@ -14,12 +14,27 @@ final class TenantExecution
 {
     public function run(Store $store, Closure $callback): mixed
     {
+        return $this->execute($store, $callback, null);
+    }
+
+    /** For slug-resolved web handlers with their own session/capability authorization. */
+    public function runStorefront(Store $store, Closure $callback, bool $readOnly = true): mixed
+    {
+        return $this->execute($store, $callback, $readOnly);
+    }
+
+    private function execute(Store $store, Closure $callback, ?bool $storefrontReadOnly): mixed
+    {
         $context = app(TenantContext::class);
         $original = DB::getDefaultConnection();
         $guard = Auth::getDefaultDriver();
         $locale = app()->getLocale();
         $log = Log::sharedContext();
-        $context->activateOperation($store);
+        if ($storefrontReadOnly === null) {
+            $context->activateOperation($store);
+        } else {
+            $context->activateStorefront($store, $storefrontReadOnly);
+        }
         try {
             Auth::forgetGuards();
             Log::shareContext(['store_uuid' => $store->id, 'organization_uuid' => $store->organization_id]);

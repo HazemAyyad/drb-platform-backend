@@ -40,7 +40,7 @@ final class InventoryWebScope
             app()->forgetInstance('session.store');
             URL::defaults(['slug' => $slug]);
 
-            return app(StoreOperationLock::class)->run($store->id, fn () => app(TenantExecution::class)->run($store, function ($db) use ($request, $next, $store) {
+            return app(StoreOperationLock::class)->run($store->id, fn () => app(TenantExecution::class)->runStorefront($store, function ($db) use ($request, $next, $store) {
                 $db->beginTransaction();
                 $committed = false;
                 try {
@@ -88,7 +88,7 @@ return $value;
                     }
                     app(EmployeePrivateMedia::class)->finish($committed);
                 }
-            }));
+            }, readOnly: false));
         } finally {
             app('session')->forgetDrivers();
             app()->forgetInstance('session.store');

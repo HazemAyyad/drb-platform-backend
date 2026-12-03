@@ -21,7 +21,7 @@ final class SharedDebtStatement
         abort_if($request->hasHeader('X-Store-ID') && $request->header('X-Store-ID') !== $store->id, 404);
         app(StoreResolver::class)->requireStore($store);
 
-        return app(StoreOperationLock::class)->run($store->id, fn () => app(TenantExecution::class)->run($store, function () use ($token) {
+        return app(StoreOperationLock::class)->run($store->id, fn () => app(TenantExecution::class)->runStorefront($store, function () use ($token) {
             // Render while the tenant connection/cache namespace is active.
             // The legacy URL stays closed; this capability exists only in this shop.
             $view = app(DebtLedgerShareWebController::class)->show($token);

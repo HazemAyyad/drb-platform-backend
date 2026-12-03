@@ -81,4 +81,25 @@ class InventoryWebScopeTest extends Phase8StorefrontTestCase
         $this->postJson('/s/store-a/inventory/sessions', ['name' => 'Forbidden session'])->assertStatus(401);
         $this->postJson('/api/me', [], ['Authorization' => 'Bearer 10|legacy-inventory'])->assertUnauthorized();
     }
+
+    public function test_web_requests_do_not_use_console_operation_privileges(): void
+    {
+        $console = new \ReflectionProperty($this->app, 'isRunningInConsole');
+        $console->setValue($this->app, false);
+        try {
+            $this->assertFalse($this->app->runningInConsole());
+            try {
+                app(TenantExecution::class)->run($this->stores['a'], fn () => null);
+                $this->fail('Unprivileged HTTP must not activate a console operation.');
+            } catch (\LogicException $expected) {
+                $this->assertSame('An isolated console operation is required.', $expected->getMessage());
+            }
+            $this->get('/s/store-a/inventory/login')->assertOk()->assertHeader('X-Store-ID', $this->stores['a']->id);
+            $this->get('/s/store-a/inventory/assets/portal.css')->assertOk();
+            $this->get('/s/store-a/debt-statement/'.Str::uuid())->assertNotFound();
+            $this->assertFalse(app(\App\Tenancy\TenantContext::class)->active());
+        } finally {
+            $console->setValue($this->app, true);
+        }
+    }
 }

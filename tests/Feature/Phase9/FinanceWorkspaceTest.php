@@ -135,6 +135,9 @@ class FinanceWorkspaceTest extends Phase8StorefrontTestCase
         $url = $this->operation('debt-ledger/person/share-link', ['customer_id' => 1, 'currency' => 'شيكل'])
             ->assertJsonPath('status', 'success')->json('share_url');
         $this->assertStringContainsString('/s/'.$this->stores['a']->slug.'/debt-statement/', $url);
+        $console = new \ReflectionProperty($this->app, 'isRunningInConsole');
+        $console->setValue($this->app, false);
+        try {
         $this->flushHeaders();
         $this->get($url)->assertOk()->assertSee('Synthetic customer')->assertSee($this->stores['a']->name)
             ->assertHeader('Referrer-Policy', 'no-referrer')->assertHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -143,5 +146,8 @@ class FinanceWorkspaceTest extends Phase8StorefrontTestCase
         $this->travel(91)->days();
         $this->get($url)->assertNotFound();
         $this->assertFalse(app(TenantContext::class)->active());
+        } finally {
+            $console->setValue($this->app, true);
+        }
     }
 }
