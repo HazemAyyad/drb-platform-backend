@@ -16,11 +16,13 @@ def main():
  p=argparse.ArgumentParser(description=__doc__)
  p.add_argument('--release',required=True,type=Path)
  p.add_argument('--before-revision',required=True)
+ p.add_argument('--before-line-endings',choices=['git','crlf'],default='git')
  p.add_argument('--apply',action='store_true')
  args=p.parse_args()
  if not re.fullmatch('[a-f0-9]{40}',args.before_revision): raise ValueError('explicit_runner_baseline_required')
  root=Path(__file__).resolve().parents[2]
  original=subprocess.check_output(['git','show',args.before_revision+':deployment/retail-staging/runtime_tick.php'],cwd=root)
+ if args.before_line_endings=='crlf': original=original.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')
  old=b"'doctor_bike_preview' => 'u227071417_rp_bike'"
  new=b"'doctor_bike_preview' => 'u227071417_rp_drbike_new'"
  if original.count(old)!=1: raise ValueError('runner_database_baseline_changed')
@@ -76,4 +78,5 @@ def main():
 if __name__=='__main__':
  try: main()
  except Exception as error:
-  print(json.dumps(dict(error='bounded_runner_update_failed',type=type(error).__name__)));sys.exit(3)
+  code=str(error) if isinstance(error,ValueError) and re.fullmatch('[a-z_]{1,90}',str(error)) else 'bounded_runner_update_failed'
+  print(json.dumps(dict(error=code,type=type(error).__name__)));sys.exit(3)
