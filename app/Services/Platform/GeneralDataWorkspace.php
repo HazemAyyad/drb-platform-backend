@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 final class GeneralDataWorkspace
 {
     public const ROUTES = [
+        'POST api/add/deposit' => ['Sales'],
         'GET api/sales/settings' => ['Sales Settings'],
         'PUT api/sales/settings' => ['Sales Settings'],
         'GET api/completed/special/tasks' => ['Special Tasks'],
@@ -89,6 +90,6 @@ final class GeneralDataWorkspace
 
     public static function upload(Request $request): bool
     {
-        return $request->isMethod('POST') && in_array($request->path(), ['api/create/person', 'api/edit/person', 'api/admin/category/store', 'api/admin/category/update', 'api/admin/subcategory/store', 'api/admin/subcategory/update'], true);
+        return $request->isMethod('POST') && in_array($request->path(), ['api/add/deposit', 'api/create/person', 'api/edit/person', 'api/admin/category/store', 'api/admin/category/update', 'api/admin/subcategory/store', 'api/admin/subcategory/update'], true);
     }
 }

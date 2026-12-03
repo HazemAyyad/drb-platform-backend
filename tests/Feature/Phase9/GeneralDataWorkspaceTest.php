@@ -199,4 +199,22 @@ class GeneralDataWorkspaceTest extends Phase8StorefrontTestCase
         $this->flushHeaders();
         $this->get(str_replace($this->stores['a']->id, $this->stores['b']->id, $url))->assertNotFound();
     }
+
+    public function test_deposit_registration_keeps_receipts_private_and_cannot_repeat(): void
+    {
+        $key = (string) Str::uuid();
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $this->flushHeaders();
+            $this->call('POST', '/api/add/deposit', ['deposit_way' => 'cash', 'customer_id' => 1, 'box_id' => 1, 'total' => 25], [],
+                ['receipt_image' => UploadedFile::fake()->image('receipt.png', 4, 4)],
+                ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer '.$this->tokens['a'], 'HTTP_X_STORE_ID' => $this->stores['a']->id, 'HTTP_X_OPERATION_ID' => $key])->assertJsonPath('status', 'success');
+        }
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM deposits')->fetchColumn());
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM deposits')->fetchColumn());
+        $name = $this->anchors['a']->query('SELECT receipt_image FROM deposits')->fetchColumn();
+        $this->assertMatchesRegularExpression('/^[a-f0-9-]{36}\.png$/D', $name);
+        $this->assertFileExists($this->mediaRoot.'/tenants/'.$this->stores['a']->id.'/employee-media/DepositReceipts/'.$name);
+        // Preserve the original registration endpoint: it records a receipt and does not credit a cash box.
+        $this->assertSame(1000.0, (float) $this->anchors['a']->query('SELECT total FROM boxes WHERE id=1')->fetchColumn());
+    }
 }

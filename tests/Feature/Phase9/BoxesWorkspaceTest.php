@@ -35,6 +35,14 @@ class BoxesWorkspaceTest extends Phase8StorefrontTestCase
             'X-Store-ID' => $this->stores[$store]->id, 'X-Operation-ID' => $id]);
     }
 
+    public function test_box_report_is_buffered_pdf_read_without_an_operation_key(): void
+    {
+        $this->postJson('/api/box/logs/report', ['box_id' => 1, 'from_date' => '2026-11-01', 'to_date' => '2026-11-30'],
+            ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Store-ID' => $this->stores['a']->id])
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertSame(0, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM employee_operation_requests')->fetchColumn());
+    }
+
     public function test_cash_contribution_and_transfer_are_atomic_replay_safe_and_store_local(): void
     {
         $deposit = ['box_id' => 1, 'total' => 100, 'reason_code' => 'owner_contribution'];

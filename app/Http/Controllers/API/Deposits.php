@@ -33,8 +33,12 @@ class Deposits extends Controller
         $imageName = '';
         if($request->hasFile('receipt_image')){
         $imageFile = $request->file('receipt_image');
+        if (config('platform.mode') === 'platform') {
+            $imageName = app(\App\Services\MediaUploadService::class)->storePublic($imageFile, 'DepositReceipts', \App\Services\MediaUploadService::imageMimes());
+        } else {
         $imageName = $imageFile->getClientOriginalName();
         $imageFile->move(public_path('DepositReceipts'), $imageName);
+        }
         }
         // Save main deposit
         $mainDeposit = Deposit::create([
@@ -54,8 +58,12 @@ class Deposits extends Controller
 
                 if ($request->hasFile($fileKey)) {
                     $otherFile = $request->file($fileKey);
+                    if (config('platform.mode') === 'platform') {
+                        $otherImageName = app(\App\Services\MediaUploadService::class)->storePublic($otherFile, 'DepositReceipts', \App\Services\MediaUploadService::imageMimes());
+                    } else {
                     $otherImageName = $otherFile->getClientOriginalName();
                     $otherFile->move(public_path('DepositReceipts'), $otherImageName);
+                    }
                 }
                 Deposit::create([
                     'deposit_way' => $way['deposit_way'],
