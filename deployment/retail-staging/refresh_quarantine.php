@@ -21,6 +21,7 @@ function fqVerify(PDO $db, array $manifest, bool $adapted = false): array {
     $names = array_column($names, 0); sort($names); $expected = array_keys($manifest['tables']); sort($expected);
     fqAssert($adapted ? array_diff($expected, $names) === [] : $names === $expected, 'refresh_table_set_changed'); $rows = 0;
     foreach ($manifest['tables'] as $table => $spec) {
+        $GLOBALS['fqVerificationTable'] = $table;
         if ($adapted && $table === 'migrations') continue;
         fqAssert(preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $table) === 1, 'refresh_table_identifier_invalid');
         $columns = $db->query('SHOW COLUMNS FROM `'.$table.'`')->fetchAll(PDO::FETCH_COLUMN);

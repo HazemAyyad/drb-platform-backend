@@ -11,7 +11,7 @@ from deploy_runtime import validate_manifest
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preview', 'apply'])
+    parser.add_argument('action', choices=['preview', 'apply', 'recovery-plan', 'recovery-archive'])
     parser.add_argument('--release', type=Path, required=True)
     parser.add_argument('--snapshot', type=Path, required=True)
     parser.add_argument('--previous-snapshot', type=Path, required=True)
@@ -19,7 +19,7 @@ def main():
     parser.add_argument('--media-review', required=True)
     parser.add_argument('--review')
     args = parser.parse_args()
-    if not re.fullmatch('[a-f0-9]{64}', args.media_review) or args.action == 'apply' and not re.fullmatch('[a-f0-9]{64}', args.review or ''):
+    if not re.fullmatch('[a-f0-9]{64}', args.media_review) or args.action in ['apply', 'recovery-archive'] and not re.fullmatch('[a-f0-9]{64}', args.review or ''):
         raise ValueError('explicit_merge_review_required')
     release = json.loads(args.release.read_text(encoding='utf-8')); validate_manifest(release)
     snapshot = json.loads(args.snapshot.read_text(encoding='utf-8'))
