@@ -77,6 +77,11 @@ final class EmployeeOperationsWorkspace
 
     public static function action(Request $request): ?string
     {
+        if ($request->isMethod('PUT') && $request->path() === 'api/app/settings'
+            && !array_diff(array_keys($request->all()), \App\Http\Controllers\API\AppSettingsController::PLATFORM_EDITABLE_FIELDS)
+            && ($request->hasHeader('X-Operation-ID') || array_diff(array_keys($request->all()), ['employee_allowed_wifi_ssids']))) {
+            return 'app_settings_write';
+        }
         if (($notification = NotificationWorkspace::definition($request)) !== null) {
             return $notification ? 'notification_write' : 'notification_read';
         }
@@ -232,6 +237,10 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
+        if ($action === 'app_settings_write') {
+            app(EmployeeAttendanceWorkspace::class)->assertAdmin($request);
+            return;
+        }
         if (in_array($action, ['notification_read', 'notification_write'], true)) {
             app(NotificationWorkspace::class)->authorize($request);
             return;

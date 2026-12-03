@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\Log;
 
 class AppSettingsController extends Controller
 {
+    public const PLATFORM_EDITABLE_FIELDS = ['employee_allowed_wifi_ssids', 'employee_task_subtask_bonus_default', 'admin_fab_options',
+        'password_reset_otp_delivery_method', 'sales_daily_variance_alert_threshold', 'sales_daily_max_float',
+        'admin_pending_closing_prompt_enabled', 'attendance', 'inventory_costing_method'];
     public function show(Request $request)
     {
         try {
@@ -35,14 +38,26 @@ class AppSettingsController extends Controller
     {
         if (config('platform.mode') === 'platform') {
             app(\App\Services\Platform\EmployeeAttendanceWorkspace::class)->assertAdmin($request);
-            if (array_diff(array_keys($request->all()), ['employee_allowed_wifi_ssids'])) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['settings' => 'هذا التعديل غير متاح حاليًا.']);
+            if (array_diff(array_keys($request->all()), self::PLATFORM_EDITABLE_FIELDS)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['settings' => 'هذا الإعداد غير متاح للتعديل من حساب المحل.']);
             }
-            $data = $request->validate(['employee_allowed_wifi_ssids' => ['present', 'nullable', 'string', 'max:2000']]);
-            $value = $this->normalizeWifiSsidsForStorage((string) ($data['employee_allowed_wifi_ssids'] ?? ''));
-            AppSetting::set(AppSetting::KEY_EMPLOYEE_ALLOWED_WIFI_SSIDS, $value);
-            return response()->json(['status' => 'success', 'message' => __('messages.settings_updated'),
-                'settings' => ['employee_allowed_wifi_ssids' => $value]]);
+            if ($request->has('password_reset_otp_delivery_method') && $request->input('password_reset_otp_delivery_method') !== 'admin'
+                && $request->input('password_reset_otp_delivery_method') !== AppSetting::get(AppSetting::KEY_PASSWORD_RESET_OTP_DELIVERY_METHOD, 'email')) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['password_reset_otp_delivery_method' => 'خدمة الإرسال لم تُفعّل لهذا المحل بعد.']);
+            }
+            if ($request->has('attendance')) {
+                $attendance = $request->input('attendance');
+                $current = AttendanceSettings::toArray();
+                if (!is_array($attendance)) throw \Illuminate\Validation\ValidationException::withMessages(['attendance' => 'إعدادات الحضور غير صالحة.']);
+                $editable = ['attendance_qr_enabled', 'fingerprint_deduplicate_minutes', 'fingerprint_reverse_checkout_window_minutes',
+                    'attendance_after_midnight_grace_hour', 'overtime_grace_minutes', 'overtime_grace_effective_from'];
+                foreach ($attendance as $key => $value) {
+                    if (!in_array($key, $editable, true) && ($key === 'fingerprint_push_token' ? !in_array($value, ['', null], true) : !array_key_exists($key, $current) || $value !== $current[$key])) {
+                        throw \Illuminate\Validation\ValidationException::withMessages(['attendance.'.$key => 'ربط جهاز البصمة يُدار من إعدادات المنصة.']);
+                    }
+                }
+                $request->merge(['attendance' => array_replace($current, array_intersect_key($attendance, array_flip($editable)))]);
+            }
         }
         try {
             $admin = $request->user();
@@ -186,7 +201,7 @@ class AppSettingsController extends Controller
                 AppSetting::KEY_ADMIN_PENDING_CLOSING_PROMPT_ENABLED,
                 true
             ),
-            'attendance' => AttendanceSettings::toArray(),
+            'attendance' => $this->attendancePayload(),
             'shiply' => ShiplySettings::toArray(),
             'app_update' => AppUpdateSettings::all(),
             'inventory_costing_method' => AppSetting::get(
@@ -208,5 +223,13 @@ class AppSettingsController extends Controller
             ->unique()
             ->values()
             ->implode(',');
+    }
+
+    private function attendancePayload(): array
+    {
+        $settings = AttendanceSettings::toArray();
+        if (config('platform.mode') === 'platform') $settings['fingerprint_push_token'] = '';
+
+        return $settings;
     }
 }

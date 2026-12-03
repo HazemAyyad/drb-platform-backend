@@ -55,6 +55,25 @@ class GeneralDataWorkspaceTest extends Phase8StorefrontTestCase
             'X-Store-ID' => $this->stores['a']->id, 'X-Operation-ID' => $key ?? (string) Str::uuid()]);
     }
 
+    public function test_app_settings_are_scoped_replay_safe_and_cannot_modify_shared_integrations(): void
+    {
+        $key = (string) Str::uuid();
+        $values = ['employee_task_subtask_bonus_default' => 8, 'admin_fab_options' => 'newInvoice,newCustomer',
+            'sales_daily_variance_alert_threshold' => 70, 'sales_daily_max_float' => ['شيكل' => 600], 'admin_pending_closing_prompt_enabled' => false,
+            'inventory_costing_method' => 'moving_average'];
+        $first = $this->operation('app/settings', $values, $key, 'PUT')->assertJsonPath('status', 'success')->assertJsonPath('settings.employee_task_subtask_bonus_default', 8);
+        $this->operation('app/settings', $values, $key, 'PUT')->assertJsonPath('settings.inventory_costing_method_effective_from', $first->json('settings.inventory_costing_method_effective_from'));
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM employee_operation_requests')->fetchColumn());
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM app_settings')->fetchColumn());
+        app(TenantExecution::class)->run($this->stores['a'], fn () => \App\Models\AppSetting::set(\App\Models\AppSetting::KEY_FINGERPRINT_PUSH_TOKEN, 'synthetic-private-device-token'));
+        $this->operation('app/settings', [], '', 'GET')->assertJsonPath('settings.attendance.fingerprint_push_token', '')->assertDontSee('synthetic-private-device-token');
+        $this->operation('app/settings', ['shiply' => ['shiply_mode' => 'test']], null, 'PUT')->assertUnprocessable();
+        $this->operation('app/settings', ['attendance' => ['fingerprint_sync_mode' => 'push']], null, 'PUT')->assertUnprocessable();
+        $this->operation('app/settings', ['attendance' => ['attendance_qr_enabled' => false]], null, 'PUT')->assertJsonPath('status', 'success')->assertJsonPath('settings.attendance.attendance_qr_enabled', false);
+        $stored = app(TenantExecution::class)->run($this->stores['a'], fn () => \App\Models\AppSetting::get(\App\Models\AppSetting::KEY_FINGERPRINT_PUSH_TOKEN));
+        $this->assertSame('synthetic-private-device-token', $stored);
+    }
+
     public function test_notification_policies_and_templates_remain_local_and_cannot_be_managed_by_employees(): void
     {
         $catalog = $this->operation('admin/notification-catalog', [], '', 'GET')->assertOk()->assertJsonPath('status', 'success');
