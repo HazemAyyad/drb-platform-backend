@@ -63,9 +63,13 @@ final class TenantRuntime
                 throw new TenantAccessDenied('tenant_uploads_not_available', 503);
             }
             app(PlatformConnectionWarmup::class)->connect();
-            $token = EmployeePrivateMedia::matches($request)
+            $privateMedia = EmployeePrivateMedia::matches($request);
+            $token = $privateMedia
                 ? app(EmployeePrivateMedia::class)->authenticate($request) : $this->authenticate($request);
-            $release = app(StoreOperationLock::class)->acquire($token->store_id);
+            // A screen loads several private images concurrently. Keep the
+            // tenant lock and revalidation, but let these bounded reads queue
+            // briefly instead of randomly rejecting sibling image requests.
+            $release = app(StoreOperationLock::class)->acquire($token->store_id, $privateMedia ? 5 : 0);
             if ($token->support_session_id) {
                 $support = app(SupportAccess::class)->requireSession($token);
                 $store = Store::findOrFail($support->store_id);
