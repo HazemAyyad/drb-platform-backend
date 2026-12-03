@@ -75,6 +75,64 @@ class BusinessPushOutboxTest extends Phase9RuntimeTestCase
         return (int) $this->anchors[$store]->query('SELECT COUNT(*) FROM '.$table)->fetchColumn();
     }
 
+    public function test_notification_presentation_uses_the_selected_policy_without_legacy_tokens_or_sound_urls(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            app(\App\Services\NotificationControlService::class)->syncDefaults();
+            $policy = NotificationPolicy::where('notification_type', 'employee_loan_request')->firstOrFail();
+            $policy->update(['is_enabled' => true, 'push_enabled' => true, 'in_app_enabled' => true, 'vibration_enabled' => false, 'priority' => 'low', 'show_on_lock_screen' => false]);
+            app(AdminNotificationService::class)->create('employee_loan_request', 'Synthetic policy', 'Synthetic local body');
+        });
+        $payload = app(TenantExecution::class)->run($this->stores['a'], fn () => json_decode(Crypt::decryptString(DB::table('employee_push_outbox')->value('encrypted_payload')), true));
+        $this->assertSame('low', $payload['presentation']['notification_priority']);
+        $this->assertSame('0', $payload['presentation']['notification_vibration']);
+        $this->assertSame('0', $payload['presentation']['notification_lock_screen']);
+        $this->assertStringEndsWith('_no_vibration', $payload['presentation']['notification_channel_id']);
+        $this->assertArrayNotHasKey('notification_requested_sound_url', $payload['presentation']);
+        $this->assertStringNotContainsString('original-admin-token', json_encode($payload));
+        $this->assertSame(0, $this->countRows('employee_push_outbox', 'b'));
+    }
+
+    public function test_manual_notification_reports_queued_delivery_and_replay_does_not_duplicate_the_inbox(): void
+    {
+        $sound = app(TenantExecution::class)->run($this->stores['a'], function () {
+            app(\App\Services\NotificationControlService::class)->syncDefaults();
+            return \App\Models\NotificationSound::where('key', 'default')->firstOrFail()->id;
+        });
+        $values = ['audience' => 'selected', 'employee_ids' => [1], 'title' => 'Synthetic announcement', 'body' => 'Synthetic body',
+            'sound_id' => $sound, 'priority' => 'normal', 'vibration_enabled' => true, 'push_enabled' => true];
+        $headers = ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Store-ID' => $this->stores['a']->id, 'X-Operation-ID' => (string) Str::uuid()];
+        for ($i = 0; $i < 2; $i++) {
+            $this->flushHeaders();
+            $this->postJson('/api/admin/notifications/manual-employees', $values, $headers)->assertCreated()
+                ->assertJsonPath('summary.push_sent', 0)->assertJsonPath('summary.push_queued', 1);
+        }
+        $this->assertSame(1, $this->countRows('employee_notifications'));
+        $this->assertSame(1, $this->countRows('employee_push_outbox'));
+        $this->assertSame(0, $this->countRows('employee_notifications', 'b'));
+    }
+
+    public function test_uploaded_sound_uses_only_the_current_registered_device_ready_channel(): void
+    {
+        $channel = 'dr_bike_custom_'.str_repeat('a', 20).'_900_v1';
+        app(TenantExecution::class)->run($this->stores['a'], function () use ($channel) {
+            app(\App\Services\NotificationControlService::class)->syncDefaults();
+            $sound = \App\Models\NotificationSound::create(['id' => 900, 'key' => 'custom_synthetic', 'name' => 'Synthetic custom',
+                'source' => 'uploaded', 'version' => 1, 'is_active' => true, 'file_path' => 'NotificationSounds/synthetic.wav']);
+            NotificationPolicy::where('notification_type', 'employee_loan_request')->update(['sound_id' => $sound->id]);
+            $device = \App\Models\AdminDeviceToken::create(['user_id' => 10, 'fcm_token' => $this->adminDevice['token']]);
+            \App\Models\NotificationDeviceSound::create(['admin_device_token_id' => $device->id, 'notification_sound_id' => $sound->id,
+                'sound_version' => 1, 'status' => 'ready', 'channel_id' => $channel]);
+            $row = DB::connection('platform')->table('platform_push_devices')->where('token_hash', hash('sha256', $this->adminDevice['token']))->first();
+            $presentation = app(\App\Tenancy\Runtime\PushPresentation::class)->forDevice($row, 'employee_loan_request', []);
+            $this->assertSame($channel.'_no_vibration', $presentation['notification_channel_id']);
+            $this->assertArrayNotHasKey('notification_sound_url', $presentation);
+            \App\Models\NotificationDeviceSound::query()->update(['status' => 'failed']);
+            $fallback = app(\App\Tenancy\Runtime\PushPresentation::class)->forDevice($row, 'employee_loan_request', []);
+            $this->assertNotSame($channel, $fallback['notification_channel_id'] ?? null);
+        });
+    }
+
     public function test_business_rollback_has_no_central_job_and_committed_push_is_encrypted_and_dispatched_once(): void
     {
         try {

@@ -46,6 +46,7 @@ class PlatformEmployeeNotificationService extends EmployeeNotificationService
             return false;
         }
 
-        return app(BusinessPushOutbox::class)->users('admin', [(int) $employee->user_id], $notification->title, $notification->body, ['type' => $notification->type]) > 0;
+        return app(BusinessPushOutbox::class)->users('admin', [(int) $employee->user_id], $notification->title, $notification->body,
+            (array) $notification->data + ['type' => $notification->type]) > 0;
     }
 }

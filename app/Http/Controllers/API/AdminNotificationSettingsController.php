@@ -449,6 +449,7 @@ class AdminNotificationSettingsController extends Controller
             'targeted' => $targets->count(),
             'created' => 0,
             'push_sent' => 0,
+            ...(config('platform.mode') === 'platform' ? ['push_queued' => 0] : []),
             'push_failed' => 0,
             'in_app_only' => 0,
         ];
@@ -476,7 +477,7 @@ class AdminNotificationSettingsController extends Controller
                 } catch (\Throwable $exception) {
                     report($exception);
                 }
-                $summary[$pushSent ? 'push_sent' : 'push_failed']++;
+                $summary[$pushSent ? (config('platform.mode') === 'platform' ? 'push_queued' : 'push_sent') : 'push_failed']++;
             } else {
                 $summary['in_app_only']++;
             }
@@ -485,7 +486,7 @@ class AdminNotificationSettingsController extends Controller
                 'name' => $employee->user?->name,
                 'notification_id' => $notification->id,
                 'status' => $data['push_enabled']
-                    ? ($pushSent ? 'push_sent' : 'in_app_push_failed')
+                    ? ($pushSent ? (config('platform.mode') === 'platform' ? 'push_queued' : 'push_sent') : 'in_app_push_failed')
                     : 'in_app_only',
             ];
         }

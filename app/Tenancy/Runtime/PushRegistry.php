@@ -90,7 +90,8 @@ final class PushRegistry
         return ['device_id' => $device->id, 'actor_id' => $device->actor_id, 'actor_kind' => $device->actor_kind,
             'app_id' => $device->app_id, 'token_hash' => $device->token_hash, 'auth_binding' => $device->auth_binding,
             'title' => mb_substr((string) ($data['notification_safe_title'] ?? $title), 0, 150),
-            'body' => mb_substr((string) ($data['notification_safe_body'] ?? $body), 0, 1000), 'type' => mb_substr((string) ($data['type'] ?? 'update'), 0, 80)];
+            'body' => mb_substr((string) ($data['notification_safe_body'] ?? $body), 0, 1000), 'type' => mb_substr((string) ($data['type'] ?? 'update'), 0, 80),
+            'presentation' => app(PushPresentation::class)->forDevice($device, (string) ($data['type'] ?? 'update'), $data)];
     }
 
     public function deliver(Store $store, object $run, array $payload): void
@@ -149,7 +150,8 @@ final class PushRegistry
                 'actor_kind' => $device->actor_kind, 'actor_id' => $device->actor_id,
                 'auth_binding' => $device->auth_binding,
                 'event_id' => $run->id, 'type' => $payload['type'], 'title' => $payload['title'], 'body' => $payload['body'],
-            ]);
+            ] + array_intersect_key($payload['presentation'] ?? [], array_flip(['notification_channel_id', 'notification_android_sound',
+                'notification_priority', 'notification_vibration', 'notification_foreground_banner', 'notification_lock_screen'])));
         });
     }
 }
