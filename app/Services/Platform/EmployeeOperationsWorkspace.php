@@ -77,6 +77,9 @@ final class EmployeeOperationsWorkspace
 
     public static function action(Request $request): ?string
     {
+        if (($notification = NotificationWorkspace::definition($request)) !== null) {
+            return $notification ? 'notification_write' : 'notification_read';
+        }
         if (($social = SocialWorkspace::definition($request)) !== null) {
             return $social ? 'social_write' : 'social_read';
         }
@@ -229,6 +232,10 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
+        if (in_array($action, ['notification_read', 'notification_write'], true)) {
+            app(NotificationWorkspace::class)->authorize($request);
+            return;
+        }
         if (in_array($action, ['social_read', 'social_write'], true)) {
             app(SocialWorkspace::class)->authorize($request);
             return;

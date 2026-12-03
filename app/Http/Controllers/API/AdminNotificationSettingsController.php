@@ -187,13 +187,16 @@ class AdminNotificationSettingsController extends Controller
         }
 
         $key = 'custom_'.Str::lower(Str::random(12));
-        $path = $file->storeAs('notification-sounds', $key.'_v1.'.$extension, 'local');
+        $path = config('platform.mode') === 'platform'
+            ? app(\App\Services\Platform\NotificationWorkspace::class)->store($file)
+            : $file->storeAs('notification-sounds', $key.'_v1.'.$extension, 'local');
         $sound = NotificationSound::query()->create([
             'key' => $key,
             'name' => $data['name'],
             'description' => $data['description'] ?? null,
             'category' => $data['category'] ?? 'custom',
             'source' => 'uploaded',
+            'is_active' => true,
             'file_path' => $path,
             'ios_filename' => basename($path),
             'mime_type' => $file->getMimeType(),
@@ -236,7 +239,7 @@ class AdminNotificationSettingsController extends Controller
         DB::transaction(function () use ($sound) {
             $path = $sound->getRawOriginal('file_path');
             $sound->delete();
-            if ($path) {
+            if ($path && config('platform.mode') !== 'platform') {
                 Storage::disk('local')->delete($path);
             }
         });
@@ -247,6 +250,7 @@ class AdminNotificationSettingsController extends Controller
 
     public function soundFile(NotificationSound $sound)
     {
+        if (config('platform.mode') === 'platform') return app(\App\Services\Platform\NotificationWorkspace::class)->file($sound);
         abort_unless($sound->source === 'uploaded' && $sound->is_active, 404);
         $path = $sound->getRawOriginal('file_path');
         abort_unless($path && Storage::disk('local')->exists($path), 404);
@@ -290,7 +294,9 @@ class AdminNotificationSettingsController extends Controller
             'sounds.*.channel_id' => 'nullable|string|max:255',
             'sounds.*.error' => 'nullable|string|max:1000',
         ]);
-        $device = AdminDeviceToken::query()
+        $device = config('platform.mode') === 'platform'
+            ? app(\App\Services\Platform\NotificationWorkspace::class)->soundDevice($request, $data['fcm_token'])
+            : AdminDeviceToken::query()
             ->where('user_id', $request->user()->id)
             ->where('fcm_token', $data['fcm_token'])->firstOrFail();
 
@@ -312,6 +318,7 @@ class AdminNotificationSettingsController extends Controller
 
     public function devices()
     {
+        if (config('platform.mode') === 'platform') return app(\App\Services\Platform\NotificationWorkspace::class)->devices();
         return response()->json([
             'status' => 'success',
             'devices' => AdminDeviceToken::query()->with('user:id,name,email')

@@ -57,6 +57,7 @@ final class TenantRuntime
                 && ! \App\Services\Platform\BusinessWorkspace::upload($request)
                 && ! \App\Services\Platform\GeneralDataWorkspace::upload($request)
                 && ! \App\Services\Platform\SocialWorkspace::upload($request)
+                && ! \App\Services\Platform\NotificationWorkspace::upload($request)
                 && ! preg_match('~^POST api/employees/[1-9][0-9]{0,17}/points/(?:add|deduct)$~D', $request->method().' '.$request->path())
                 && ! \App\Services\Platform\NotesWorkspace::upload($request)) {
                 throw new TenantAccessDenied('tenant_uploads_not_available', 503);

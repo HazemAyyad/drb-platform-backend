@@ -69,7 +69,7 @@ def main():
   script="$p="+json.dumps(entry)+";$t="+json.dumps(temporary)+";$f=fopen("+json.dumps(PRIVATE+'/shared/retail-runtime-push.lock')+",'c');if(!$f||!flock($f,LOCK_EX|LOCK_NB))exit(4);if(is_link($p)||hash_file('sha256',$p)!=="+json.dumps(hashlib.sha256(current).hexdigest())+")exit(5);if(!rename($t,$p))exit(6);"
   incoming,out,err=client.exec_command('/opt/alt/php83/usr/bin/php -r '+shlex.quote(script),timeout=30)
   incoming.close();out.read();err.read();code=out.channel.recv_exit_status()
-  if code: raise ValueError('runtime_entry_not_promoted')
+  if code: raise ValueError({4:'runtime_runner_busy',5:'runtime_entry_changed_before_promotion',6:'runtime_entry_rename_failed'}.get(code,'runtime_entry_not_promoted'))
   with client.open_sftp() as sftp:
    sftp.get_channel().settimeout(45)
    if read(entry)!=shim: raise ValueError('runtime_entry_verification_failed')

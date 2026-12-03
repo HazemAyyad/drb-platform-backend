@@ -55,6 +55,42 @@ class GeneralDataWorkspaceTest extends Phase8StorefrontTestCase
             'X-Store-ID' => $this->stores['a']->id, 'X-Operation-ID' => $key ?? (string) Str::uuid()]);
     }
 
+    public function test_notification_policies_and_templates_remain_local_and_cannot_be_managed_by_employees(): void
+    {
+        $catalog = $this->operation('admin/notification-catalog', [], '', 'GET')->assertOk()->assertJsonPath('status', 'success');
+        $type = $catalog->json('types.0.type');
+        $this->assertIsString($type);
+        $id = (string) Str::uuid();
+        $this->operation('admin/notification-policies/'.$type, ['priority' => 'low', 'push_enabled' => false], $id, 'PUT')->assertJsonPath('policy.priority', 'low');
+        $this->operation('admin/notification-policies/'.$type, ['priority' => 'low', 'push_enabled' => false], $id, 'PUT')->assertJsonPath('policy.priority', 'low');
+        $this->operation('admin/notification-templates/'.$type, ['locale' => 'ar', 'title_template' => 'Synthetic local title', 'body_template' => 'Synthetic local body'], null, 'PUT')->assertJsonPath('status', 'success');
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM notification_templates')->fetchColumn());
+        $this->operation('admin/notification-devices', [], '', 'GET')->assertJsonPath('status', 'success')->assertJsonCount(0, 'devices');
+        $sound = (int) $this->anchors['a']->query('SELECT id FROM notification_sounds LIMIT 1')->fetchColumn();
+        $this->operation('admin/notification-device-sounds/sync', ['fcm_token' => 'unregistered-synthetic-token', 'sounds' => [['sound_id' => $sound, 'version' => 1, 'status' => 'ready']]])->assertNotFound();
+        app(TenantExecution::class)->run($this->stores['a'], fn () => User::findOrFail(1)->forceFill(['type' => 'employee'])->save());
+        $this->operation('admin/notification-catalog', [], '', 'GET')->assertForbidden();
+    }
+
+    public function test_uploaded_notification_sound_bytes_are_private_and_cannot_be_read_from_another_store(): void
+    {
+        $samples = str_repeat("\0", 160);
+        $wav = 'RIFF'.pack('V', 36 + strlen($samples)).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 8000, 16000, 2, 16).'data'.pack('V', strlen($samples)).$samples;
+        $this->flushHeaders();
+        $uploaded = $this->call('POST', '/api/admin/notification-sounds', ['name' => 'Synthetic notification sound'], [],
+            ['file' => UploadedFile::fake()->createWithContent('sound.wav', $wav)],
+            ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer '.$this->tokens['a'], 'HTTP_X_STORE_ID' => $this->stores['a']->id, 'HTTP_X_OPERATION_ID' => (string) Str::uuid()])
+            ->assertCreated()->assertJsonPath('status', 'success');
+        $id = $uploaded->json('sound.id');
+        $path = $this->anchors['a']->query('SELECT file_path FROM notification_sounds WHERE id='.(int) $id)->fetchColumn();
+        $this->assertStringStartsWith('NotificationSounds/', $path);
+        $this->operation('admin/notification-sounds/'.$id.'/file', [], '', 'GET')->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $this->flushHeaders();
+        $this->getJson('/api/admin/notification-sounds/'.$id.'/file', ['Authorization' => 'Bearer '.$this->tokens['b'], 'X-Store-ID' => $this->stores['b']->id])->assertNotFound();
+        $this->operation('admin/notification-sounds/'.$id, [], null, 'DELETE')->assertJsonPath('status', 'success');
+        $this->operation('admin/notification-sounds/'.$id.'/file', [], '', 'GET')->assertNotFound();
+    }
+
     public function test_person_id_and_category_images_stay_in_the_selected_store(): void
     {
         $this->flushHeaders();
