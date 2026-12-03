@@ -93,11 +93,11 @@ try {
             try {
                 $settings = app(\App\Tenancy\Runtime\IntegrationConnections::class)->require($id, 'meta');
                 if (($settings['receive_mode'] ?? null) !== 'poll') continue;
-                $run = app(TaskRuns::class)->create($id, 'runtime.meta-poll', 'meta-poll:'.gmdate('Y-m-d\TH:i:00\Z'));
-                app(TaskRuns::class)->execute($id, $run->id);
-                $state = DB::connection('platform')->table('platform_task_runs')->where('id', $run->id)->value('status');
-                $report['states']['meta_'.$state] = ($report['states']['meta_'.$state] ?? 0) + 1;
-                if ($state === 'succeeded') $report['processed_meta_stores']++;
+                // The runner flock serializes polls. Meta acquires the shop lock
+                // only for its short, guarded local commit after HTTP completes.
+                app(\App\Tenancy\Runtime\MetaConversationPoll::class)->execute(Store::findOrFail($id));
+                $report['states']['meta_succeeded'] = ($report['states']['meta_succeeded'] ?? 0) + 1;
+                $report['processed_meta_stores']++;
             } catch (\Throwable) { $report['states']['meta_deferred'] = ($report['states']['meta_deferred'] ?? 0) + 1; }
         }
         // Only user-requested tenant ZIP exports are processed here. No legacy

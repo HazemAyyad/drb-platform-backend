@@ -18,11 +18,12 @@ final class MetaConversationPoll
 
     public function execute(Store $store): array
     {
-        return app(RuntimeScope::class)->run($store, function ($db) use ($store) {
+        $prepared = app(RuntimeScope::class)->run($store, function () {
             $settings = OwnedMetaTransport::settings();
             if (($settings['receive_mode'] ?? null) !== 'poll') throw new OperationFailed('meta_poll_not_configured');
             $key = 'platform_meta_poll_'.hash('sha256', $settings['page_id'].'|'.($settings['instagram_business_account_id'] ?? ''));
-            $state = json_decode(AppSetting::get($key, '{}'), true, flags: JSON_THROW_ON_ERROR);
+            $stored = AppSetting::get($key, '{}');
+            $state = json_decode($stored, true, flags: JSON_THROW_ON_ERROR);
             $state['baseline'] ??= now()->timestamp;
             $pages = [];
             foreach (['facebook' => 'MESSENGER', 'instagram' => 'INSTAGRAM'] as $channel => $platform) {
@@ -43,6 +44,14 @@ final class MetaConversationPoll
                 $page = $this->read($settings, $conversation.'/messages', ['limit' => 50, 'fields' => self::MESSAGE_FIELDS, 'after' => $cursor]);
                 $pages[] = [$channel, ['data' => [['id' => $conversation, 'messages' => $page]]], $conversation, 'tail'];
             }
+            return compact('stored', 'state', 'pages', 'key', 'settings');
+        });
+        // Provider latency must not hold the shop's business-operation lock.
+        // Revalidate both settings and cursor after acquiring it to reject stale reads.
+        return app(\App\Tenancy\Operations\StoreOperationLock::class)->run($store->id,
+            fn () => app(RuntimeScope::class)->run($store, function ($db) use ($store, $prepared) {
+            ['stored' => $stored, 'state' => $state, 'pages' => $pages, 'key' => $key, 'settings' => $settings] = $prepared;
+            if (AppSetting::get($key, '{}') !== $stored || OwnedMetaTransport::settings() !== $settings) throw new OperationFailed('meta_poll_state_changed');
             $guard = app(NotificationRunGuard::class);
             $guard->begin();
             try {
@@ -112,7 +121,7 @@ final class MetaConversationPoll
                     return $counts;
                 });
             } finally { $guard->end(); }
-        });
+        }));
     }
 
     private function read(array $settings, string $path, array $query): array

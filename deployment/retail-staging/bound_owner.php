@@ -72,6 +72,7 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
         foreach($data['stores'] as $store) {
             bdAssert(in_array($store['id'],[BD_STORE,'33333333-3333-4333-8333-333333333333'],true),'owner_store_scope_changed');
             [$status,$body]=bdHttp('/api/platform/stores/'.$store['id'].'/switch','POST',$centralToken,'');$selection=json_decode($body,true);
+            $GLOBALS['bdSwitchProbe']=['store_id'=>$store['id'],'http_status'=>$status,'code'=>preg_match('/^[a-z_]{1,90}$/D',(string)($selection['code']??''))?$selection['code']:null];
             bdAssert($status===200 && is_string($selection['store_token']??null),'owner_store_switch_http_failed');$token=$selection['store_token'];
             bdAssert(preg_match('/^rtp_([a-f0-9-]{36})\.[a-f0-9]{64}$/D',$token,$match)===1,'owner_probe_token_invalid');$tokens[]=$match[1];
             $probeProduct=null;
@@ -115,7 +116,10 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
                 '/api/main/page/customers','/api/main/page/sellers','/api/admin/categories','/api/notes','/api/notes/users',
                 '/api/products/images-zip-exports','/api/products/images-zip-exports/latest',
                 '/api/banks','/api/sales/settings','/api/completed/special/tasks','/api/ongoing/special/tasks',
-                '/api/canceled/special/tasks','/api/no-date/special/tasks'] as $path) {
+                '/api/canceled/special/tasks','/api/no-date/special/tasks',
+                '/api/admin/notification-templates','/api/admin/notification-devices','/api/admin/notification-deliveries',
+                '/api/admin/notification-audience-options','/api/admin/notification-employee-options','/api/admin/notification-audits',
+                ...($store['id']===BD_STORE ? ['/api/social/dashboard','/api/social/conversations?channel=all','/api/social/products'] : [])] as $path) {
                 if(in_array($path,['/api/debt-ledger/people','/api/debt-ledger/people-picker'],true))$path.='?type=customers';
                 if($path==='/api/product/assembly/operations') {
                     if($probeProduct===null) {
@@ -140,7 +144,7 @@ function bdOwnerProbe(PDO $central,array $owner,string $timezone): array {
         return $report;
     } finally {
         $GLOBALS['bdProbe']=['phase'=>'owner_cleanup','completed'=>count($report['checks']??[]),
-            'checks'=>$report['checks']??[]];
+            'checks'=>$report['checks']??[], 'switch'=>$GLOBALS['bdSwitchProbe']??null];
         bdProbeKeepalive($central);
         foreach($tokens as $id)bdSql($central,'DELETE FROM platform_personal_access_tokens WHERE id=?',[$id]);
         bdSql($central,'DELETE FROM platform_sessions WHERE id=?',[$session]);

@@ -99,4 +99,24 @@ class MetaConversationPollTest extends Phase9RuntimeTestCase
         $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM social_messages')->fetchColumn());
         Http::assertNotSent(fn ($request) => str_contains($request->url(), 'untrusted.example'));
     }
+
+    public function test_provider_reads_do_not_lock_business_operations_and_stale_cursors_are_rejected(): void
+    {
+        $changed = false;
+        Http::fake(function () use (&$changed) {
+            app(\App\Tenancy\Operations\StoreOperationLock::class)->run($this->stores['a']->id, function () {});
+            if (!$changed) {
+                $changed = true;
+                AppSetting::set('platform_meta_poll_'.hash('sha256', '111|222'), json_encode(['baseline' => now()->timestamp, 'changed' => true]));
+            }
+            return Http::response(['data' => []]);
+        });
+        try {
+            app(MetaConversationPoll::class)->execute($this->stores['a']);
+            $this->fail('A cursor changed during HTTP must not be overwritten.');
+        } catch (\App\Tenancy\Operations\OperationFailed $error) {
+            $this->assertSame('meta_poll_state_changed', $error->getMessage());
+        }
+        $this->assertSame(0, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM social_messages')->fetchColumn());
+    }
 }
