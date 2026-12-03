@@ -50,6 +50,22 @@ function rfWrite(PDO $db, array $operation): void {
     }
     rpAssert(rpSelect($db,'SELECT * FROM `'.$table.'` WHERE id=?',[$after['id']])[0] === $after,'merge_write_verification_failed');
 }
+function rfVerifyPrevious(PDO $old, array $previous): void {
+    rpAssert(($previous['source_sha256'] ?? '') === '2b0efafe9de55384a7fbf0d1e01160b9ad77a406fe285197f973297b27aa48b3','merge_previous_snapshot_required');
+    // Stop rather than overwrite financial/inventory work performed in the old
+    // platform copy after its import. Counts/sums are a gate, not row equality.
+    foreach ($previous['tables'] as $table => $spec) {
+        rpAssert(preg_match('/^[a-z][a-z0-9_]*$/D',$table) === 1,'merge_baseline_table_invalid');
+        if ($table === 'security_access_visitors' || preg_match('/^(?:online_store_|social_|notification_|admin_notification|admin_device_tokens$|employee_notification|support_|app_settings$|personal_access_tokens$|sessions$|jobs$|failed_jobs$|migrations$|password_reset)/D',$table)) continue;
+        rpAssert((int)$old->query('SELECT COUNT(*) FROM `'.$table.'`')->fetchColumn() === $spec['rows'],'merge_current_business_count_changed');
+        $parts = [];
+        foreach ($spec['numeric_sums'] ?? [] as $column => $sum) {
+            rpAssert(preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D',$column) === 1 && is_string($sum) && preg_match('/^-?[0-9]+(?:\.[0-9]+)?$/D',$sum) === 1,'merge_baseline_numeric_invalid');
+            $parts[] = '(COALESCE(SUM(`'.$column.'`),0)=CAST('.$old->quote($sum).' AS DECIMAL(65,20)))';
+        }
+        if ($parts) foreach ($old->query('SELECT '.implode(',',$parts).' FROM `'.$table.'`')->fetch(PDO::FETCH_NUM) as $same) rpAssert((int)$same === 1,'merge_current_business_totals_changed');
+    }
+}
 if (defined('RF_LIBRARY_ONLY')) return;
 try {
     umask(0077); ini_set('display_errors','0'); ini_set('log_errors','0');
@@ -99,21 +115,7 @@ try {
         foreach ([$old,$next,$central] as $db) { $db->exec('ROLLBACK'); $db->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY'); }
     }
     fqVerify($next,$input['snapshot'],true);
-    $previous = $input['previous_snapshot'] ?? [];
-    rpAssert(($previous['source_sha256'] ?? '') === '2b0efafe9de55384a7fbf0d1e01160b9ad77a406fe285197f973297b27aa48b3','merge_previous_snapshot_required');
-    // Stop rather than overwrite financial/inventory work performed in the old
-    // platform copy after its import. Counts/sums are a gate, not row equality.
-    foreach ($previous['tables'] as $table => $spec) {
-        rpAssert(preg_match('/^[a-z][a-z0-9_]*$/D',$table) === 1,'merge_baseline_table_invalid');
-        if ($table === 'security_access_visitors' || preg_match('/^(?:online_store_|social_|notification_|admin_notification|admin_device_tokens$|employee_notification|support_|app_settings$|personal_access_tokens$|sessions$|jobs$|failed_jobs$|migrations$|password_reset)/D',$table)) continue;
-        rpAssert((int)$old->query('SELECT COUNT(*) FROM `'.$table.'`')->fetchColumn() === $spec['rows'],'merge_current_business_count_changed');
-        $parts = [];
-        foreach ($spec['numeric_sums'] ?? [] as $column => $sum) {
-            rpAssert(preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D',$column) === 1 && is_string($sum) && preg_match('/^-?[0-9]+(?:\.[0-9]+)?$/D',$sum) === 1,'merge_baseline_numeric_invalid');
-            $parts[] = '(COALESCE(SUM(`'.$column.'`),0)=CAST('.$old->quote($sum).' AS DECIMAL(65,20)))';
-        }
-        if ($parts) foreach ($old->query('SELECT '.implode(',',$parts).' FROM `'.$table.'`')->fetch(PDO::FETCH_NUM) as $same) rpAssert((int)$same === 1,'merge_current_business_totals_changed');
-    }
+    rfVerifyPrevious($old,$input['previous_snapshot'] ?? []);
     $operations = []; $basis = [];
     foreach (array_merge(RF_SOCIAL,RF_UNION) as $table) {
         $before = rfRows($old,$table); $incoming = rfRows($next,$table);
