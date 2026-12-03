@@ -11,7 +11,7 @@ try {
  ipAssert(ipJson($root.'/scope.json')===['schema'=>1,'domain'=>'retail-platform.dr-bike.shop','public_root'=>'/home/u227071417/domains/dr-bike.shop/public_html/retail-platform'],'platform_scope_changed');
  ipAssert(ipJson($release.'/staging-release.json')===$manifest && ipJson($root.'/shared/active-release.json')['release']===basename($release),'release_metadata_changed');
  $allowed=['app/Services/Platform/InventoryWebScope.php','app/Http/Middleware/InventoryWebParameters.php','app/Http/Middleware/InventoryWebAccess.php','app/Http/Middleware/EnsureApplicationMode.php','app/Http/Controllers/InventoryWebController.php','routes/inventory-web.php','resources/views/inventory-web/login.blade.php','resources/views/inventory-web/index.blade.php','public/inventory-web/portal.css','public/inventory-web/workflow.css','public/inventory-web/portal.js','app/Services/StockImagesZipExportService.php','app/Tenancy/Runtime/OwnedShiplyGateway.php'];
- if($input['employee_compat_only']??false)$allowed=['app/Services/Platform/GeneralDataWorkspace.php','app/Services/Platform/EmployeePrivateMedia.php','app/Http/Controllers/API/SpecialTasks.php','app/Http/Controllers/API/TaskConversionController.php','app/Http/Controllers/API/SalesSettingsController.php','app/Services/Platform/EmployeeManagementWorkspace.php','app/Tenancy/TenantRuntime.php','app/Http/Controllers/API/EmployeePointsController.php','app/Http/Resources/EmployeePointsLogResource.php'];
+ if($input['employee_compat_only']??false)$allowed=['app/Services/Platform/GeneralDataWorkspace.php','app/Services/Platform/EmployeePrivateMedia.php','app/Http/Controllers/API/SpecialTasks.php','app/Http/Controllers/API/TaskConversionController.php','app/Http/Controllers/API/SalesSettingsController.php','app/Services/Platform/EmployeeManagementWorkspace.php','app/Tenancy/TenantRuntime.php','app/Http/Controllers/API/EmployeePointsController.php','app/Http/Resources/EmployeePointsLogResource.php','app/Tenancy/Operations/TenantExecution.php','app/Services/Platform/InventoryWebScope.php','app/Services/Platform/SharedDebtStatement.php'];
  $changes=[];
  foreach($input['files'] as $name=>$item){
   ipAssert(in_array($name,$allowed,true),'source_not_allowlisted'); $path=$release.'/'.$name;
@@ -33,7 +33,8 @@ try {
   }
   ipAtomic($backup.'/files.json',json_encode($hashes,JSON_THROW_ON_ERROR));
   // New services and assets before the global middleware that admits the portal.
-  $names=array_keys($changes);usort($names,fn($a,$b)=>(($a==='app/Http/Middleware/EnsureApplicationMode.php')<=>($b==='app/Http/Middleware/EnsureApplicationMode.php')));
+  $priority=fn($name)=>match($name){'app/Tenancy/Operations/TenantExecution.php'=>-1,'app/Http/Middleware/EnsureApplicationMode.php'=>2,'app/Tenancy/TenantRuntime.php'=>1,default=>0};
+  $names=array_keys($changes);usort($names,fn($a,$b)=>$priority($a)<=>$priority($b));
   foreach($names as $name){
    $path=$release.'/'.$name;$parent=dirname($path);if(!is_dir($parent))ipAssert(mkdir($parent,0700,true),'source_directory_failed');
    ipAssert(realpath($parent)===$parent,'source_parent_changed');
