@@ -8,9 +8,23 @@ import shlex
 import stat
 import sys
 from deploy_files import PRIVATE, write_new
-from deploy_runtime import validate_manifest
+from deploy_runtime import validate_manifest, git, expected_hash
 
 DATABASE = 'u227071417_rp_drbike_next'
+
+
+def migration_sources(manifest):
+    names = git('ls-tree', '-r', '--name-only', 'HEAD', 'database/migrations').decode().splitlines()
+    selected = [name for name in names if Path(name).name >= '2026_11_20_000001_complete_tenant_baseline_columns.php']
+    if len(selected) != 24:
+        raise ValueError('refresh_migration_scope_requires_review')
+    result = {}
+    for name in selected:
+        digest = hashlib.sha256(git('show', 'HEAD:'+name)).hexdigest()
+        if expected_hash(manifest, name) != digest:
+            raise ValueError('deploy_exact_refresh_migrations_first')
+        result[Path(name).stem] = digest
+    return result
 
 
 def artifacts(directory):
@@ -38,17 +52,18 @@ def artifacts(directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preflight', 'import', 'verify'])
+    parser.add_argument('action', choices=['preflight', 'import', 'verify', 'schema-plan', 'schema-apply'])
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--release', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--review')
     args = parser.parse_args()
-    if args.action == 'import' and not re.fullmatch('[a-f0-9]{64}', args.review or ''):
+    if args.action in ['import', 'schema-apply'] and not re.fullmatch('[a-f0-9]{64}', args.review or ''):
         raise ValueError('explicit_refresh_review_required')
     plan, snapshot, archive = artifacts(args.directory)
     release = json.loads(args.release.read_text(encoding='utf-8'))
     validate_manifest(release)
+    migrations = migration_sources(release) if args.action.startswith('schema-') else {}
     identity = json.load(sys.stdin)
     if (identity.get('username') != 'u227071417' or identity.get('database', {}).get('name') != DATABASE
             or identity['database'].get('username') != DATABASE):
@@ -98,7 +113,7 @@ def main():
                         while chunk := incoming.read(1024*1024):
                             outgoing.write(chunk)
         payload = dict(action=args.action, release=release, plan=plan, snapshot=snapshot,
-                       database=identity.pop('database'), review=args.review)
+                       database=identity.pop('database'), review=args.review, migrations=migrations)
         incoming, output, errors = client.exec_command('/opt/alt/php83/usr/bin/php -d display_errors=0 '+shlex.quote(remote), timeout=900)
         incoming.write(json.dumps(payload))
         incoming.flush()

@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 import refresh_quarantine as refresh
 
 
@@ -46,6 +47,20 @@ class RefreshQuarantineTest(unittest.TestCase):
         result = subprocess.run([php, '-r', "define('FQ_LIBRARY_ONLY',true);require '"+source+"';echo FQ_DATABASE;"], text=True, capture_output=True)
         self.assertEqual(0, result.returncode)
         self.assertEqual(refresh.DATABASE, result.stdout)
+
+    def test_schema_cannot_start_with_a_missing_or_stale_deployed_migration(self):
+        names = ['database/migrations/2026_11_20_'+str(i + 1).zfill(6)+'_synthetic.php' for i in range(24)]
+        digest = hashlib.sha256(b'reviewed migration').hexdigest()
+        def git(*args):
+            return '\n'.join(names).encode() if args[0] == 'ls-tree' else b'reviewed migration'
+        with patch.object(refresh, 'git', side_effect=git), patch.object(refresh, 'expected_hash', return_value=digest):
+            self.assertEqual(24, len(refresh.migration_sources({})))
+        with patch.object(refresh, 'git', side_effect=git), patch.object(refresh, 'expected_hash', return_value=None):
+            with self.assertRaisesRegex(ValueError, 'deploy_exact_refresh_migrations_first'):
+                refresh.migration_sources({})
+        with patch.object(refresh, 'git', return_value='\n'.join(names[:-1]).encode()):
+            with self.assertRaisesRegex(ValueError, 'refresh_migration_scope_requires_review'):
+                refresh.migration_sources({})
 
 
 if __name__ == '__main__':
