@@ -99,4 +99,16 @@ final class NotificationWorkspace
 
         return \App\Models\AdminDeviceToken::updateOrCreate(['user_id' => $request->user()->id, 'fcm_token' => $token], ['device_name' => 'DRB', 'last_seen_at' => now()]);
     }
+
+    public function validateSoundReport(array $row): void
+    {
+        if ($row['status'] !== 'ready') return;
+        $context = app(\App\Tenancy\TenantContext::class);
+        $environment = substr(hash('sha256', rtrim(config('app.url'), '/').'/'), 0, 20);
+        $scope = substr(hash('sha256', $environment.'|'.$context->store()->id.'|'.$context->token()->platform_user_id), 0, 20);
+        $expected = 'dr_bike_custom_'.$scope.'_'.$row['sound_id'].'_v'.$row['version'];
+        $sound = NotificationSound::findOrFail($row['sound_id']);
+        abort_unless($sound->source === 'uploaded' && $sound->is_active && (int) $sound->version === (int) $row['version']
+            && is_string($row['channel_id'] ?? null) && hash_equals($expected, $row['channel_id']), 422);
+    }
 }

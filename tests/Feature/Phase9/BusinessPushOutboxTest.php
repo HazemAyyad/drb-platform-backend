@@ -117,7 +117,7 @@ class BusinessPushOutboxTest extends Phase9RuntimeTestCase
         $channel = 'dr_bike_custom_'.str_repeat('a', 20).'_900_v1';
         app(TenantExecution::class)->run($this->stores['a'], function () use ($channel) {
             app(\App\Services\NotificationControlService::class)->syncDefaults();
-            $sound = \App\Models\NotificationSound::create(['id' => 900, 'key' => 'custom_synthetic', 'name' => 'Synthetic custom',
+            $sound = \App\Models\NotificationSound::forceCreate(['id' => 900, 'key' => 'custom_synthetic', 'name' => 'Synthetic custom',
                 'source' => 'uploaded', 'version' => 1, 'is_active' => true, 'file_path' => 'NotificationSounds/synthetic.wav']);
             NotificationPolicy::where('notification_type', 'employee_loan_request')->update(['sound_id' => $sound->id]);
             $device = \App\Models\AdminDeviceToken::create(['user_id' => 10, 'fcm_token' => $this->adminDevice['token']]);
@@ -131,6 +131,26 @@ class BusinessPushOutboxTest extends Phase9RuntimeTestCase
             $fallback = app(\App\Tenancy\Runtime\PushPresentation::class)->forDevice($row, 'employee_loan_request', []);
             $this->assertNotSame($channel, $fallback['notification_channel_id'] ?? null);
         });
+    }
+
+    public function test_device_cannot_mark_another_shop_sound_channel_ready(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], fn () => \App\Models\NotificationSound::forceCreate([
+            'id' => 900, 'key' => 'custom_report', 'name' => 'Synthetic report', 'source' => 'uploaded', 'version' => 1, 'is_active' => true,
+        ]));
+        $environment = substr(hash('sha256', rtrim(config('app.url'), '/').'/'), 0, 20);
+        $scope = substr(hash('sha256', $environment.'|'.$this->stores['a']->id.'|'.$this->owner->id), 0, 20);
+        $values = ['fcm_token' => $this->adminDevice['token'], 'sounds' => [['sound_id' => 900, 'version' => 1, 'status' => 'ready', 'channel_id' => 'dr_bike_custom_'.str_repeat('b', 20).'_900_v1']]];
+        $headers = ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Store-ID' => $this->stores['a']->id, 'X-Operation-ID' => (string) Str::uuid()];
+        $this->flushHeaders();
+        $this->postJson('/api/admin/notification-device-sounds/sync', $values, $headers)->assertUnprocessable();
+        $this->assertSame(0, $this->countRows('notification_device_sounds'));
+        $values['sounds'][0]['channel_id'] = 'dr_bike_custom_'.$scope.'_900_v1';
+        $headers['X-Operation-ID'] = (string) Str::uuid();
+        $this->flushHeaders();
+        $this->postJson('/api/admin/notification-device-sounds/sync', $values, $headers)->assertOk()->assertJsonPath('status', 'success');
+        $this->assertSame(1, $this->countRows('notification_device_sounds'));
+        $this->assertSame(0, $this->countRows('notification_device_sounds', 'b'));
     }
 
     public function test_business_rollback_has_no_central_job_and_committed_push_is_encrypted_and_dispatched_once(): void

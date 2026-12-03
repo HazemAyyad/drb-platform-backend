@@ -301,6 +301,7 @@ class AdminNotificationSettingsController extends Controller
             ->where('fcm_token', $data['fcm_token'])->firstOrFail();
 
         foreach ($data['sounds'] as $row) {
+            if (config('platform.mode') === 'platform') app(\App\Services\Platform\NotificationWorkspace::class)->validateSoundReport($row);
             NotificationDeviceSound::query()->updateOrCreate(
                 ['admin_device_token_id' => $device->id, 'notification_sound_id' => $row['sound_id']],
                 [
