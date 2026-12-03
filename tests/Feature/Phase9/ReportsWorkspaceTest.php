@@ -36,6 +36,21 @@ class ReportsWorkspaceTest extends Phase8StorefrontTestCase
             'X-Store-ID' => $this->stores[$store]->id, 'X-Operation-ID' => $id ?? (string) Str::uuid()]);
     }
 
+    public function test_home_badges_and_store_dashboard_read_only_the_selected_shop(): void
+    {
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            DB::table('maintenance')->insert(['id'=>1,'status'=>'new']);
+            DB::table('maintenance')->insert(['id'=>2,'status'=>'delivered']);
+        });
+        $first = $this->operation('admin/home/page/data', [], '', 'GET')->assertOk()->assertJsonPath('status', 'success');
+        $this->assertSame(1, $first->json('data.dashboard_badges.maintenance'));
+        $this->operation('admin/home/page/data', [], '', 'GET', 'b')->assertOk()->assertJsonPath('data.dashboard_badges.maintenance', 0);
+        foreach (['a','b'] as $shop) {
+            $this->operation('online-store/dashboard', [], '', 'GET', $shop)->assertOk()->assertJsonStructure(['data'=>['listings','orders']]);
+        }
+        $this->operation('admin/home/page/data', [], '', 'POST')->assertStatus(503);
+    }
+
     public function test_manual_journal_and_reversal_are_replay_safe_and_reports_stay_in_the_selected_store(): void
     {
         $key = (string) Str::uuid();
@@ -73,6 +88,8 @@ class ReportsWorkspaceTest extends Phase8StorefrontTestCase
         $this->memberships['a']->update(['role' => 'employee', 'tenant_user_id' => 2]);
         $this->tokens['a'] = app(StoreTokenIssuer::class)->issue($this->owner, $this->memberships['a']);
         $this->operation('admin/accounting/accounts', [], '', 'GET')->assertForbidden();
+        $this->operation('admin/home/page/data', [], '', 'GET')->assertForbidden();
+        $this->operation('online-store/dashboard', [], '', 'GET')->assertForbidden();
         $this->operation('admin/accounting/journal')->assertForbidden();
         $this->operation('admin/accounting/periods/0/close')->assertStatus(503);
     }

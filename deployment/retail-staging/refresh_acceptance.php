@@ -1,5 +1,24 @@
 <?php
 declare(strict_types=1);
+function raDashboardReads(PDO $central,array $owner,string $timezone): array {
+    $checks = [];
+    foreach ([BD_STORE,'33333333-3333-4333-8333-333333333333'] as $store) {
+        $member = bdRows($central,"SELECT id,auth_version FROM store_memberships WHERE store_id=? AND platform_user_id=? AND status='active'",[$store,$owner['id']])[0];
+        $id = bdUuid(); $secret = bin2hex(random_bytes(32)); $token = 'rtp_'.$id.'.'.$secret;
+        $expiry = (new DateTimeImmutable('now',new DateTimeZone($timezone)))->modify('+10 minutes')->format('Y-m-d H:i:s');
+        bdSql($central,'INSERT INTO platform_personal_access_tokens(id,platform_user_id,store_id,membership_id,membership_version,token_hash,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())',[$id,$owner['id'],$store,$member['id'],$member['auth_version'],hash('sha256',$secret),$expiry]);
+        try {
+            foreach (['admin/home/page/data','online-store/dashboard','online-store/listings','online-store/categories','online-store/settings','online-store/home-sections','online-store/banners','online-store/promotions','online-store/coupons'] as $path) {
+                [$status,$body] = bdHttp('/api/'.$path,'GET',$token,$store); $data = json_decode($body,true);
+                $ok = $status === 200 && is_array($data) && isset($data['data']) && ($data['status'] ?? 'success') === 'success';
+                if ($path === 'admin/home/page/data') $ok = $ok && is_array($data['data']['dashboard_badges'] ?? null);
+                $checks[] = ['store_id'=>$store,'path'=>$path,'http_status'=>$status,'passed'=>$ok,
+                    'badges'=>$path === 'admin/home/page/data' ? ($data['data']['dashboard_badges'] ?? null) : null];
+            }
+        } finally { bdSql($central,'DELETE FROM platform_personal_access_tokens WHERE id=?',[$id]); }
+    }
+    return ['probe'=>'dashboard_store_reads','checks'=>$checks,'scope'=>'read_endpoints_with_disposable_auth'];
+}
 function raEmployeeImages(PDO $central,array $owner,string $timezone): array {
     $member = bdRows($central,"SELECT id,auth_version FROM store_memberships WHERE store_id=? AND platform_user_id=? AND status='active'",[BD_STORE,$owner['id']])[0];
     $id = bdUuid(); $secret = bin2hex(random_bytes(32)); $token = 'rtp_'.$id.'.'.$secret;
@@ -55,7 +74,11 @@ try {
     bdAssert(filter_var($email,FILTER_VALIDATE_EMAIL) !== false,'explicit_acceptance_owner_required');
     $accounts = bdRows($central,"SELECT u.* FROM platform_users u JOIN store_memberships m ON m.platform_user_id=u.id WHERE LOWER(u.email)=? AND u.status='active' AND u.is_super_admin=0 AND m.store_id=? AND m.status='active' AND m.role='owner'",[$email,BD_STORE]);
     bdAssert(count($accounts) === 1,'acceptance_owner_not_found');
-    $result = ($input['probe'] ?? '') === 'employee-images' ? raEmployeeImages($central,$accounts[0],$env['APP_TIMEZONE'] ?? 'Asia/Hebron') : bdOwnerProbe($central,$accounts[0],$env['APP_TIMEZONE'] ?? 'Asia/Hebron');
+    $result = match ($input['probe'] ?? '') {
+        'employee-images' => raEmployeeImages($central,$accounts[0],$env['APP_TIMEZONE'] ?? 'Asia/Hebron'),
+        'dashboard-reads' => raDashboardReads($central,$accounts[0],$env['APP_TIMEZONE'] ?? 'Asia/Hebron'),
+        default => bdOwnerProbe($central,$accounts[0],$env['APP_TIMEZONE'] ?? 'Asia/Hebron'),
+    };
     echo json_encode($result,JSON_THROW_ON_ERROR).PHP_EOL;
 } catch (Throwable $error) {
     echo json_encode(['error'=>preg_match('/^[a-z_]{1,90}$/D',$error->getMessage()) ? $error->getMessage() : 'refresh_acceptance_failed','type'=>get_class($error),'probe'=>$GLOBALS['bdProbe'] ?? null],JSON_THROW_ON_ERROR).PHP_EOL; exit(3);
