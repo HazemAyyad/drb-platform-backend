@@ -61,6 +61,20 @@ class EmployeeManagementWorkspaceTest extends Phase8StorefrontTestCase
         $this->anchors['a']->exec('INSERT INTO employee_permissions(employee_id,permission_id) VALUES(1,'.$permission.')');
     }
 
+    public function test_manual_attendance_edit_is_replay_safe_without_touching_other_shop_or_cash(): void
+    {
+        $body = ['work_date' => '2026-11-23', 'check_in_at' => '2026-11-23 08:00:00', 'check_out_at' => '2026-11-23 16:00:00'];
+        $headers = ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Store-ID' => $this->stores['a']->id, 'X-Operation-ID' => (string) Str::uuid()];
+        $this->putJson('/api/admin/employees/1/attendance/day', $body, $headers)->assertJsonPath('status', 'success');
+        $first = $this->anchors['a']->query('SELECT worked_minutes FROM employee_attendances WHERE id=1')->fetchColumn();
+        $this->putJson('/api/admin/employees/1/attendance/day', $body, $headers)->assertJsonPath('status', 'success');
+        $this->assertSame((int) $first, (int) $this->anchors['a']->query('SELECT worked_minutes FROM employee_attendances WHERE id=1')->fetchColumn());
+        $this->assertSame(480, (int) $this->anchors['b']->query('SELECT worked_minutes FROM employee_attendances WHERE id=1')->fetchColumn());
+        $this->assertSame(900.0, (float) $this->anchors['a']->query('SELECT total FROM boxes WHERE id=1')->fetchColumn());
+        $this->assertSame(100.0, (float) $this->anchors['a']->query('SELECT debts FROM employee_details WHERE id=1')->fetchColumn());
+        $this->putJson('/api/admin/employees/1/attendance/day', $body, ['Authorization' => 'Bearer '.$this->staffToken, 'X-Operation-ID' => (string) Str::uuid()])->assertForbidden();
+    }
+
     public function test_task_management_requires_both_permissions_and_keeps_pause_and_progress(): void
     {
         $this->action('create/employee/task', $this->task(), staff: true)->assertForbidden();

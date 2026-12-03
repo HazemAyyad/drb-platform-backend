@@ -12,6 +12,8 @@ use Illuminate\Http\Request;
 final class EmployeeManagementWorkspace
 {
     public const READS = [
+        'GET api/employee/attendance/weekly-off-import-candidates' => ['Employees Attendance Manage'],
+        'GET api/employee/attendance/overtime-requests' => ['Employees Attendance View', 'Employees Orders Manage'],
         'GET api/employees/points/categories' => ['Employees Points View', 'Employees Points Manage'],
         'GET api/employee-points/employees' => ['Employees Points View', 'Employees Points Manage'],
         'GET api/employee-points/reports' => ['Employees Points View', 'Employees Points Manage'],
@@ -45,6 +47,7 @@ final class EmployeeManagementWorkspace
     ];
 
     public const WRITES = [
+        'POST api/employee/attendance/import-weekly-off-day' => ['Employees Attendance Manage'],
         'POST api/employee-reward-rules' => ['Employees Rewards Rules Manage'],
         'POST api/employee-point-categories' => ['Employees Points Manage'],
         'POST api/employee-point-rules' => ['Employees Points Manage'],
@@ -93,6 +96,12 @@ final class EmployeeManagementWorkspace
         }
         if (preg_match('~^(?:PUT|DELETE) api/employee-reward-rules/[1-9][0-9]{0,17}$~D', $route)) {
             return ['write' => true, 'permissions' => ['Employees Rewards Rules Manage']];
+        }
+        if (preg_match('~^(?:POST api/admin/employees/[1-9][0-9]{0,17}/attendance/manual-checkout|PUT api/admin/employees/[1-9][0-9]{0,17}/attendance/day)$~D', $route)) {
+            return ['write' => true, 'permissions' => ['Employees Attendance Manage']];
+        }
+        if (preg_match('~^POST api/employee/attendance/overtime-requests/[1-9][0-9]{0,17}/(?:approve|reject)$~D', $route)) {
+            return ['write' => true, 'permissions' => ['Employees Attendance Manage', 'Employees Orders Manage']];
         }
         if (preg_match('~^(?:(?:PUT|DELETE) api/employee-point-(?:categories|rules)/[1-9][0-9]{0,17}|POST api/employee-point-rules/[1-9][0-9]{0,17}/run|POST api/employees/[1-9][0-9]{0,17}/(?:points/(?:add|deduct)|point-rule-overrides)|DELETE api/employees/[1-9][0-9]{0,17}/point-rule-overrides/[1-9][0-9]{0,17})$~D', $route)) {
             return ['write' => true, 'permissions' => ['Employees Points Manage']];
