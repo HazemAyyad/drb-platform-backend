@@ -69,7 +69,10 @@ final class TenantRuntime
             // A screen loads several private images concurrently. Keep the
             // tenant lock and revalidation, but let these bounded reads queue
             // briefly instead of randomly rejecting sibling image requests.
-            $release = app(StoreOperationLock::class)->acquire($token->store_id, $privateMedia ? 5 : 0);
+            $dashboardRead = in_array($request->method().' '.$request->path(), [
+                'GET api/admin/home/page/data', 'GET api/online-store/dashboard',
+            ], true);
+            $release = app(StoreOperationLock::class)->acquire($token->store_id, $privateMedia || $dashboardRead ? 5 : 0);
             if ($token->support_session_id) {
                 $support = app(SupportAccess::class)->requireSession($token);
                 $store = Store::findOrFail($support->store_id);
