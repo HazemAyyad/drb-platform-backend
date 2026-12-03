@@ -217,4 +217,27 @@ class GeneralDataWorkspaceTest extends Phase8StorefrontTestCase
         // Preserve the original registration endpoint: it records a receipt and does not credit a cash box.
         $this->assertSame(1000.0, (float) $this->anchors['a']->query('SELECT total FROM boxes WHERE id=1')->fetchColumn());
     }
+
+    public function test_smart_home_reuses_only_explicit_owner_login_and_keeps_other_shops_distinct(): void
+    {
+        foreach ($this->stores as $key => $store) {
+            $settings = ['access_id' => 'synthetic-project', 'access_secret' => 'synthetic-secret', 'region' => 'central_europe'];
+            if ($key === 'a') {
+                $settings['uid_logins'] = ['1' => ['uid' => 'doctorbike_user_1', 'password' => str_repeat('a', 64)]];
+            }
+            app(\App\Tenancy\Runtime\IntegrationConnections::class)->save($store->id, 'tuya', $settings, true);
+        }
+        $login = $this->operation('smart-home/tuya-user', [], '', 'GET')->assertOk()->assertJsonPath('tuya_user.uid_login.uid', 'doctorbike_user_1');
+        $this->assertSame(str_repeat('a', 64), $login->json('tuya_user.uid_login.password'));
+        $body = ['name' => 'Synthetic home'];
+        $key = (string) Str::uuid();
+        $home = $this->operation('smart-home/homes', $body, $key)->assertCreated()->json('home.id');
+        $this->operation('smart-home/homes', $body, $key)->assertCreated()->assertJsonPath('home.id', $home);
+        $this->operation('smart-home/homes', [], '', 'GET')->assertJsonCount(1, 'homes');
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM smart_homes')->fetchColumn());
+        $this->flushHeaders();
+        $other = $this->getJson('/api/smart-home/tuya-user', ['Authorization' => 'Bearer '.$this->tokens['b'], 'X-Store-ID' => $this->stores['b']->id])->assertOk();
+        $this->assertStringStartsWith('rp_', $other->json('tuya_user.uid_login.uid'));
+        $this->assertNotSame($login->json('tuya_user.uid_login.password'), $other->json('tuya_user.uid_login.password'));
+    }
 }

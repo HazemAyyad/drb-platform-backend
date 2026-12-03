@@ -80,11 +80,26 @@ final class IntegrationConnections
             'sms' => ['account_sid', 'auth_token', 'from'],
             default => throw new OperationFailed('invalid_integration_provider'),
         };
-        if (array_diff(array_keys($settings), $keys) || array_diff($keys, array_keys($settings))) {
+        $optional = $provider === 'tuya' ? ['uid_logins', 'country_code'] : [];
+        if (array_diff(array_keys($settings), [...$keys, ...$optional]) || array_diff($keys, array_keys($settings))) {
             throw new OperationFailed('invalid_integration_settings');
         }
         foreach ($settings as $key => $value) {
-            if ($key === 'service_account') {
+            if ($provider === 'tuya' && $key === 'uid_logins') {
+                if (! is_array($value) || count($value) > 1000) {
+                    throw new OperationFailed('invalid_tuya_uid_bindings');
+                }
+                foreach ($value as $owner => $login) {
+                    if (! preg_match('/^[1-9][0-9]{0,17}$/D', (string) $owner) || ! is_array($login)
+                        || array_keys($login) !== ['uid', 'password'] || ! is_string($login['uid'])
+                        || ! preg_match('/^[A-Za-z0-9_-]{1,128}$/D', $login['uid'])
+                        || ! is_string($login['password']) || ! preg_match('/^[a-f0-9]{64}$/D', $login['password'])) {
+                        throw new OperationFailed('invalid_tuya_uid_bindings');
+                    }
+                }
+            } elseif ($provider === 'tuya' && $key === 'country_code' && (! is_string($value) || ! preg_match('/^[0-9]{1,6}$/D', $value))) {
+                throw new OperationFailed('invalid_tuya_country_code');
+            } elseif ($key === 'service_account') {
                 if (! is_array($value) || ($value['type'] ?? null) !== 'service_account'
                     || ($value['project_id'] ?? null) !== $settings['project_id']
                     || ! is_string($value['private_key'] ?? null) || ! str_contains($value['private_key'], 'PRIVATE KEY')

@@ -68,7 +68,7 @@ class SmartHomeController extends Controller
         $request->merge(['user_id' => $ownerId, 'include_debug' => true]);
 
         $mapping = SmartHomeTuyaUser::firstOrCreate(['user_id' => $ownerId], [
-            'region' => config('services.tuya.region'),
+            'region' => config('platform.mode') === 'platform' ? \App\Services\Platform\SmartHomeWorkspace::settings()['region'] : config('services.tuya.region'),
         ]);
         $homes = SmartHome::query()
             ->where('user_id', $ownerId)
@@ -1011,7 +1011,7 @@ class SmartHomeController extends Controller
     {
         $userId = $this->requestedOwnerId($request);
         $mapping = SmartHomeTuyaUser::firstOrCreate(['user_id' => $userId], [
-            'region' => config('services.tuya.region'),
+            'region' => config('platform.mode') === 'platform' ? \App\Services\Platform\SmartHomeWorkspace::settings()['region'] : config('services.tuya.region'),
         ]);
         $login = $this->tuyaUidLoginPayload($userId);
 
@@ -1058,6 +1058,9 @@ class SmartHomeController extends Controller
 
     private function tuyaUidLoginPayload(int $userId): array
     {
+        if (config('platform.mode') === 'platform') {
+            return \App\Services\Platform\SmartHomeWorkspace::login($userId);
+        }
         $uid = 'doctorbike_user_'.$userId;
         $secret = config('app.key') ?: config('services.tuya.access_secret') ?: 'doctor-bike';
 

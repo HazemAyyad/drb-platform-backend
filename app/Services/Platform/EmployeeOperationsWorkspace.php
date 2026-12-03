@@ -77,6 +77,9 @@ final class EmployeeOperationsWorkspace
 
     public static function action(Request $request): ?string
     {
+        if ($smart = SmartHomeWorkspace::definition($request)) {
+            return $smart['write'] ? 'smart_home_write' : 'smart_home_read';
+        }
         if($notes=NotesWorkspace::action($request)) { return $notes; }
         if ($general = GeneralDataWorkspace::action($request)) { return $general; }
         if ($business = BusinessWorkspace::action($request)) {
@@ -223,6 +226,10 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
+        if (in_array($action, ['smart_home_read', 'smart_home_write'], true)) {
+            app(SmartHomeWorkspace::class)->authorize($request);
+            return;
+        }
         if(in_array($action,['notes_read','notes_write'],true)) { app(NotesWorkspace::class)->authorize($request); return; }
         if (in_array($action, ['general_data_read','general_data_write'],true)) {
             app(GeneralDataWorkspace::class)->authorize($request);
