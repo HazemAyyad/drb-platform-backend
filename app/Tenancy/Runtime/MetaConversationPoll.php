@@ -58,6 +58,17 @@ final class MetaConversationPoll
                 return $db->transaction(function () use ($state, $pages, $key, $settings, $store, $guard) {
                     $next = $state;
                     $counts = ['imported' => 0, 'notified' => 0, 'duplicates' => 0];
+                    $ids = [];
+                    foreach ($pages as [, $page]) foreach (array_slice($page['data'] ?? [], 0, 20) as $thread) {
+                        foreach (array_slice($thread['messages']['data'] ?? [], 0, 50) as $message) {
+                            $mid = $message['id'] ?? null;
+                            if (is_string($mid) && $mid !== '' && strlen($mid) <= 255) $ids[$mid] = true;
+                        }
+                    }
+                    $known = [];
+                    foreach (array_chunk(array_keys($ids), 500) as $chunk) {
+                        foreach (SocialMessage::whereIn('meta_message_id', $chunk)->pluck('meta_message_id') as $mid) $known[$mid] = true;
+                    }
                     foreach ($pages as [$channel, $page, $backfill, $kind]) {
                         if ($kind !== 'tail' && ($kind === 'list' || ! isset($state['lists'][$channel]))) {
                             $cursor = $this->after($page);
@@ -72,7 +83,7 @@ final class MetaConversationPoll
                             foreach ($messages as $message) {
                                 $mid = $message['id'] ?? null;
                                 if (! is_string($mid) || $mid === '' || strlen($mid) > 255) continue;
-                                if (SocialMessage::where('meta_message_id', $mid)->exists()) { $counts['duplicates']++; continue; }
+                                if (isset($known[$mid])) { $counts['duplicates']++; continue; }
                                 $from = (string) ($message['from']['id'] ?? '');
                                 $to = array_map(fn ($target) => (string) ($target['id'] ?? ''), $message['to']['data'] ?? []);
                                 $inbound = in_array($ownId, $to, true) && $from !== $ownId;
@@ -105,7 +116,7 @@ final class MetaConversationPoll
                                         'created_at' => $at, 'updated_at' => $at]);
                                     if (! $conversation->last_message_at || $at->gte($conversation->last_message_at)) $conversation->update(['last_message' => $saved->body, 'last_message_at' => $at]);
                                 }
-                                if ($saved) $counts['imported']++;
+                                if ($saved) { $counts['imported']++; $known[$mid] = true; }
                             }
                             $after = $this->after($thread['messages'] ?? []);
                             if ($after !== null && ($backfill === $id || ! isset($next['tails'][$channel][$id]))) {
