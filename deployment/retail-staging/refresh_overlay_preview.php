@@ -63,9 +63,8 @@ function rpCompare(PDO $old, PDO $next, string $table): array {
         'changed_column_counts' => $changedColumns, 'different_setting_keys' => $settingKeys,
         'review_fingerprint' => hash('sha256', hash_final($leftHash).hash_final($rightHash))];
 }
-try {
+function rpOpenReview(array $input): array {
     rpAssert(PHP_SAPI === 'cli', 'cli_only'); ini_set('display_errors', '0'); ini_set('log_errors', '0');
-    $input = $envelope['payload'] ?? [];
     rpAssert(($input['action'] ?? '') === 'preview', 'read_only_review_required');
     $credential = $input['database'] ?? [];
     rpAssert(($credential['name'] ?? '') === RP_NEXT && ($credential['username'] ?? '') === RP_NEXT
@@ -98,6 +97,11 @@ try {
     foreach ([$old, $next] as $db) $db->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
     rpAssert(rpSelect($old, 'SELECT resource_uuid,store_uuid FROM _retail_platform_identity') === [[
         'resource_uuid' => $claim['databases']['doctor_bike_preview']['resource_uuid'], 'store_uuid' => RP_STORE]], 'review_current_marker_changed');
+    return compact('old', 'next', 'central', 'release', 'claim', 'directory', 'profile', 'cipher');
+}
+if (defined('RP_LIBRARY_ONLY')) return;
+try {
+    extract(rpOpenReview($envelope['payload'] ?? []), EXTR_SKIP);
     $oldTables = $old->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_KEY_PAIR);
     $nextTables = $next->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_KEY_PAIR);
     $review = []; $blockers = [];
