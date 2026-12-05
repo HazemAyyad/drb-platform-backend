@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Platform;
 
 use App\Http\Controllers\Controller;
+use App\Models\Platform\PlatformAuditLog;
 use App\Models\Platform\PlatformSession;
 use App\Models\Platform\PlatformUser;
 use App\Models\Platform\Store;
@@ -22,6 +23,7 @@ use App\Tenancy\StoreResolver;
 use App\Tenancy\TenantAccessDenied;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -86,6 +88,14 @@ class PlatformIdentityController extends Controller
         $rows = [];
         $memberships = StoreMembership::with('store.organization')->where('platform_user_id', $context->user->id)->where('status', 'active')->get();
         $brands = StoreBranding::whereIn('store_id', $memberships->pluck('store_id'))->get()->keyBy('store_id');
+        $lastEntries = PlatformAuditLog::where('actor_id', $context->user->id)
+            ->where('action', 'identity.store_switched')
+            ->where('subject_type', class_basename(StoreMembership::class))
+            ->whereIn('subject_id', $memberships->modelKeys())
+            ->selectRaw('subject_id, MAX(created_at) AS last_entered_at')
+            ->groupBy('subject_id')
+            ->pluck('last_entered_at', 'subject_id');
+        $branding = app(Branding::class);
         foreach ($memberships as $membership) {
             $store = $membership->store;
             if (! $store) {
@@ -97,8 +107,12 @@ class PlatformIdentityController extends Controller
             } catch (TenantAccessDenied) {
                 $available = false;
             }
+            $brand = $brands->get($store->id);
+            $lastEnteredAt = $lastEntries->get($membership->id);
             $rows[] = ['id' => $store->id, 'organization_id' => $store->organization_id, 'name' => $store->name,
-                'display_name' => $brands->get($store->id)?->customized ? $brands->get($store->id)->display_name : $store->name,
+                'display_name' => $brand?->customized ? $brand->display_name : $store->name,
+                'branding' => $branding->pickerPayload($store, $brand),
+                'last_entered_at' => $lastEnteredAt === null ? null : Carbon::parse($lastEnteredAt)->toISOString(),
                 'slug' => $store->slug, 'role' => $membership->role, 'status' => $store->status, 'available' => $available];
         }
 

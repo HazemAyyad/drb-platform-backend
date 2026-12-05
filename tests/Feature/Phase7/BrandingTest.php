@@ -33,6 +33,16 @@ class BrandingTest extends TenantRuntimeTest
             'customized' => true, 'invoice_label' => 'متجر الاختبار - الاسم التجاري'], $overrides);
     }
 
+    public function test_picker_uses_the_store_profile_logo_without_changing_public_branding(): void
+    {
+        $response = $this->withToken($this->login())->getJson('/api/platform/stores')->assertOk();
+        $response->assertJsonPath('stores.0.branding.logo_base64',
+            base64_encode(file_get_contents(resource_path('branding/store-picker/store-a.png'))));
+        $response->assertJsonPath('stores.1.branding', null);
+        $this->withoutHeader('Authorization')->getJson('/api/platform/public/stores/store-a/branding')->assertOk()
+            ->assertJsonPath('branding.logo_base64', null);
+    }
+
     public function test_default_brand_preserves_doctor_bike_and_never_opens_a_tenant_database(): void
     {
         StoreBranding::create(['store_id' => $this->stores['a']->id, 'display_name' => 'Old provisioned name']);
@@ -97,6 +107,9 @@ class BrandingTest extends TenantRuntimeTest
         $this->withToken($token)->patchJson($url, $this->body(['logo_base64' => $logo]))
             ->assertOk()->assertJsonPath('branding.version', 2);
         $this->assertNotEmpty(StoreBranding::first()->logo_base64);
+        $this->withToken($token)->getJson('/api/platform/stores')->assertOk()
+            ->assertJsonPath('stores.0.branding.logo_base64', StoreBranding::first()->logo_base64)
+            ->assertJsonPath('stores.1.branding', null);
         $normalized = imagecreatefromstring(base64_decode(StoreBranding::first()->logo_base64));
         $this->assertSame(127, imagecolorsforindex($normalized, imagecolorat($normalized, 0, 0))['alpha']);
         imagedestroy($normalized);

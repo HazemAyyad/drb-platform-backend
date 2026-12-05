@@ -18,6 +18,29 @@ final class Branding
     public function payload(Store $store, ?StoreBranding $row = null): array
     {
         $row ??= StoreBranding::where('store_id', $store->id)->first();
+
+        return $this->formatPayload($store, $row);
+    }
+
+    public function pickerPayload(Store $store, ?StoreBranding $row): ?array
+    {
+        $payload = $this->formatPayload($store, $row);
+        if ($payload['logo_base64'] !== null) {
+            return $payload;
+        }
+        if (! preg_match('/^[a-z0-9][a-z0-9-]{0,79}$/D', $store->slug)) {
+            return null;
+        }
+        $path = resource_path('branding/store-picker/'.$store->slug.'.png');
+        if (! is_file($path) || ($logo = file_get_contents($path)) === false) {
+            return null;
+        }
+
+        return array_replace($payload, ['customized' => true, 'logo_base64' => base64_encode($logo)]);
+    }
+
+    private function formatPayload(Store $store, ?StoreBranding $row): array
+    {
         $customized = (bool) ($row?->customized ?? false);
 
         return ['schema_version' => 1, 'store_id' => $store->id, 'store_slug' => $store->slug,

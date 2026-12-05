@@ -96,6 +96,34 @@ class PlatformIdentityTest extends TenantRuntimeTest
         $this->withToken($b)->getJson('/api/platform/stores')->assertUnauthorized();
     }
 
+    public function test_store_list_keeps_the_latest_entry_for_each_account_and_store(): void
+    {
+        $staff = PlatformUser::create(['name' => 'Staff', 'email' => 'staff@example.test',
+            'password' => 'disposable-password', 'status' => 'active']);
+        StoreMembership::create(['platform_user_id' => $staff->id, 'store_id' => $this->stores['a']->id,
+            'tenant_user_id' => 2, 'role' => 'employee', 'status' => 'active']);
+
+        $owner = $this->login();
+        $this->select($owner, 'a');
+        $this->travel(1)->minutes();
+        $this->select($owner, 'a');
+        $ownerEntry = now()->startOfSecond()->toISOString();
+        $this->withToken($owner)->postJson('/api/platform/auth/logout-all')->assertOk();
+
+        $this->travel(2)->minutes();
+        $staffToken = $this->login($staff);
+        $this->withToken($staffToken)->getJson('/api/platform/stores')->assertOk()
+            ->assertJsonPath('stores.0.last_entered_at', null);
+        $this->select($staffToken, 'a');
+        $this->withToken($staffToken)->getJson('/api/platform/stores')->assertOk()
+            ->assertJsonPath('stores.0.last_entered_at', now()->startOfSecond()->toISOString());
+
+        $owner = $this->login();
+        $rows = collect($this->withToken($owner)->getJson('/api/platform/stores')->assertOk()->json('stores'))->keyBy('id');
+        $this->assertSame($ownerEntry, $rows[$this->stores['a']->id]['last_entered_at']);
+        $this->assertNull($rows[$this->stores['b']->id]['last_entered_at']);
+    }
+
     public function test_logout_revokes_device_tokens_but_another_device_stays_valid(): void
     {
         $first = $this->login();
