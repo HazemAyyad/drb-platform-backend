@@ -76,6 +76,7 @@ try {
     $runtimeLock = fopen($lockPath,'c'); msAssert($runtimeLock !== false && flock($runtimeLock,LOCK_EX|LOCK_NB),'sql5_refresh_runtime_busy');
     msAssert((int)$db->selectOne('SELECT GET_LOCK(?,5) AS acquired',['retail-store:'.MS_STORE])->acquired === 1,'sql5_refresh_store_busy');
     $state = []; $counts = [];
+    msAssert((int)$tenant->query('SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()')->fetchColumn() === 0,'sql5_trigger_review_required');
     foreach ($tenant->query('SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()')->fetchAll(PDO::FETCH_ASSOC) as $engine) {
         if (isset($expectedTables[$engine['TABLE_NAME']])) msAssert(strtoupper((string)$engine['ENGINE']) === 'INNODB','sql5_transactional_tables_required');
     }
