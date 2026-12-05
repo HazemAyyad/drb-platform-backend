@@ -68,19 +68,7 @@ function rmSave(string $path, array $data): void {
     rpAssert(is_resource($handle), 'delta_receipt_unavailable'); chmod($path, 0600);
     rpAssert(fwrite($handle, $bytes) === strlen($bytes), 'delta_receipt_incomplete'); fclose($handle);
 }
-if (defined('RM_LIBRARY_ONLY')) return;
-try {
-    umask(0077); ini_set('display_errors','0'); ini_set('log_errors','0');
-    $input = $envelope['payload'] ?? [];
-    if (!in_array($input['media_action'] ?? '', ['preview','copy'], true)) throw new RuntimeException('explicit_media_delta_action_required');
-    define('RP_LIBRARY_ONLY',true); eval(base64_decode($envelope['review_library'],true));
-    extract(rpOpenReview($input), EXTR_SKIP);
-    $namespace = $release.'/storage/app/tenant-files/tenants/'.RP_STORE;
-    // The deployment keeps tenant-files inside the shared storage tree.
-    $namespace = realpath($namespace);
-    rpAssert(in_array($namespace, [$release.'/storage/app/tenant-files/tenants/'.RP_STORE,RP_ROOT.'/shared/storage/app/tenant-files/tenants/'.RP_STORE],true), 'delta_namespace_changed');
-    $registryPath = $namespace.'/imported-media.json'; $registry = rpJson($registryPath); $registryHash = hash_file('sha256',$registryPath);
-    rpAssert(($registry['format'] ?? '') === 1 && ($registry['store_id'] ?? '') === RP_STORE, 'delta_registry_scope_changed');
+function rmScanDelta(PDO $next,string $namespace,array $registry): array {
     $original = '/home/u227071417/domains/dr-bike.shop/public_html/dr-bike';
     $files = []; $updates = []; $missing = []; $reused = []; $stats = ['inline'=>0,'external'=>0,'rejected'=>0]; $seen = [];
     foreach (rmFields() as $table => $columns) foreach ($columns as $column => $folder) {
@@ -135,6 +123,22 @@ try {
             }
         }
     }
+    return compact('files','updates','registry','missing','stats','reused');
+}
+if (defined('RM_LIBRARY_ONLY')) return;
+try {
+    umask(0077); ini_set('display_errors','0'); ini_set('log_errors','0');
+    $input = $envelope['payload'] ?? [];
+    if (!in_array($input['media_action'] ?? '', ['preview','copy'], true)) throw new RuntimeException('explicit_media_delta_action_required');
+    define('RP_LIBRARY_ONLY',true); eval(base64_decode($envelope['review_library'],true));
+    extract(rpOpenReview($input), EXTR_SKIP);
+    $namespace = $release.'/storage/app/tenant-files/tenants/'.RP_STORE;
+    // The deployment keeps tenant-files inside the shared storage tree.
+    $namespace = realpath($namespace);
+    rpAssert(in_array($namespace, [$release.'/storage/app/tenant-files/tenants/'.RP_STORE,RP_ROOT.'/shared/storage/app/tenant-files/tenants/'.RP_STORE],true), 'delta_namespace_changed');
+    $registryPath = $namespace.'/imported-media.json'; $registry = rpJson($registryPath); $registryHash = hash_file('sha256',$registryPath);
+    rpAssert(($registry['format'] ?? '') === 1 && ($registry['store_id'] ?? '') === RP_STORE, 'delta_registry_scope_changed');
+    extract(rmScanDelta($next,$namespace,$registry),EXTR_OVERWRITE);
     foreach ([$old,$next,$central] as $db) $db->exec('ROLLBACK');
     ksort($files); ksort($updates); ksort($registry['files']); ksort($registry['references']);
     $plan = ['source_sha256'=>RP_SOURCE,'registry_before_sha256'=>$registryHash,'namespace'=>$namespace,'files'=>$files,'updates'=>array_values($updates),'registry'=>$registry,'missing'=>$missing,'stats'=>$stats];
