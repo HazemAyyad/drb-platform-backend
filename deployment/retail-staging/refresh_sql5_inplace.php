@@ -50,7 +50,7 @@ try {
     $input = $envelope['payload'] ?? [];
     if (!in_array($input['operation'] ?? '',['preview-inplace','apply-inplace'],true) || ($input['source_frozen'] ?? false) !== true) throw new RuntimeException('explicit_sql5_frozen_refresh_required');
     define('SQL5_CURRENT_LIBRARY_ONLY',true); eval(base64_decode($envelope['current_library'],true));
-    extract(msOpenSql5Current($input),EXTR_SKIP);
+    extract(msOpenSql5Current($input),EXTR_OVERWRITE);
     function rpAssert(bool $ok,string $code): void { msAssert($ok,$code); }
     define('RP_SOURCE',S5_SOURCE); define('RP_STORE',MS_STORE);
     define('RM_LIBRARY_ONLY',true); eval(base64_decode($envelope['media_library'],true));
@@ -141,5 +141,6 @@ try {
     if ($tenant instanceof PDO && $tenant->inTransaction()) $tenant->rollBack();
     while (ob_get_level()) ob_end_clean();
     echo json_encode(['error'=>preg_match('/^[a-z][a-z0-9_]{0,89}$/D',$error->getMessage()) ? $error->getMessage() : 'sql5_inplace_failed',
-        'type'=>get_class($error),'verification_table'=>$GLOBALS['fqVerificationTable'] ?? null,'database_updated'=>$committed],JSON_THROW_ON_ERROR).PHP_EOL; exit(3);
+        'type'=>get_class($error),'exception_file'=>basename($error->getFile()),'exception_line'=>$error->getLine(),
+        'verification_table'=>$GLOBALS['fqVerificationTable'] ?? null,'database_updated'=>$committed],JSON_THROW_ON_ERROR).PHP_EOL; exit(3);
 }
