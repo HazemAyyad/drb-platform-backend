@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-function raDashboardReads(PDO $central,array $owner,string $timezone): array {
+function raDashboardReads(PDO $central,array $owner,string $timezone,bool $dailySession=false): array {
     $checks = [];
     foreach ([BD_STORE,'33333333-3333-4333-8333-333333333333'] as $store) {
         $member = bdRows($central,"SELECT id,auth_version FROM store_memberships WHERE store_id=? AND platform_user_id=? AND status='active'",[$store,$owner['id']])[0];
@@ -8,9 +8,10 @@ function raDashboardReads(PDO $central,array $owner,string $timezone): array {
         $expiry = (new DateTimeImmutable('now',new DateTimeZone($timezone)))->modify('+10 minutes')->format('Y-m-d H:i:s');
         bdSql($central,'INSERT INTO platform_personal_access_tokens(id,platform_user_id,store_id,membership_id,membership_version,token_hash,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())',[$id,$owner['id'],$store,$member['id'],$member['auth_version'],hash('sha256',$secret),$expiry]);
         try {
-            foreach (['admin/home/page/data','online-store/dashboard','online-store/listings','online-store/categories','online-store/settings','online-store/home-sections','online-store/banners','online-store/promotions','online-store/coupons'] as $path) {
+            $paths=$dailySession ? ['sales/daily-session/current?session_type=sales_orders'] : ['admin/home/page/data','online-store/dashboard','online-store/listings','online-store/categories','online-store/settings','online-store/home-sections','online-store/banners','online-store/promotions','online-store/coupons'];
+            foreach ($paths as $path) {
                 [$status,$body] = bdHttp('/api/'.$path,'GET',$token,$store); $data = json_decode($body,true);
-                $ok = $status === 200 && is_array($data) && isset($data['data']) && ($data['status'] ?? 'success') === 'success';
+                $ok = $status === 200 && is_array($data) && ($dailySession ? array_key_exists('daily_session',$data) : isset($data['data'])) && ($data['status'] ?? 'success') === 'success';
                 if ($path === 'admin/home/page/data') $ok = $ok && is_array($data['data']['dashboard_badges'] ?? null);
                 $checks[] = ['store_id'=>$store,'path'=>$path,'http_status'=>$status,'passed'=>$ok,
                     'badges'=>$path === 'admin/home/page/data' ? ($data['data']['dashboard_badges'] ?? null) : null];
@@ -75,6 +76,7 @@ try {
     $accounts = bdRows($central,"SELECT u.* FROM platform_users u JOIN store_memberships m ON m.platform_user_id=u.id WHERE LOWER(u.email)=? AND u.status='active' AND u.is_super_admin=0 AND m.store_id=? AND m.status='active' AND m.role='owner'",[$email,BD_STORE]);
     bdAssert(count($accounts) === 1,'acceptance_owner_not_found');
     $result = match ($input['probe'] ?? '') {
+        'daily-session-reads' => raDashboardReads($central,$accounts[0],$env['APP_TIMEZONE'] ?? 'Asia/Hebron',true),
         'employee-images' => raEmployeeImages($central,$accounts[0],$env['APP_TIMEZONE'] ?? 'Asia/Hebron'),
         'dashboard-reads' => raDashboardReads($central,$accounts[0],$env['APP_TIMEZONE'] ?? 'Asia/Hebron'),
         default => bdOwnerProbe($central,$accounts[0],$env['APP_TIMEZONE'] ?? 'Asia/Hebron'),
