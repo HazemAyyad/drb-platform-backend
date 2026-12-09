@@ -129,6 +129,25 @@ class EmployeeAccountWorkspaceTest extends Phase8StorefrontTestCase
         $this->assertSame(1, $this->rows('employee_operation_requests'));
     }
 
+    public function test_employee_profile_failure_leaves_no_account_and_allows_retry(): void
+    {
+        $this->anchors['a']->exec("CREATE TRIGGER fail_employee_profile BEFORE INSERT ON employee_details BEGIN SELECT RAISE(ABORT,'synthetic-profile-failure'); END");
+        $body = $this->newEmployee();
+        $this->change('create/employee', $body)->assertJsonPath('status', 'error');
+        $this->assertSame(2, $this->rows('users'));
+        $this->assertSame(1, $this->rows('employee_details'));
+        $this->assertSame(0, $this->rows('employee_identity_outbox'));
+        $this->assertNull(PlatformUser::where('email', $body['email'])->first());
+
+        $this->anchors['a']->exec('DROP TRIGGER fail_employee_profile');
+        $this->change('create/employee', $body)->assertJsonPath('status', 'success');
+        $this->assertSame(3, $this->rows('users'));
+        $this->assertSame(2, $this->rows('employee_details'));
+        $this->assertSame(1, $this->rows('employee_identity_outbox'));
+        $this->login($body['email'], $body['password'])->assertOk();
+        Mail::assertNothingSent();
+    }
+
     public function test_ledger_rollback_cannot_create_an_orphan_central_identity(): void
     {
         $this->anchors['a']->exec("CREATE TRIGGER fail_account BEFORE INSERT ON employee_operation_requests BEGIN SELECT RAISE(ABORT,'rollback'); END");

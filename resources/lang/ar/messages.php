@@ -122,6 +122,7 @@ return [
 
     //employees
     'employee_created_successfully' => 'تم انشاء موظف جديد بنجاح',
+    'employee_created_email_failed' => 'تم إنشاء الموظف، وتعذّر إرسال بريد الترحيب.',
     'employee_updated_successfully' => 'تم تعديل بيانات الموظف بنجاح',
     'employee_not_found' => 'لم يتم العثور على الموظف',
     'failed_to_create_employee' => 'فشل في محاولة انشاء موظف',

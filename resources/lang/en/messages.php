@@ -125,6 +125,7 @@ return [
     'invalid_task_type' => 'Invalid task type',
     // employees
     'employee_created_successfully' => 'A new employee was created successfully',
+    'employee_created_email_failed' => 'The employee was created, but the welcome email could not be sent.',
     'employee_updated_successfully' => 'Employee information updated successfully',
     'employee_not_found' => 'Employee not found',
     'failed_to_create_employee' => 'Failed to create employee',

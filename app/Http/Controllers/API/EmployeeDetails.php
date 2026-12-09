@@ -33,6 +33,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
@@ -1538,163 +1539,178 @@ private function getEmployeeMonthlyFinancialData($employeeId, ?string $monthValu
             'batch' => $batch,
         ]);
     }
-    public function addEmployee(Request $request){
+    public function addEmployee(Request $request)
+    {
+        $uploadedPaths = [];
+        $saved = false;
+
         try {
-        $this->applyEmptyWeeklyDaysOffMarker($request);
-        $request->merge([
-            'phone' => $this->normalizeEmployeePhone($request->input('phone')),
-            'sub_phone' => $this->normalizeEmployeePhone($request->input('sub_phone')),
-        ]);
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', $this->uniqueActiveUserEmailRule()],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
-            'phone' => [
-                        'required',
-                        'regex:/^\+\d{3}\ \d{9}$/',
-                        $this->uniqueActiveUserPhoneRule(),
-                    ],
-            'sub_phone' => [
-                        'nullable',
-                        'regex:/^\+\d{3}\ \d{9}$/',
-                        'different:phone', // Must not be the same as phone
-                    ],
-            'hour_work_price' => ['required','numeric','min:0'],
-            'overtime_work_price' => ['required','numeric','min:0'],
-            'number_of_work_hours'=> ['required','integer','min:1'],
-            'start_work_time' => ['required', 'date_format:H:i'],
-            'employee_img' => ['nullable','array'],
-            'employee_img.*' => ['image'],
+            $this->applyEmptyWeeklyDaysOffMarker($request);
+            $request->merge([
+                'phone' => $this->normalizeEmployeePhone($request->input('phone')),
+                'sub_phone' => $this->normalizeEmployeePhone($request->input('sub_phone')),
+            ]);
+            $data = $request->validate([
+                'name' => ['required', 'string', 'max:255'],
+                'email' => ['required', 'string', 'email', 'max:255', $this->uniqueActiveUserEmailRule()],
+                'password' => ['required', 'string', 'min:8', 'confirmed'],
+                'phone' => [
+                    'required',
+                    'regex:/^\+\d{3}\ \d{9}$/',
+                    $this->uniqueActiveUserPhoneRule(),
+                ],
+                'sub_phone' => [
+                    'nullable',
+                    'regex:/^\+\d{3}\ \d{9}$/',
+                    'different:phone', // Must not be the same as phone
+                ],
+                'hour_work_price' => ['required','numeric','min:0'],
+                'overtime_work_price' => ['required','numeric','min:0'],
+                'number_of_work_hours'=> ['required','integer','min:1'],
+                'start_work_time' => ['required', 'date_format:H:i'],
+                'employee_img' => ['nullable','array'],
+                'employee_img.*' => ['image'],
 
-            'document_img.*' => ['nullable','array'],
-            'document_img.*' => ['image'],
-            'permissions' => ['nullable', 'array'],
-            'permissions.*' => ['integer', 'exists:permissions,id'],
-            'visible_box_ids' => ['nullable', 'array'],
-            'visible_box_ids.*' => ['integer', 'exists:boxes,id'],
+                'document_img' => ['nullable','array'],
+                'document_img.*' => ['image'],
+                'permissions' => ['nullable', 'array'],
+                'permissions.*' => ['integer', 'exists:permissions,id'],
+                'visible_box_ids' => ['nullable', 'array'],
+                'visible_box_ids.*' => ['integer', 'exists:boxes,id'],
 
-            'weekly_days_off' => ['nullable', 'array'],
-            'weekly_days_off.*' => ['in:monday,tuesday,wednesday,thursday,friday,saturday,sunday'],
-            'weekly_days_off_empty' => ['nullable', 'boolean'],
+                'weekly_days_off' => ['nullable', 'array'],
+                'weekly_days_off.*' => ['in:monday,tuesday,wednesday,thursday,friday,saturday,sunday'],
+                'weekly_days_off_empty' => ['nullable', 'boolean'],
 
-            // Fingerprint (optional)
-            'fingerprint_enabled' => ['nullable', 'boolean'],
-            'can_delegate_permissions' => ['nullable', 'boolean'],
-            'device_user_id' => [
-                'nullable',
-                'string',
-                'max:120',
-                $this->uniqueActiveEmployeeDeviceUserIdRule(),
-            ],
+                // Fingerprint (optional)
+                'fingerprint_enabled' => ['nullable', 'boolean'],
+                'can_delegate_permissions' => ['nullable', 'boolean'],
+                'device_user_id' => [
+                    'nullable',
+                    'string',
+                    'max:120',
+                    $this->uniqueActiveEmployeeDeviceUserIdRule(),
+                ],
 
-        ]);
+            ]);
 
-        $this->scrubSoftDeletedUserConflicts($data['email'], $data['phone'] ?? null);
-        $this->scrubSoftDeletedDeviceUserIdConflict($data['device_user_id'] ?? null);
+            [$user, $employee] = DB::transaction(function () use ($request, $data, &$uploadedPaths) {
+                $this->scrubSoftDeletedUserConflicts($data['email'], $data['phone'] ?? null);
+                $this->scrubSoftDeletedDeviceUserIdConflict($data['device_user_id'] ?? null);
 
-        $user = User::create([
-            'name' => $data['name'],
-            'email' => $data['email'],
-            'password' => Hash::make($data['password']),
-            'type'=>'employee',
-            'phone' => $data['phone'],
-            'sub_phone' => $data['sub_phone']?? null,
-
-        ]);
-
-        if (config('platform.mode') !== 'platform') {
-            Mail::to($user->email)->send(new NewEmployeeAccountMail($user->email, $data['password']));
-        }
-
-        $employeeImage = $this->uploadImages($request, 'employee_img' , 'EmployeeImages');
-        $documentImage =  $this->uploadImages($request, 'document_img' , 'EmployeeDocumetImages');
-       
-        $start = Carbon::createFromFormat('H:i', $data['start_work_time']);
-        $end = $start->copy()->addHours($data['number_of_work_hours']);
-        $endTime = $end->format('H:i'); // Will match TIME format in DB
-      
-        $employee = EmployeeDetail::create([
-            'user_id' => $user->id,
-            'hour_work_price' => $data['hour_work_price'],
-            'overtime_work_price' => $data['overtime_work_price'],
-            'number_of_work_hours' => $data['number_of_work_hours'],
-            'start_work_time' => $data['start_work_time'],
-            'end_work_time' => $endTime,
-            'weekly_days_off' => $this->normalizeWeeklyDaysOff($data['weekly_days_off'] ?? null),
-            'employee_img' => $employeeImage,
-            'document_img' => $documentImage,
-            'fingerprint_enabled' => $this->actorCanManageEmployeeFingerprint($request)
-                ? (bool) ($data['fingerprint_enabled'] ?? false)
-                : false,
-            'can_delegate_permissions' => ($request->user()?->type ?? null) === 'admin'
-                ? (bool) ($data['can_delegate_permissions'] ?? false)
-                : false,
-            'device_user_id' => $this->actorCanManageEmployeeFingerprint($request)
-                ? $this->normalizeDeviceUserId($data['device_user_id'] ?? null)
-                : null,
-
-        ]);
-
-
-        $newPermissionIds = $this->actorCanManageEmployeePermissions($request)
-            ? $this->normalizePermissionIds($data['permissions'] ?? [])
-            : [];
-        if (($request->user()?->type ?? null) === 'employee') {
-            $newPermissionIds = array_values(array_intersect(
-                $newPermissionIds,
-                $this->delegablePermissionIdsForActor($request)
-            ));
-        }
-
-        if (!empty($newPermissionIds)) {
-            foreach ($newPermissionIds as $permissionId) {
-                EmployeePermission::create([
-                    'employee_id' => $employee->id,
-                    'permission_id' => $permissionId,
+                $user = User::create([
+                    'name' => $data['name'],
+                    'email' => $data['email'],
+                    'password' => Hash::make($data['password']),
+                    'type' => 'employee',
+                    'phone' => $data['phone'],
+                    'sub_phone' => $data['sub_phone'] ?? null,
                 ]);
-            }
-        }
 
-        if (($request->user()?->type ?? null) === 'admin') {
-            $this->syncEmployeeVisibleBoxes(
-                $employee,
-                $this->normalizeBoxIds($data['visible_box_ids'] ?? [])
-            );
-        }
-       
-        Logs::createLog('اضافة موظف جديد','اضافة الموظف'.' '.$request->name,'employees');
+                $employeeImage = $this->uploadImages($request, 'employee_img', 'EmployeeImages', $uploadedPaths);
+                $documentImage = $this->uploadImages($request, 'document_img', 'EmployeeDocumetImages', $uploadedPaths);
 
-        return response([
-            'status' => 'success',
-            'message' => __('messages.employee_created_successfully'),
-            'employee_id' => $employee->id,
-        ], 200);
+                $start = Carbon::createFromFormat('H:i', $data['start_work_time']);
+                $end = $start->copy()->addHours($data['number_of_work_hours']);
+                $endTime = $end->format('H:i');
+
+                $employee = EmployeeDetail::create([
+                    'user_id' => $user->id,
+                    'hour_work_price' => $data['hour_work_price'],
+                    'overtime_work_price' => $data['overtime_work_price'],
+                    'number_of_work_hours' => $data['number_of_work_hours'],
+                    'start_work_time' => $data['start_work_time'],
+                    'end_work_time' => $endTime,
+                    'weekly_days_off' => $this->normalizeWeeklyDaysOff($data['weekly_days_off'] ?? null),
+                    'employee_img' => $employeeImage,
+                    'document_img' => $documentImage,
+                    'fingerprint_enabled' => $this->actorCanManageEmployeeFingerprint($request)
+                        ? (bool) ($data['fingerprint_enabled'] ?? false)
+                        : false,
+                    'can_delegate_permissions' => ($request->user()?->type ?? null) === 'admin'
+                        ? (bool) ($data['can_delegate_permissions'] ?? false)
+                        : false,
+                    'device_user_id' => $this->actorCanManageEmployeeFingerprint($request)
+                        ? $this->normalizeDeviceUserId($data['device_user_id'] ?? null)
+                        : null,
+                ]);
+
+                $newPermissionIds = $this->actorCanManageEmployeePermissions($request)
+                    ? $this->normalizePermissionIds($data['permissions'] ?? [])
+                    : [];
+                if (($request->user()?->type ?? null) === 'employee') {
+                    $newPermissionIds = array_values(array_intersect(
+                        $newPermissionIds,
+                        $this->delegablePermissionIdsForActor($request)
+                    ));
+                }
+
+                if (!empty($newPermissionIds)) {
+                    foreach ($newPermissionIds as $permissionId) {
+                        EmployeePermission::create([
+                            'employee_id' => $employee->id,
+                            'permission_id' => $permissionId,
+                        ]);
+                    }
+                }
+
+                if (($request->user()?->type ?? null) === 'admin') {
+                    $this->syncEmployeeVisibleBoxes(
+                        $employee,
+                        $this->normalizeBoxIds($data['visible_box_ids'] ?? [])
+                    );
+                }
+
+                Logs::createLog('اضافة موظف جديد', 'اضافة الموظف '.$data['name'], 'employees');
+
+                return [$user, $employee];
+            });
+            $saved = true;
         } catch (ValidationException $e) {
             return response(['status' => 'error', 'message' => __('messages.validation_failed'), 'errors' => $e->errors()], 200);
         } catch (QueryException $e) {
             return response(['status' => 'error', 'message' => __('messages.create_data_error')], 200);
         } catch (\Exception $e) {
             return response(['status' => 'error', 'message' => __('messages.failed_to_create_employee')], 200);
-        }    
-    }
-
-    private function uploadImages(Request $request,String $field, String $path){
-        $data = [];
-         if ($request->hasFile($field)) {
-            foreach($request->file($field) as $file){
-                
-                $imageName = app(MediaUploadService::class)->storePublic(
-                    $file,
-                    $path,
-                    MediaUploadService::imageMimes(),
-                );
-                $data[] = $imageName;
-
+        } finally {
+            if (! $saved && $uploadedPaths !== []) {
+                File::delete($uploadedPaths);
+            }
         }
-      }
-        return $data;
+
+        $message = __('messages.employee_created_successfully');
+        if (config('platform.mode') !== 'platform') {
+            try {
+                Mail::to($user->email)->send(new NewEmployeeAccountMail($user->email, $data['password']));
+            } catch (\Exception $e) {
+                Log::warning('employee.welcome_email_failed', [
+                    'employee_id' => $employee->id,
+                    'exception' => get_class($e),
+                ]);
+                $message = __('messages.employee_created_email_failed');
+            }
+        }
+
+        return response([
+            'status' => 'success',
+            'message' => $message,
+            'employee_id' => $employee->id,
+        ], 200);
     }
 
+    private function uploadImages(Request $request, string $field, string $directory, array &$uploadedPaths): array
+    {
+        $names = [];
+        foreach ($request->file($field, []) ?? [] as $file) {
+            $name = app(MediaUploadService::class)->storePublic($file, $directory, MediaUploadService::imageMimes());
+            if (config('platform.mode') !== 'platform') {
+                $uploadedPaths[] = public_path($directory.'/'.$name);
+            }
+            $names[] = $name;
+        }
+
+        return $names;
+    }
 
     public function editEmployee(Request $request)
     {
