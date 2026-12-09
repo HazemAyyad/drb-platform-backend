@@ -61,7 +61,7 @@ class EmployeeAccountWorkspaceTest extends Phase8StorefrontTestCase
 
     private function newEmployee(): array
     {
-        return ['name' => 'New employee', 'email' => 'new@a.test', 'password' => 'new-password', 'password_confirmation' => 'new-password', 'phone' => '+970 599222333', 'hour_work_price' => 20, 'overtime_work_price' => 30, 'number_of_work_hours' => 8, 'start_work_time' => '09:00', 'permissions' => [], 'weekly_days_off' => ['friday']];
+        return ['name' => 'New employee', 'email' => 'new@a.test', 'password' => 'new-password', 'password_confirmation' => 'new-password', 'phone' => '+970 599222333', 'hour_work_price' => 20, 'overtime_work_price' => 30, 'number_of_work_hours' => '8', 'start_work_time' => '09:00', 'permissions' => [], 'weekly_days_off' => ['friday']];
     }
 
     private function login(string $email, string $password)
@@ -143,6 +143,7 @@ class EmployeeAccountWorkspaceTest extends Phase8StorefrontTestCase
         $this->change('create/employee', $body)->assertJsonPath('status', 'success');
         $this->assertSame(3, $this->rows('users'));
         $this->assertSame(2, $this->rows('employee_details'));
+        $this->assertSame('17:00', $this->anchors['a']->query('SELECT end_work_time FROM employee_details WHERE id = 2')->fetchColumn());
         $this->assertSame(1, $this->rows('employee_identity_outbox'));
         $this->login($body['email'], $body['password'])->assertOk();
         Mail::assertNothingSent();

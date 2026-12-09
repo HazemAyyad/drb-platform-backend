@@ -1611,7 +1611,7 @@ private function getEmployeeMonthlyFinancialData($employeeId, ?string $monthValu
                 $documentImage = $this->uploadImages($request, 'document_img', 'EmployeeDocumetImages', $uploadedPaths);
 
                 $start = Carbon::createFromFormat('H:i', $data['start_work_time']);
-                $end = $start->copy()->addHours($data['number_of_work_hours']);
+                $end = $start->copy()->addHours((int) $data['number_of_work_hours']);
                 $endTime = $end->format('H:i');
 
                 $employee = EmployeeDetail::create([
@@ -1780,7 +1780,7 @@ private function getEmployeeMonthlyFinancialData($employeeId, ?string $monthValu
         $updateData = Arr::except($data, ['name','phone','sub_phone','weekly_days_off_empty']);
 
         $start = Carbon::createFromFormat('H:i', $updateData['start_work_time']);
-        $end = $start->copy()->addHours($updateData['number_of_work_hours']);
+        $end = $start->copy()->addHours((int) $updateData['number_of_work_hours']);
         $updateData['end_work_time'] = $end->format('H:i'); 
         if (array_key_exists('weekly_days_off', $updateData)) {
             $updateData['weekly_days_off'] = $this->normalizeWeeklyDaysOff($updateData['weekly_days_off']);
