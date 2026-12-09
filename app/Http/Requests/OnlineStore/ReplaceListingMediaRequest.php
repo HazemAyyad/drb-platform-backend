@@ -24,7 +24,7 @@ class ReplaceListingMediaRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'items' => ['required', 'array'],
+            'items' => ['present', 'array'],
             'items.*.source_type' => ['required', OnlineStoreValues::rule(OnlineStoreValues::MEDIA_SOURCE_TYPES)],
             'items.*.source_id' => ['nullable', 'integer'], 'items.*.store_media_path' => ['nullable', 'string', 'max:2048'],
             'items.*.media_metadata' => ['nullable', 'array'], 'items.*.is_main' => ['required', 'boolean'],

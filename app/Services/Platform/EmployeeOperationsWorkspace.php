@@ -102,6 +102,9 @@ final class EmployeeOperationsWorkspace
         if ($maintenance = MaintenanceWorkspace::action($request)) {
             return $maintenance;
         }
+        if (preg_match('~^(?:POST api/online-store/listings(?:/[1-9][0-9]{0,17}/(?:transition|media/initialize))?|PATCH api/online-store/listings/[1-9][0-9]{0,17}|PUT api/online-store/(?:listings/[1-9][0-9]{0,17}/media|categories/[1-9][0-9]{0,17}/listings))$~D', $request->method().' '.$request->path())) {
+            return 'online_store_listing_write';
+        }
         if ($reports = ReportsWorkspace::action($request)) {
             return $reports;
         }
@@ -183,7 +186,7 @@ final class EmployeeOperationsWorkspace
         $user = $request->user();
         $committed = false;
         try {
-            $result = DB::transaction(function () use ($request, $next, $id, $hash, $user) {
+            $result = DB::transaction(function () use ($request, $next, $id, $hash, $user, $action) {
                 $table = DB::table('employee_operation_requests');
                 $previous = (clone $table)->where('id', $id)->lockForUpdate()->first();
                 if ($previous) {
@@ -201,7 +204,10 @@ final class EmployeeOperationsWorkspace
                 $identity = app(EmployeeAccountWorkspace::class)->plan($request);
                 $response = $next($request);
                 $data = json_decode($response->getContent(), true);
-                if (! in_array($response->getStatusCode(), [200, 201, 202], true) || ($data['status'] ?? null) !== 'success') {
+                $successfulPayload = $action === 'online_store_listing_write'
+                    ? is_array($data['data'] ?? null)
+                    : ($data['status'] ?? null) === 'success';
+                if (! in_array($response->getStatusCode(), [200, 201, 202], true) || ! $successfulPayload) {
                     if (is_array($data)) {
                         unset($data['error']);
                         if (preg_match('~SQLSTATE|Connection:|(?:[A-Z]:[\\\\/])|/home/|password=~i', (string) ($data['message'] ?? ''))) {
@@ -237,6 +243,13 @@ final class EmployeeOperationsWorkspace
 
     private function authorize(Request $request, string $action): void
     {
+        if ($action === 'online_store_listing_write') {
+            if ($request->user()?->type !== 'admin') {
+                throw new TenantAccessDenied('online_store_listing_permission_required');
+            }
+
+            return;
+        }
         if ($action === 'app_settings_write') {
             app(EmployeeAttendanceWorkspace::class)->assertAdmin($request);
             return;

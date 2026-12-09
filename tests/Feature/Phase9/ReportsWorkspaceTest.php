@@ -90,7 +90,35 @@ class ReportsWorkspaceTest extends Phase8StorefrontTestCase
         $this->operation('admin/accounting/accounts', [], '', 'GET')->assertForbidden();
         $this->operation('admin/home/page/data', [], '', 'GET')->assertForbidden();
         $this->operation('online-store/dashboard', [], '', 'GET')->assertForbidden();
+        $this->operation('online-store/listings/1', ['is_featured' => true], null, 'PATCH')->assertForbidden();
         $this->operation('admin/accounting/journal')->assertForbidden();
         $this->operation('admin/accounting/periods/0/close')->assertStatus(503);
+    }
+
+    public function test_store_owner_can_save_a_draft_and_publish_it_in_the_selected_store(): void
+    {
+        $tenant = $this->anchors['a'];
+        $tenant->exec("UPDATE online_store_listings SET status = 'draft' WHERE id = 1");
+        $tenant->exec("INSERT INTO view_image_products (id, itemId, imageUrl) VALUES (1, 1, 'product.jpg')");
+
+        $draft = ['name_translations' => ['ar' => 'اسم المنتج في المتجر']];
+        $saveKey = (string) Str::uuid();
+        $this->operation('online-store/listings/1', $draft, $saveKey, 'PATCH')->assertOk()
+            ->assertJsonPath('data.status', 'draft')->assertJsonPath('data.display.name', $draft['name_translations']['ar']);
+        $this->operation('online-store/listings/1', $draft, $saveKey, 'PATCH')->assertOk()
+            ->assertHeader('X-Operation-ID', $saveKey);
+        $this->operation('online-store/listings/1/media', ['items' => []], null, 'PUT')->assertOk();
+        $this->operation('online-store/listings/1/transition', ['status' => 'ready'])->assertUnprocessable();
+        $media = ['source_type' => 'view_image', 'source_id' => 1, 'is_main' => true, 'is_visible' => true];
+        $this->operation('online-store/listings/1/media', ['items' => [$media]], null, 'PUT')->assertOk();
+        $this->operation('online-store/categories/1/listings', ['items' => []], null, 'PUT')->assertOk();
+        $this->operation('online-store/categories/1/listings', ['items' => [['listing_id' => 1, 'sort_order' => 0]]], null, 'PUT')->assertOk();
+        $this->operation('online-store/listings/1/transition', ['status' => 'ready'])->assertOk()
+            ->assertJsonPath('data.status', 'ready');
+        $this->operation('online-store/listings/1/transition', ['status' => 'published'])->assertOk()
+            ->assertJsonPath('data.status', 'published');
+        $this->operation('online-store/listings/1', [], null, 'GET', 'b')->assertOk()
+            ->assertJsonPath('data.display.name', 'Store B product');
+        $this->operation('online-store/listings/1', [], null, 'DELETE')->assertStatus(503);
     }
 }

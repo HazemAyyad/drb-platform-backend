@@ -77,7 +77,7 @@ class StorefrontContentController extends Controller
     public function replaceCategoryListings(Request $request, OnlineStoreCategory $category, OnlineStoreCategoryService $service)
     {
         $this->enforce($request, self::CATEGORIES_PERMISSION, true);
-        $data = $request->validate(['items' => ['required', 'array'], 'items.*.listing_id' => ['required', 'integer'], 'items.*.sort_order' => ['required', 'integer', 'min:0']]);
+        $data = $request->validate(['items' => ['present', 'array'], 'items.*.listing_id' => ['required', 'integer'], 'items.*.sort_order' => ['required', 'integer', 'min:0']]);
 
         return response()->json(['data' => $service->replaceMemberships($category, $data['items'], $request->user())]);
     }
