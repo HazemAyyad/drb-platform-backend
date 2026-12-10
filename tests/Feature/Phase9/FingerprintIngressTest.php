@@ -87,7 +87,15 @@ class FingerprintIngressTest extends Phase9RuntimeTestCase
         $this->call('POST', $url, [], [], [], ['REMOTE_ADDR' => '192.0.2.11', 'HTTP_X_FORWARDED_FOR' => '192.0.2.10'], $body)->assertUnauthorized();
         $this->assertSame([], array_values(array_filter($connections, fn ($name) => str_starts_with($name, 'tenant_'))));
         $this->call('POST', $url, [], [], [], $server + ['HTTP_X_STORE_ID' => $this->stores['b']->id], $body)->assertForbidden();
-        $this->call('POST', $url, [], [], [], $server, $body)->assertOk()->assertSeeText('OK')->assertHeader('X-Store-ID', $this->stores['a']->id);
+        // Exercise the production HTTP authorization boundary, not CLI privileges.
+        $console = new \ReflectionProperty($this->app, 'isRunningInConsole');
+        $previous = $console->getValue($this->app);
+        $console->setValue($this->app, false);
+        try {
+            $this->call('POST', $url, [], [], [], $server, $body)->assertOk()->assertSeeText('OK')->assertHeader('X-Store-ID', $this->stores['a']->id);
+        } finally {
+            $console->setValue($this->app, $previous);
+        }
         $this->call('POST', $url, [], [], [], $server, $body)->assertOk();
         $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM fingerprint_raw_logs')->fetchColumn());
         $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM fingerprint_raw_logs')->fetchColumn());

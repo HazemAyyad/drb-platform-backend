@@ -7,7 +7,9 @@ use App\Models\Platform\Store;
 use App\Tenancy\Operations\StoreOperationLock;
 use App\Tenancy\PlatformConnectionWarmup;
 use App\Tenancy\Runtime\IntegrationConnections;
-use App\Tenancy\Runtime\TaskHandlers;
+use App\Tenancy\Operations\TenantExecution;
+use App\Models\FingerprintRawLog;
+use App\Services\FingerprintAttendanceProcessor;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -73,7 +75,11 @@ final class StandardFingerprintIngress
                 // also retries processing after a committed receipt; imported logs
                 // remain untouched, and no unrelated scheduled tasks are enabled.
                 app(StoreOperationLock::class)->run($binding->store_id, fn () =>
-                    app(TaskHandlers::class)->execute(Store::findOrFail($binding->store_id), (object) ['task' => 'fingerprint:process-pending'], []));
+                    app(TenantExecution::class)->runStorefront(Store::findOrFail($binding->store_id), fn ($db) => $db->transaction(function () use ($binding) {
+                        foreach (FingerprintRawLog::where('processing_status', 'pending')->where('raw_payload->platform_store_id', $binding->store_id)->orderBy('scan_time')->limit(200)->lockForUpdate()->get() as $row) {
+                            app(FingerprintAttendanceProcessor::class)->processRawLog($row);
+                        }
+                    }), false));
             }
             return $response;
         } catch (HttpExceptionInterface $error) {

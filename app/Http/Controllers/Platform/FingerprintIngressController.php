@@ -32,7 +32,7 @@ final class FingerprintIngressController
         $tenant = Store::findOrFail($store);
         app(StoreResolver::class)->requireStore($tenant);
 
-        return app(StoreOperationLock::class)->run($store, fn () => app(TenantExecution::class)->run($tenant, fn ($db) => $db->transaction(function () use ($request, $action, $store, $sn, $db) {
+        return app(StoreOperationLock::class)->run($store, fn () => app(TenantExecution::class)->runStorefront($tenant, fn ($db) => $db->transaction(function () use ($request, $action, $store, $sn, $db) {
             $fingerprint = hash('sha256', json_encode([$action, $sn, $request->query('table'), $request->getContent()], JSON_THROW_ON_ERROR));
             $key = 'platform_fingerprint_receipt_'.$fingerprint;
             if ($request->isMethod('POST') && $db->table('app_settings')->where('key', $key)->exists()) {
@@ -52,6 +52,6 @@ final class FingerprintIngressController
             $result->headers->set('Cache-Control','no-store');
 
             return $result;
-        })));
+        }), false));
     }
 }
