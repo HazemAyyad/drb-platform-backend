@@ -5,6 +5,6 @@ return [
     'host' => env('PLATFORM_ACCOUNT_MAIL_HOST', 'smtp.hostinger.com'),
     'port' => (int) env('PLATFORM_ACCOUNT_MAIL_PORT', 465),
     'username' => env('PLATFORM_ACCOUNT_MAIL_USERNAME', ''),
-    'from_name' => env('PLATFORM_ACCOUNT_MAIL_FROM_NAME', 'Retail Platform'),
+    'from_name' => env('PLATFORM_ACCOUNT_MAIL_FROM_NAME', 'DR Bike Platform'),
     'password_file' => env('PLATFORM_ACCOUNT_MAIL_PASSWORD_FILE', ''),
 ];
