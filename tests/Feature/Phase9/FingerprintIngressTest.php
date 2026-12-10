@@ -69,4 +69,39 @@ class FingerprintIngressTest extends Phase9RuntimeTestCase
         $this->ingest()->assertUnauthorized();
         $this->assertFalse(app(TenantContext::class)->active());
     }
+
+    public function test_standard_clock_requires_explicit_serial_and_source_binding_before_opening_a_tenant(): void
+    {
+        $url = '/iclock/cdata?SN=SYNTHETIC-A&table=ATTLOG';
+        $server = ['REMOTE_ADDR' => '192.0.2.10', 'CONTENT_TYPE' => 'text/plain'];
+        $body = '123 2026-12-02 08:00:00 0 1';
+        $connections = [];
+        DB::listen(function ($query) use (&$connections) { $connections[] = $query->connectionName; });
+        $this->call('POST', $url, [], [], [], $server, $body)->assertUnauthorized();
+        $this->assertSame([], array_values(array_filter($connections, fn ($name) => str_starts_with($name, 'tenant_'))));
+
+        app(IntegrationConnections::class)->save($this->stores['a']->id, 'fingerprint', [
+            'device_serial' => 'SYNTHETIC-A', 'webhook_secret' => str_repeat('a', 40), 'adms_source_ip' => '192.0.2.10',
+        ], true);
+        $connections = [];
+        $this->call('POST', $url, [], [], [], ['REMOTE_ADDR' => '192.0.2.11', 'HTTP_X_FORWARDED_FOR' => '192.0.2.10'], $body)->assertUnauthorized();
+        $this->assertSame([], array_values(array_filter($connections, fn ($name) => str_starts_with($name, 'tenant_'))));
+        $this->call('POST', $url, [], [], [], $server + ['HTTP_X_STORE_ID' => $this->stores['b']->id], $body)->assertForbidden();
+        $this->call('POST', $url, [], [], [], $server, $body)->assertOk()->assertSeeText('OK')->assertHeader('X-Store-ID', $this->stores['a']->id);
+        $this->call('POST', $url, [], [], [], $server, $body)->assertOk();
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM fingerprint_raw_logs')->fetchColumn());
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM fingerprint_raw_logs')->fetchColumn());
+        $this->call('GET', '/iclock/getrequest?SN=SYNTHETIC-A', [], [], [], $server)->assertOk();
+        $this->assertSame('ignored', $this->anchors['a']->query('SELECT processing_status FROM fingerprint_raw_logs')->fetchColumn());
+        $this->call('GET', '/iclock/cdata?SN=SYNTHETIC-A&options=all', [], [], [], $server)->assertOk()->assertSeeText('GET OPTION FROM');
+        $this->call('GET', '/iclock/cdata?SN[]=SYNTHETIC-A', [], [], [], $server)->assertUnauthorized();
+        $this->assertFalse(app(TenantContext::class)->active());
+
+        app(IntegrationConnections::class)->save($this->stores['b']->id, 'fingerprint', [
+            'device_serial' => 'SYNTHETIC-A', 'webhook_secret' => str_repeat('b', 40), 'adms_source_ip' => '192.0.2.10',
+        ], true);
+        $connections = [];
+        $this->call('POST', $url, [], [], [], $server, $body)->assertUnauthorized();
+        $this->assertSame([], array_values(array_filter($connections, fn ($name) => str_starts_with($name, 'tenant_'))));
+    }
 }

@@ -15,6 +15,10 @@ class EnsureApplicationMode
 {
     public function handle(Request $request, Closure $next): Response
     {
+        if (config('platform.mode') === 'platform'
+            && preg_match('~^(?:public/)?iclock/(cdata|getrequest|devicecmd)/?$~D', $request->path(), $clock)) {
+            return app(\App\Services\Platform\StandardFingerprintIngress::class)->handle($request, $clock[1]);
+        }
         if (config('platform.mode') === 'platform' && in_array($request->method(), ['GET', 'HEAD'], true)
             && preg_match('~^s/([a-z0-9][a-z0-9-]{0,79})/meta-media/([a-f0-9]{64}\.[a-z0-9]{2,5})/([0-9]{10,11})/([a-f0-9]{64})$~D', $request->path(), $media)) {
             PlatformDatabase::assertConfigured();

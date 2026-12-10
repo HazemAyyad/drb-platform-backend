@@ -81,6 +81,7 @@ final class IntegrationConnections
             default => throw new OperationFailed('invalid_integration_provider'),
         };
         $optional = match ($provider) {
+            'fingerprint' => ['adms_source_ip'],
             'tuya' => ['uid_logins', 'country_code'],
             'meta' => ['instagram_business_account_id', 'api_version', 'receive_mode', 'app_mode', 'app_published'],
             default => [],
@@ -89,6 +90,9 @@ final class IntegrationConnections
             throw new OperationFailed('invalid_integration_settings');
         }
         foreach ($settings as $key => $value) {
+            if ($key === 'adms_source_ip' && ! filter_var($value, FILTER_VALIDATE_IP)) {
+                throw new OperationFailed('invalid_adms_source_ip');
+            }
             if ($provider === 'meta' && $key === 'app_published') {
                 if (! is_bool($value)) throw new OperationFailed('invalid_meta_account_settings');
                 continue;
