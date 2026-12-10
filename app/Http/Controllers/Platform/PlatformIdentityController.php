@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Platform;
 
 use App\Http\Controllers\Controller;
 use App\Models\Platform\PlatformAuditLog;
+use App\Models\Platform\OrganizationMembership;
 use App\Models\Platform\PlatformSession;
 use App\Models\Platform\PlatformUser;
 use App\Models\Platform\Store;
@@ -22,12 +23,14 @@ use App\Tenancy\Operations\StoreOperationLock;
 use App\Tenancy\StoreResolver;
 use App\Tenancy\TenantAccessDenied;
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class PlatformIdentityController extends Controller
 {
@@ -112,7 +115,8 @@ class PlatformIdentityController extends Controller
             }
             $brand = $brands->get($store->id);
             $lastEnteredAt = $lastEntries->get($membership->id);
-            $rows[] = ['id' => $store->id, 'organization_id' => $store->organization_id, 'name' => $store->name,
+            $rows[] = ['id' => $store->id, 'organization_id' => $store->organization_id,
+                'organization_name' => $store->organization?->name, 'name' => $store->name,
                 'display_name' => $brand?->customized ? $brand->display_name : $store->name,
                 'branding' => $branding->pickerPayload($store, $brand),
                 'last_entered_at' => $lastEnteredAt === null ? null : Carbon::parse($lastEnteredAt)->toISOString(),
@@ -155,7 +159,79 @@ class PlatformIdentityController extends Controller
     {
         app(StoreIdentity::class)->member($context->user, $store, true);
 
-        return response()->json(['memberships' => StoreMembership::with('user')->where('store_id', $store)->get()]);
+        $members = StoreMembership::with('user')->where('store_id', $store)->get();
+        foreach ($members as $member) {
+            if ($member->role === 'manager' && $member->user) {
+                $member->user->makeVisible('photo_base64');
+                $member->setAttribute('can_edit_profile', $this->canEditManager($member, $member->user));
+            }
+        }
+
+        return response()->json(['memberships' => $members]);
+    }
+
+    public function updateManagerProfile(Request $request, string $store, string $member, PlatformApiContext $context)
+    {
+        app(StoreIdentity::class)->member($context->user, $store, true);
+        $data = $request->validate([
+            'name' => 'required|string|max:255', 'email' => 'required|email|max:255',
+            'phone' => ['nullable', 'regex:/^\+?[0-9][0-9 ()-]{5,30}$/D'],
+            'password' => 'nullable|string|min:12|max:72',
+            'photo_base64' => 'nullable|string|max:262144',
+        ]);
+        $data['email'] = strtolower($data['email']);
+        if (isset($data['password']) && strlen($data['password']) > 72) {
+            throw ValidationException::withMessages(['password' => 'كلمة المرور أطول من الحد المسموح.']);
+        }
+        $profile = array_intersect_key($data, array_flip(['name', 'email', 'phone']));
+
+        try {
+            return app(StoreOperationLock::class)->run($store, function () use ($store, $member, $context, $data, $profile) {
+                app(StoreIdentity::class)->member($context->user, $store, true);
+
+                return DB::connection('platform')->transaction(function () use ($store, $member, $context, $data, $profile) {
+                    $record = StoreMembership::where('store_id', $store)->where('role', 'manager')->findOrFail($member);
+                    $user = PlatformUser::lockForUpdate()->findOrFail($record->platform_user_id);
+                    if (! $this->canEditManager($record, $user)) {
+                        throw new TenantAccessDenied('manager_profile_requires_review', 409);
+                    }
+                    $before = $user->only(array_keys($profile));
+                    $user->fill($profile);
+                    $credentialsChanged = isset($data['password']) || $user->isDirty('email');
+                    if (isset($data['password'])) {
+                        $user->password = $data['password'];
+                    }
+                    if ($credentialsChanged) {
+                        $user->auth_version = (string) Str::uuid();
+                        PlatformSession::where('platform_user_id', $user->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+                        StoreAccessToken::where('platform_user_id', $user->id)->delete();
+                    }
+                    if (isset($data['photo_base64'])) {
+                        $user->photo_base64 = app(Branding::class)->raster($data['photo_base64'], 'photo_base64');
+                    }
+                    $user->save();
+                    app(PlatformAudit::class)->record('identity.manager_profile_updated', $record, $before, $profile + [
+                        'password_updated' => isset($data['password']), 'photo_updated' => isset($data['photo_base64']),
+                    ], $context->user->id);
+
+                    return response()->json(['status' => 'success']);
+                });
+            });
+        } catch (UniqueConstraintViolationException $error) {
+            if (! PlatformUser::where('email', $data['email'])->exists()) {
+                throw $error;
+            }
+            throw ValidationException::withMessages(['email' => 'البريد الإلكتروني مرتبط بحساب آخر.']);
+        }
+    }
+
+    private function canEditManager(StoreMembership $member, PlatformUser $user): bool
+    {
+        return in_array($member->status, ['active', 'suspended'], true)
+            && $user->status === 'active' && ! $user->is_super_admin && ! $user->can_write_support
+            && ! StoreMembership::where('platform_user_id', $user->id)->where('id', '!=', $member->id)->where('status', '!=', 'revoked')->exists()
+            && ! OrganizationMembership::where('platform_user_id', $user->id)->where('status', '!=', 'revoked')->exists()
+            && ! StoreInvitation::where('accepted_by', $user->id)->where('status', 'accepting')->exists();
     }
 
     public function updateMember(Request $request, string $store, string $member, PlatformApiContext $context)

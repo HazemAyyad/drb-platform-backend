@@ -33,4 +33,12 @@ final class OrganizationRegistrationController extends Controller
 
         return response()->json(['registered' => true], 201);
     }
+
+    public function resend(Request $request, OrganizationRegistration $registration)
+    {
+        $data = $request->validate(['registration_id' => 'required|uuid']);
+        $registration->resend(strtolower($data['registration_id']), (string) $request->ip());
+
+        return response()->json(['requested' => true, 'resend_after' => 60], 202);
+    }
 }

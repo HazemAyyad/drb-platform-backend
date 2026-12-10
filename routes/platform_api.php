@@ -37,12 +37,15 @@ Route::post('auth/recovery/request', [AccountRecoveryController::class, 'request
 Route::post('auth/recovery/reset', [AccountRecoveryController::class, 'reset']);
 Route::post('auth/organization-registration/start', [OrganizationRegistrationController::class, 'start']);
 Route::post('auth/organization-registration/verify', [OrganizationRegistrationController::class, 'verify']);
+Route::post('auth/organization-registration/resend', [OrganizationRegistrationController::class, 'resend']);
 Route::post('auth/logout', [Identity::class, 'logout']);
 Route::post('auth/logout-all', [Identity::class, 'logoutAll']);
 Route::get('me', [Identity::class, 'me']);
 Route::get('stores', [Identity::class, 'stores']);
 Route::get('organizations/{organization}/stores', [OrganizationStoresController::class, 'index'])->whereUuid('organization');
+Route::patch('organizations/{organization}/profile', [OrganizationStoresController::class, 'updateOrganization'])->whereUuid('organization');
 Route::post('organizations/{organization}/stores', [OrganizationStoresController::class, 'store'])->whereUuid('organization');
+Route::patch('organizations/{organization}/stores/{store}', [OrganizationStoresController::class, 'update'])->whereUuid(['organization', 'store']);
 Route::post('organizations/{organization}/stores/{store}/retry', [OrganizationStoresController::class, 'retry'])->whereUuid(['organization', 'store']);
 Route::post('customer/stores/{slug}/recovery/{action}', [CustomerRecoveryController::class, 'handle'])->where(['slug' => '[a-z0-9][a-z0-9-]{0,79}', 'action' => 'request|verify|reset']);
 Route::get('customer/stores/{slug}/profile', [CustomerProfileController::class, 'handle'])->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
@@ -96,6 +99,7 @@ Route::post('stores/{store}/renew', [Identity::class, 'renewStore'])->whereUuid(
 Route::get('stores/{store}/bootstrap', [Identity::class, 'bootstrap'])->whereUuid('store');
 Route::get('stores/{store}/memberships', [Identity::class, 'members'])->whereUuid('store');
 Route::patch('stores/{store}/memberships/{member}', [Identity::class, 'updateMember'])->whereUuid(['store', 'member']);
+Route::patch('stores/{store}/memberships/{member}/profile', [Identity::class, 'updateManagerProfile'])->whereUuid(['store', 'member']);
 Route::post('stores/{store}/invitations', [Identity::class, 'invite'])->whereUuid('store');
 Route::get('stores/{store}/invitations', [Identity::class, 'invitations'])->whereUuid('store');
 Route::delete('stores/{store}/invitations/{invitation}', [Identity::class, 'revokeInvitation'])->whereUuid(['store', 'invitation']);

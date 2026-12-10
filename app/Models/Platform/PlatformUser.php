@@ -14,7 +14,7 @@ class PlatformUser extends Authenticatable
 
     protected $fillable = ['name', 'email', 'phone', 'password', 'status', 'is_super_admin'];
 
-    protected $hidden = ['password', 'remember_token', 'auth_version'];
+    protected $hidden = ['password', 'remember_token', 'auth_version', 'photo_base64'];
 
     protected $casts = ['is_super_admin' => 'boolean', 'can_write_support' => 'boolean', 'password' => 'hashed'];
 

@@ -127,22 +127,26 @@ final class StoreIdentity
             }
             // The issuer must still own the store when acceptance completes.
             $this->member(PlatformUser::findOrFail($invite->invited_by), $invite->store_id, true);
-            $user = PlatformUser::where('email', $invite->email)->first();
-            if ($user) {
-                if (! $authenticated || $authenticated->id !== $user->id || $user->is_super_admin || $user->status !== 'active') {
-                    throw new TenantAccessDenied('invited_account_login_required', 401);
+            $user = DB::connection('platform')->transaction(function () use ($invite, $authenticated, $data) {
+                $user = PlatformUser::where('email', $invite->email)->lockForUpdate()->first();
+                if ($user) {
+                    if (! $authenticated || $authenticated->id !== $user->id || $user->is_super_admin || $user->status !== 'active') {
+                        throw new TenantAccessDenied('invited_account_login_required', 401);
+                    }
+                } else {
+                    if ($authenticated || empty($data['name']) || empty($data['password'])) {
+                        throw new TenantAccessDenied('new_account_details_required', 422);
+                    }
+                    $user = PlatformUser::create(['name' => $data['name'], 'email' => $invite->email, 'password' => $data['password'], 'status' => 'active']);
                 }
-            } else {
-                if ($authenticated || empty($data['name']) || empty($data['password'])) {
-                    throw new TenantAccessDenied('new_account_details_required', 422);
+                if (($invite->accepted_by && $invite->accepted_by !== $user->id)
+                    || StoreMembership::where('store_id', $invite->store_id)->where('platform_user_id', $user->id)->exists()) {
+                    throw new TenantAccessDenied('membership_already_exists', 409);
                 }
-                $user = PlatformUser::create(['name' => $data['name'], 'email' => $invite->email, 'password' => $data['password'], 'status' => 'active']);
-            }
-            if (($invite->accepted_by && $invite->accepted_by !== $user->id)
-                || StoreMembership::where('store_id', $invite->store_id)->where('platform_user_id', $user->id)->exists()) {
-                throw new TenantAccessDenied('membership_already_exists', 409);
-            }
-            $invite->update(['status' => 'accepting', 'accepted_by' => $user->id]);
+                $invite->update(['status' => 'accepting', 'accepted_by' => $user->id]);
+
+                return $user;
+            });
             // The invitation secret proves this new account's enrollment.
             // Scope the projection to that principal even under a real web
             // request (where runningInConsole is false). No session is issued.

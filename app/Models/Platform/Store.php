@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Store extends PlatformModel
 {
-    protected $fillable = ['organization_id', 'name', 'slug', 'business_type', 'timezone', 'currency'];
+    protected $fillable = ['organization_id', 'name', 'slug', 'business_type', 'timezone', 'currency', 'contact_phone', 'contact_email'];
 
     protected $hidden = ['database_name', 'connection_config'];
 

@@ -107,17 +107,17 @@ final class Branding
         return 1.05 / (0.2126 * $linear[0] + 0.7152 * $linear[1] + 0.0722 * $linear[2] + 0.05);
     }
 
-    private function raster(string $base64): string
+    public function raster(string $base64, string $field = 'logo_base64'): string
     {
         $bytes = base64_decode($base64, true);
         $size = $bytes === false ? false : @getimagesizefromstring($bytes);
         if (! $size || strlen($bytes) > 196608 || $size[0] > 1024 || $size[1] > 1024
             || ! in_array($size['mime'], ['image/png', 'image/jpeg', 'image/webp'], true)) {
-            throw ValidationException::withMessages(['logo_base64' => 'الشعار PNG/JPEG/WebP، حتى192KB وأبعاد1024×1024.']);
+            throw ValidationException::withMessages([$field => 'اختر صورة PNG أو JPEG أو WebP لا تتجاوز 192 كيلوبايت.']);
         }
         $image = @imagecreatefromstring($bytes);
         if ($image === false) {
-            throw ValidationException::withMessages(['logo_base64' => 'تعذر قراءة صورة الشعار.']);
+            throw ValidationException::withMessages([$field => 'تعذر قراءة الصورة.']);
         }
         ob_start();
         imagesavealpha($image, true);
@@ -125,7 +125,7 @@ final class Branding
         $png = ob_get_clean();
         imagedestroy($image);
         if (strlen($png) > 196608) {
-            throw ValidationException::withMessages(['logo_base64' => 'صغّر الشعار قبل الحفظ.']);
+            throw ValidationException::withMessages([$field => 'صغّر الصورة قبل الحفظ.']);
         }
 
         return base64_encode($png);

@@ -8,9 +8,11 @@ use App\Models\Platform\OrganizationMembership;
 use App\Models\Platform\Plan;
 use App\Models\Platform\PlatformUser;
 use App\Models\Platform\Store;
+use App\Models\Platform\StoreBranding;
 use App\Models\Platform\StoreMembership;
 use App\Models\Platform\TenantOperationRun;
 use App\Services\Platform\PlatformApiContext;
+use App\Services\Platform\Branding;
 use App\Services\Platform\PlatformAudit;
 use App\Services\Platform\PlatformResources;
 use App\Tenancy\Operations\StoreOperationLock;
@@ -39,11 +41,17 @@ class OrganizationStoresController extends Controller
         $memberships = StoreMembership::whereIn('store_id', $stores->modelKeys())
             ->where('platform_user_id', $context->user->id)->where('role', 'owner')->get()->keyBy('store_id');
         $runs = TenantOperationRun::whereIn('store_id', $stores->modelKeys())->where('kind', 'provision')->get()->keyBy('store_id');
+        $brands = StoreBranding::whereIn('store_id', $stores->modelKeys())->get()->keyBy('store_id');
+        $branding = app(Branding::class);
         $enabled = $operations->canQueueOrganizationProvision();
+        $plan = Plan::find($org->new_store_plan_id);
 
         return response()->json([
-            'can_create' => $enabled && Plan::whereKey($org->new_store_plan_id)->where('is_active', true)->exists(),
-            'stores' => $stores->map(function (Store $store) use ($memberships, $runs, $context, $enabled) {
+            'organization' => $org->only(['id', 'name', 'billing_email']) + [
+                'plan' => $plan?->only(['name', 'price_minor', 'is_active']),
+            ],
+            'can_create' => $enabled && $plan?->is_active === true,
+            'stores' => $stores->map(function (Store $store) use ($memberships, $runs, $brands, $branding, $context, $enabled) {
                 $run = $runs->get($store->id);
                 $canManage = false;
                 if ($membership = $memberships->get($store->id)) {
@@ -55,7 +63,8 @@ class OrganizationStoresController extends Controller
                     }
                 }
 
-                return $store->only(['id', 'name', 'slug', 'status']) + [
+                return $store->only(['id', 'name', 'slug', 'status', 'timezone', 'currency', 'contact_email', 'contact_phone']) + [
+                    'branding' => $branding->pickerPayload($store, $brands->get($store->id)),
                     'provision_status' => $run?->status,
                     'can_manage' => $canManage,
                     'can_retry' => $enabled && $run?->status === 'failed' && $run->owner_id === $context->user->id
@@ -65,27 +74,45 @@ class OrganizationStoresController extends Controller
         ]);
     }
 
+    public function updateOrganization(string $organization, Request $request, PlatformApiContext $context)
+    {
+        $this->requireOwner($context, $organization);
+        $data = $request->validate(['name' => 'required|string|max:255', 'billing_email' => 'required|email|max:255']);
+        $record = DB::connection('platform')->transaction(function () use ($organization, $context, $data) {
+            $record = $this->requireOwner($context, $organization, lock: true);
+            $before = $record->only(array_keys($data));
+            $record->update($data);
+            app(PlatformAudit::class)->record('organizations.profile_updated', $record, $before, $data);
+
+            return $record;
+        });
+
+        return response()->json(['organization' => $record->only(['id', 'name', 'billing_email'])]);
+    }
+
     public function store(string $organization, Request $request, PlatformApiContext $context, PlatformResources $resources, TenantOperations $operations)
     {
+        $this->requireOwner($context, $organization);
         $data = $request->validate([
             'request_id' => 'required|uuid',
             'name' => 'required|string|max:255',
             'slug' => ['required', 'string', 'max:80', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/D'],
             'timezone' => 'required|timezone',
             'currency' => 'required|in:ILS,USD,JOD',
-        ]);
+        ] + $this->contactRules());
+        $logo = $this->takeLogo($data);
         $id = strtolower($data['request_id']);
         unset($data['request_id']);
 
         try {
-            $run = DB::connection('platform')->transaction(function () use ($organization, $context, $data, $id, $resources, $operations) {
+            $run = DB::connection('platform')->transaction(function () use ($organization, $context, $data, $logo, $id, $resources, $operations) {
                 $org = $this->requireOwner($context, $organization, lock: true);
                 $existing = Store::find($id);
                 if ($existing) {
                     $run = $existing->organization_id === $org->id && $existing->only(array_keys($data)) == $data
                         ? $this->provisionRun($existing, $context)->first()
                         : null;
-                    if (! $run) {
+                    if (! $run || ($logo !== null && StoreBranding::where('store_id', $id)->value('logo_base64') !== $logo)) {
                         throw new TenantAccessDenied('organization_store_request_conflict', 409);
                     }
 
@@ -104,6 +131,9 @@ class OrganizationStoresController extends Controller
                 $store = new Store($data + ['organization_id' => $org->id, 'business_type' => 'retail']);
                 $store->id = $id;
                 $store->save();
+                if ($logo !== null) {
+                    $this->saveBranding($store, $logo);
+                }
                 app(PlatformAudit::class)->record('stores.created', $store, after: $store->only(['name', 'slug', 'organization_id']));
                 $resources->save('subscriptions', [
                     'store_id' => $store->id,
@@ -122,6 +152,69 @@ class OrganizationStoresController extends Controller
         }
 
         return response()->json(['store_id' => $run->store_id, 'provision_status' => $run->status], 202);
+    }
+
+    public function update(string $organization, string $store, Request $request, PlatformApiContext $context)
+    {
+        $this->requireOwner($context, $organization)->stores()->findOrFail($store);
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'timezone' => 'required|timezone',
+            'currency' => 'required|in:ILS,USD,JOD',
+        ] + $this->contactRules('required'));
+        $logo = $this->takeLogo($data);
+
+        return app(StoreOperationLock::class)->run($store, function () use ($organization, $store, $context, $data, $logo) {
+            return DB::connection('platform')->transaction(function () use ($organization, $store, $context, $data, $logo) {
+                $record = $this->requireOwner($context, $organization, lock: true)->stores()->lockForUpdate()->findOrFail($store);
+                $before = $record->only(array_keys($data));
+                $record->fill($data)->save();
+                if ($logo !== null || $record->wasChanged('name')) {
+                    $this->saveBranding($record, $logo);
+                }
+                app(PlatformAudit::class)->record('stores.profile_updated', $record, $before, $data + ['photo_updated' => $logo !== null]);
+
+                return response()->json(['status' => 'success']);
+            });
+        });
+    }
+
+    private function contactRules(string $presence = 'nullable'): array
+    {
+        return [
+            'contact_phone' => [$presence, 'regex:/^\+?[0-9][0-9 ()-]{5,30}$/D'],
+            'contact_email' => $presence.'|email|max:255',
+            'logo_base64' => 'nullable|string|max:262144',
+        ];
+    }
+
+    private function takeLogo(array &$data): ?string
+    {
+        $raw = $data['logo_base64'] ?? null;
+        unset($data['logo_base64']);
+
+        return $raw === null ? null : app(Branding::class)->raster($raw);
+    }
+
+    private function saveBranding(Store $store, ?string $logo): void
+    {
+        $brand = StoreBranding::where('store_id', $store->id)->lockForUpdate()->first();
+        if (! $brand && $logo === null) {
+            return;
+        }
+        $brand ??= new StoreBranding(['store_id' => $store->id, 'primary_color' => Branding::PRIMARY,
+            'secondary_color' => Branding::SECONDARY, 'version' => 0]);
+        if (! $brand->exists || $store->wasChanged('name')) {
+            $brand->display_name = mb_substr($store->name, 0, 100);
+        }
+        if ($logo !== null) {
+            $brand->customized = true;
+            $brand->logo_base64 = $logo;
+        }
+        if ($brand->isDirty()) {
+            $brand->version = (int) $brand->version + 1;
+            $brand->save();
+        }
     }
 
     public function retry(string $organization, string $store, PlatformApiContext $context, TenantOperations $operations)

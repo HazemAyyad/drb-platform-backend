@@ -119,6 +119,32 @@ final class OrganizationRegistration
         }
     }
 
+    public function resend(string $id, string $ip): void
+    {
+        if (! $this->available()) {
+            throw new TenantAccessDenied('organization_registration_unavailable', 503);
+        }
+        $this->limit('resend', $id, $ip, 3, 20);
+        DB::connection('platform')->transaction(function () use ($id): void {
+            $query = $this->rows()->where('id', $id);
+            $row = (clone $query)->lockForUpdate()->first();
+            if (! $row || Carbon::parse($row->expires_at)->isPast()
+                || Carbon::parse($row->expires_at)->subMinutes(14)->isFuture()
+                || PlatformUser::where('email', $row->email)->exists()) {
+                return;
+            }
+            $code = (string) random_int(100000, 999999);
+            $query->update([
+                'code_hash' => Hash::make($code),
+                'encrypted_code' => Crypt::encryptString($code),
+                'status' => 'pending',
+                'attempts' => 0,
+                'expires_at' => now()->addMinutes(15),
+                'updated_at' => now(),
+            ]);
+        });
+    }
+
     public function pending(): iterable
     {
         $this->rows()->where('expires_at', '<=', now())->delete();
@@ -134,7 +160,8 @@ final class OrganizationRegistration
             return 'skipped';
         }
         $code = Crypt::decryptString($row->encrypted_code);
-        if (! (clone $query)->where('status', 'pending')->update(['status' => 'sending', 'encrypted_code' => null, 'updated_at' => now()])) {
+        $generation = (clone $query)->where('code_hash', $row->code_hash);
+        if (! (clone $generation)->where('status', 'pending')->update(['status' => 'sending', 'encrypted_code' => null, 'updated_at' => now()])) {
             return 'skipped';
         }
         try {
@@ -144,7 +171,7 @@ final class OrganizationRegistration
         } catch (\Throwable) {
             $status = 'unknown';
         }
-        $query->where('status', 'sending')->update(['status' => $status, 'updated_at' => now()]);
+        $generation->where('status', 'sending')->update(['status' => $status, 'updated_at' => now()]);
 
         return $status;
     }
