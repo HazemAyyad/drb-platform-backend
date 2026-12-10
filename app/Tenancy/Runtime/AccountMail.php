@@ -40,7 +40,7 @@ class AccountMail
         if (! app()->runningInConsole()) {
             throw new OperationFailed('account_mail_worker_required');
         }
-        app(ExternalDelivery::class)->smtp($this->settings(), $to, $subject, $body);
+        app(ExternalDelivery::class)->smtp($this->settings(), $to, $subject, $body, 'emails.platform_account');
     }
 
     public function settings(): array

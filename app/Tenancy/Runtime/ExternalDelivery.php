@@ -17,7 +17,7 @@ class ExternalDelivery
         $this->smtp($config, $to, $subject, $body);
     }
 
-    public function smtp(array $config, string $to, string $subject, string $body): void
+    public function smtp(array $config, string $to, string $subject, string $body, ?string $template = null): void
     {
         $mailer = app(MailManager::class)->build([
             'transport' => 'smtp', 'scheme' => $config['port'] === 465 ? 'smtps' : 'smtp',
@@ -25,7 +25,17 @@ class ExternalDelivery
             'username' => $config['username'], 'password' => $config['password'],
             'timeout' => 20, 'require_tls' => true,
         ]);
-        $mailer->raw($body, fn ($message) => $message->from($config['from_address'], $config['from_name'])->to($to)->subject($subject));
+        $address = fn ($message) => $message->from($config['from_address'], $config['from_name'])->to($to)->subject($subject);
+        if ($template === null) {
+            $mailer->raw($body, $address);
+
+            return;
+        }
+        $mailer->send(['html' => $template, 'raw' => $body], [
+            'mailSubject' => $subject,
+            'mailBody' => $body,
+            'brandName' => $config['from_name'],
+        ], $address);
     }
 
     public function push(array $config, string $token, array $data): void
