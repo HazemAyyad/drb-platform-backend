@@ -17,6 +17,7 @@ use App\Support\Platform\PlatformDatabase;
 use App\Tenancy\TenantContext;
 use Database\Seeders\TenantBaselineSeeder;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -26,6 +27,28 @@ final class TenantOperations
     public function request(string $kind, string $storeId, string $key, ?string $ownerId = null, ?string $backupId = null): TenantOperationRun
     {
         $this->configured();
+
+        return $this->register($kind, $storeId, $key, $ownerId, $backupId);
+    }
+
+    public function queueOrganizationProvision(string $storeId, string $key, string $ownerId): TenantOperationRun
+    {
+        $this->requireEnabled();
+
+        return DB::connection('platform')->transaction(function () use ($storeId, $key, $ownerId) {
+            $run = $this->register('provision', $storeId, $key, $ownerId, null);
+            if ($run->wasRecentlyCreated || $run->status === 'failed') {
+                $run->update(['status' => 'queued', 'error_code' => null, 'finished_at' => null]);
+                // The database queue uses the same platform connection as the run.
+                Bus::dispatch((new RunTenantOperation($storeId, $run->id))->beforeCommit());
+            }
+
+            return $run;
+        });
+    }
+
+    private function register(string $kind, string $storeId, string $key, ?string $ownerId, ?string $backupId): TenantOperationRun
+    {
         if (! in_array($kind, ['provision', 'migrate', 'backup', 'restore'], true)
             || ! preg_match('/^[A-Za-z0-9_.:-]{1,100}$/D', $key)) {
             throw new OperationFailed('invalid_operation_request');
@@ -142,7 +165,15 @@ final class TenantOperations
 
     public function configured(): void
     {
-        if (! app()->runningInConsole() || ! config('tenant_operations.enabled') || config('platform.mode') !== 'platform') {
+        if (! app()->runningInConsole()) {
+            throw new OperationFailed('tenant_operations_disabled');
+        }
+        $this->requireEnabled();
+    }
+
+    private function requireEnabled(): void
+    {
+        if (! config('tenant_operations.enabled') || config('platform.mode') !== 'platform') {
             throw new OperationFailed('tenant_operations_disabled');
         }
         PlatformDatabase::assertConfigured();

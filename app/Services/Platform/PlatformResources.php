@@ -3,8 +3,10 @@
 namespace App\Services\Platform;
 
 use App\Models\Platform\Organization;
+use App\Models\Platform\OrganizationMembership;
 use App\Models\Platform\Plan;
 use App\Models\Platform\PlatformModel;
+use App\Models\Platform\PlatformUser;
 use App\Models\Platform\Store;
 use App\Models\Platform\Subscription;
 use App\Models\Platform\SubscriptionEvent;
@@ -37,6 +39,8 @@ final class PlatformResources
             'organizations' => [
                 'name' => ['required', 'string', 'max:255'],
                 'billing_email' => ['nullable', 'email', 'max:255'],
+                'new_store_plan_id' => ['nullable', 'uuid', Rule::exists('platform.plans', 'id')],
+                'owner_email' => ['nullable', 'email', 'max:255'],
                 'status' => ['required', Rule::in(['active', 'inactive'])],
             ],
             'stores' => [
@@ -110,11 +114,28 @@ final class PlatformResources
             }
             $before = $model->exists ? $this->snapshot($model) : null;
             $features = $data['features'] ?? [];
-            unset($data['features']);
+            $ownerEmail = $data['owner_email'] ?? null;
+            unset($data['features'], $data['owner_email']);
             if ($model instanceof Store) {
                 unset($data['status']);
             }
             $model->fill($data)->save();
+            if ($model instanceof Organization && $ownerEmail !== null) {
+                $owner = PlatformUser::where('email', strtolower(trim($ownerEmail)))->lockForUpdate()->first();
+                if (! $owner || $owner->status !== 'active' || $owner->is_super_admin) {
+                    throw ValidationException::withMessages(['owner_email' => 'اختر بريد حساب نشط على تطبيق الإدارة.']);
+                }
+                $membership = OrganizationMembership::firstOrCreate(
+                    ['organization_id' => $model->id, 'platform_user_id' => $owner->id],
+                    ['role' => 'owner', 'status' => 'active'],
+                );
+                if ($membership->role !== 'owner' || $membership->status !== 'active') {
+                    throw ValidationException::withMessages(['owner_email' => 'عضوية هذا الحساب في المؤسسة تحتاج إلى مراجعة.']);
+                }
+                if ($membership->wasRecentlyCreated) {
+                    app(PlatformAudit::class)->record('identity.organization_owner_linked', $membership);
+                }
+            }
             if ($model instanceof Plan) {
                 $model->features()->delete();
                 $model->features()->createMany($features);
@@ -125,7 +146,7 @@ final class PlatformResources
             $action = $before === null ? 'created' : 'updated';
             app(PlatformAudit::class)->record($resource.'.'.$action, $model, $before, $after);
             if ($model instanceof Subscription) {
-                SubscriptionEvent::create(['subscription_id' => $model->id, 'actor_id' => Auth::guard('platform')->id(),
+                SubscriptionEvent::create(['subscription_id' => $model->id, 'actor_id' => app(PlatformApiContext::class)->user?->id ?? Auth::guard('platform')->id(),
                     'action' => $action, 'changes' => ['before' => $before, 'after' => $after]]);
             }
 
@@ -142,7 +163,8 @@ final class PlatformResources
                 $record instanceof Store => $record->status !== 'draft' || $record->database_name !== null
                     || $record->subscriptions()->exists() || $record->memberships()->exists()
                     || TenantOperationRun::where('store_id', $record->id)->exists(),
-                $record instanceof Plan => $record->subscriptions()->exists(),
+                $record instanceof Plan => $record->subscriptions()->exists()
+                    || Organization::where('new_store_plan_id', $record->id)->exists(),
                 $record instanceof Subscription => $record->status !== 'cancelled',
                 default => true,
             };

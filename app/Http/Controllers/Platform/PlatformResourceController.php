@@ -90,6 +90,7 @@ class PlatformResourceController extends Controller
     {
         [, $title, $singular] = $this->resources->definition($resource);
         $options = match ($resource) {
+            'organizations' => ['plans' => Plan::query()->orderBy('name')->get()],
             'stores' => ['organizations' => Organization::query()->orderBy('name')->get()],
             'subscriptions' => ['stores' => Store::query()->when($record, fn ($query) => $query->whereKey($record->store_id))->orderBy('name')->get(), 'plans' => Plan::query()->orderBy('name')->get()],
             default => [],

@@ -11,6 +11,8 @@
 @endif
 @if($resource === 'organizations')
 <div class="field"><label for="billing_email">بريد الفوترة</label><input id="billing_email" type="email" dir="ltr" name="billing_email" value="{{ $value('billing_email') }}" maxlength="255"></div>
+<div class="field"><label for="owner_email">ربط مالك للمؤسسة</label><input id="owner_email" type="email" dir="ltr" name="owner_email" value="{{ old('owner_email') }}" maxlength="255"><small>بريد حساب موجود في تطبيق الإدارة.</small></div>
+<div class="field"><label for="new_store_plan_id">خطة المحلات الجديدة من التطبيق</label><select id="new_store_plan_id" name="new_store_plan_id"><option value="">الإضافة الذاتية غير مفعّلة</option>@foreach($plans as $plan)<option value="{{ $plan->id }}" @selected($value('new_store_plan_id') === $plan->id)>{{ $plan->name }}{{ $plan->is_active ? '' : ' (غير متاحة)' }}</option>@endforeach</select></div>
 <div class="field"><label for="status">الحالة</label><select id="status" name="status"><option value="active" @selected($value('status','active') === 'active')>نشطة</option><option value="inactive" @selected($value('status') === 'inactive')>غير نشطة</option></select></div>
 @elseif($resource === 'stores')
 <div class="field"><label for="organization_id">المؤسسة</label><select id="organization_id" name="organization_id" required><option value="">اختر المؤسسة</option>@foreach($organizations as $organization)<option value="{{ $organization->id }}" @selected($value('organization_id') === $organization->id)>{{ $organization->name }}</option>@endforeach</select></div>

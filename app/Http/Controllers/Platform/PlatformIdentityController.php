@@ -119,7 +119,10 @@ class PlatformIdentityController extends Controller
                 'slug' => $store->slug, 'role' => $membership->role, 'status' => $store->status, 'available' => $available];
         }
 
-        return response()->json(['stores' => $rows]);
+        return response()->json([
+            'stores' => $rows,
+            'owned_organizations' => OrganizationStoresController::ownedBy($context->user)->orderBy('name')->get(['id', 'name']),
+        ]);
     }
 
     public function switchStore(string $store, PlatformApiContext $context)

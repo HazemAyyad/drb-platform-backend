@@ -2,12 +2,16 @@
 
 namespace Tests\Feature\Phase5;
 
+use App\Models\Platform\Organization;
 use App\Models\Platform\OrganizationMembership;
+use App\Models\Platform\Plan;
 use App\Models\Platform\PlatformAuditLog;
 use App\Models\Platform\PlatformSession;
 use App\Models\Platform\PlatformUser;
 use App\Models\Platform\StoreInvitation;
 use App\Models\Platform\StoreMembership;
+use App\Models\Platform\Subscription;
+use App\Models\Platform\TenantOperationRun;
 use App\Models\Platform\SupportAccessSession;
 use App\Models\User;
 use App\Services\Platform\PlatformApiContext;
@@ -392,6 +396,32 @@ class PlatformIdentityTest extends TenantRuntimeTest
         $this->withToken($this->tokens['a'])->postJson('/api/update/profile', ['name' => 'Updated', 'email' => 'owner-a@example.test'])
             ->assertStatus(500)->assertJsonPath('code', 'profile_update_failed')->assertDontSee('private-connection-secret');
         $this->assertFalse(app(TenantContext::class)->active());
+    }
+
+    public function test_organization_owner_can_queue_the_first_store_once(): void
+    {
+        config()->set('tenant_operations.enabled', true);
+        $owner = PlatformUser::create(['name' => 'New organization owner', 'email' => 'new-owner@example.test',
+            'password' => 'disposable-password', 'status' => 'active']);
+        $organization = Organization::create(['name' => 'New organization', 'status' => 'active', 'new_store_plan_id' => Plan::sole()->id]);
+        OrganizationMembership::create(['organization_id' => $organization->id, 'platform_user_id' => $owner->id,
+            'role' => 'owner', 'status' => 'active']);
+
+        $this->withToken($this->login($owner));
+        $this->getJson('/api/platform/stores')->assertOk()->assertJsonCount(0, 'stores')
+            ->assertJsonPath('owned_organizations.0.id', $organization->id);
+        $url = '/api/platform/organizations/'.$organization->id.'/stores';
+        $this->getJson($url)->assertOk()->assertJsonPath('can_create', true);
+        $data = ['request_id' => (string) \Illuminate\Support\Str::uuid(), 'name' => 'New shop',
+            'slug' => 'new-shop', 'currency' => 'ILS', 'timezone' => 'Asia/Hebron'];
+        $this->postJson('/api/platform/organizations/'.$this->stores['a']->organization_id.'/stores', $data)->assertForbidden();
+        $this->postJson($url, $data)->assertAccepted()->assertJsonPath('provision_status', 'queued');
+        $this->postJson($url, $data)->assertAccepted()->assertJsonPath('store_id', $data['request_id']);
+        $this->getJson($url)->assertOk()->assertJsonPath('stores.0.provision_status', 'queued');
+        $this->assertSame(1, $organization->stores()->count());
+        $this->assertSame($organization->new_store_plan_id, Subscription::where('store_id', $data['request_id'])->sole()->plan_id);
+        $this->assertSame($owner->id, TenantOperationRun::where('store_id', $data['request_id'])->sole()->owner_id);
+        $this->assertSame(1, \Illuminate\Support\Facades\DB::connection('platform')->table('platform_jobs')->count());
     }
 
     public function test_organization_membership_suspension_blocks_existing_access_and_new_switches(): void
