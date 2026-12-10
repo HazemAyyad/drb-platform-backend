@@ -32,14 +32,14 @@ class OrganizationStoresController extends Controller
                 ->where('role', 'owner')->where('status', 'active')->select('organization_id'));
     }
 
-    public function index(string $organization, PlatformApiContext $context)
+    public function index(string $organization, PlatformApiContext $context, TenantOperations $operations)
     {
         $org = $this->requireOwner($context, $organization);
         $stores = $org->stores()->orderBy('name')->get();
         $memberships = StoreMembership::whereIn('store_id', $stores->modelKeys())
             ->where('platform_user_id', $context->user->id)->where('role', 'owner')->get()->keyBy('store_id');
         $runs = TenantOperationRun::whereIn('store_id', $stores->modelKeys())->where('kind', 'provision')->get()->keyBy('store_id');
-        $enabled = config('tenant_operations.enabled') && config('platform.mode') === 'platform';
+        $enabled = $operations->canQueueOrganizationProvision();
 
         return response()->json([
             'can_create' => $enabled && Plan::whereKey($org->new_store_plan_id)->where('is_active', true)->exists(),

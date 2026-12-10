@@ -411,6 +411,9 @@ class PlatformIdentityTest extends TenantRuntimeTest
         $this->getJson('/api/platform/stores')->assertOk()->assertJsonCount(0, 'stores')
             ->assertJsonPath('owned_organizations.0.id', $organization->id);
         $url = '/api/platform/organizations/'.$organization->id.'/stores';
+        config()->set(['tenant_operations.host' => '', 'tenant_operations.username' => '', 'tenant_operations.password' => '']);
+        $this->getJson($url)->assertOk()->assertJsonPath('can_create', false);
+        config()->set(['tenant_operations.host' => 'localhost', 'tenant_operations.username' => 'fixture', 'tenant_operations.password' => 'fixture']);
         $this->getJson($url)->assertOk()->assertJsonPath('can_create', true);
         $data = ['request_id' => (string) \Illuminate\Support\Str::uuid(), 'name' => 'New shop',
             'slug' => 'new-shop', 'currency' => 'ILS', 'timezone' => 'Asia/Hebron'];

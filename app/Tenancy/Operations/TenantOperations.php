@@ -31,8 +31,20 @@ final class TenantOperations
         return $this->register($kind, $storeId, $key, $ownerId, $backupId);
     }
 
+    public function canQueueOrganizationProvision(): bool
+    {
+        return config('platform.mode') === 'platform'
+            && config('tenant_operations.enabled')
+            && filled(config('tenant_operations.host'))
+            && filled(config('tenant_operations.username'))
+            && filled(config('tenant_operations.password'));
+    }
+
     public function queueOrganizationProvision(string $storeId, string $key, string $ownerId): TenantOperationRun
     {
+        if (! $this->canQueueOrganizationProvision()) {
+            throw new OperationFailed('organization_provisioner_unavailable');
+        }
         $this->requireEnabled();
 
         return DB::connection('platform')->transaction(function () use ($storeId, $key, $ownerId) {
