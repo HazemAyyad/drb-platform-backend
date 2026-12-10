@@ -35,7 +35,8 @@ final class PlatformApiBoundary
                 || $request->isMethod('head') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/media/[a-zA-Z0-9._/-]+$~D', $request->path());
             $publicBranding = $publicBranding || ($request->isMethod('post') && preg_match('~^api/platform/public/stores/[a-z0-9][a-z0-9-]{0,79}/engagement$~D', $request->path()));
             $public = $request->isMethod('post') && ($request->is('api/platform/auth/login', 'api/platform/auth/recovery/request', 'api/platform/auth/recovery/reset',
-                'api/platform/auth/organization-registration/start', 'api/platform/auth/organization-registration/verify')
+                'api/platform/auth/organization-registration/start', 'api/platform/auth/organization-registration/verify',
+                'api/platform/auth/organization-registration/resend')
                 || preg_match('~^api/platform/invitations/[a-f0-9-]{36}/(?:accept|check)$~D', $request->path()));
             $customer = (in_array($request->method(), ['GET', 'POST'], true) && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/engagement$~D', $request->path()))
                 || (in_array($request->method(), ['POST', 'DELETE'], true) && preg_match('~^api/platform/customer/stores/[a-z0-9][a-z0-9-]{0,79}/devices$~D', $request->path()))
