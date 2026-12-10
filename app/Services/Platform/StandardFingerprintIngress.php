@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -46,7 +47,12 @@ final class StandardFingerprintIngress
             // Never select a tenant from a caller-supplied store ID, or an ambiguous serial.
             abort_unless(count($matches) === 1, 401);
             [$binding, $settings] = $matches[0];
-            abort_unless(isset($settings['adms_source_ip']) && hash_equals($settings['adms_source_ip'], (string) $request->ip()), 401);
+            $sourceAllowed = isset($settings['adms_source_ip']) && hash_equals($settings['adms_source_ip'], (string) $request->ip());
+            if (! $sourceAllowed && Cache::store('file')->add($key.':source-rejected:'.$binding->store_id, true, 300)) {
+                // Connection diagnostics only: never log attendance bodies or tokens.
+                Log::notice('fingerprint.standard_source_rejected', ['store_id' => $binding->store_id, 'source_ip' => $request->ip()]);
+            }
+            abort_unless($sourceAllowed, 401);
             $settings = app(IntegrationConnections::class)->require($binding->store_id, 'fingerprint');
 
             // The original clock has no token support. Its explicit serial/IP binding is
