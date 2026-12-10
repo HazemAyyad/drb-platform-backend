@@ -25,14 +25,6 @@ final class StandardFingerprintIngress
     public function handle(Request $request, string $action): Response
     {
         try {
-            $observedSerial = $request->query('SN') ?? $request->query('sn');
-            if (Cache::store('file')->add('adms-connection-observation:'.hash('sha256', (string) $request->ip()), true, 60)) {
-                Log::warning('fingerprint.standard_connection', [
-                    'source_ip' => $request->ip(), 'action' => $action, 'method' => $request->method(),
-                    'body_bytes' => strlen($request->getContent()),
-                    'serial_sha256' => is_string($observedSerial) ? hash('sha256', $observedSerial) : null,
-                ]);
-            }
             abort_unless(config('platform.mode') === 'platform' && config('platform_runtime.enabled'), 404);
             abort_unless(in_array($request->method(), ['GET', 'POST'], true), 405);
             abort_if($request->bearerToken() || $request->allFiles() !== [] || strlen($request->getContent()) > 262144, 422);
