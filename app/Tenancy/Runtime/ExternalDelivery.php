@@ -34,7 +34,6 @@ class ExternalDelivery
         $mailer->send(['html' => $template, 'raw' => $body], [
             'mailSubject' => $subject,
             'mailBody' => $body,
-            'brandName' => $config['from_name'],
         ], $address);
     }
 
