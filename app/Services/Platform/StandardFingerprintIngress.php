@@ -50,7 +50,7 @@ final class StandardFingerprintIngress
             $sourceAllowed = isset($settings['adms_source_ip']) && hash_equals($settings['adms_source_ip'], (string) $request->ip());
             if (! $sourceAllowed && Cache::store('file')->add($key.':source-rejected:'.$binding->store_id, true, 300)) {
                 // Connection diagnostics only: never log attendance bodies or tokens.
-                Log::notice('fingerprint.standard_source_rejected', ['store_id' => $binding->store_id, 'source_ip' => $request->ip()]);
+                Log::warning('fingerprint.standard_source_rejected', ['store_id' => $binding->store_id, 'source_ip' => $request->ip()]);
             }
             abort_unless($sourceAllowed, 401);
             $settings = app(IntegrationConnections::class)->require($binding->store_id, 'fingerprint');
