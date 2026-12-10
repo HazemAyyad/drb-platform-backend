@@ -8,5 +8,6 @@ class PlatformSession extends PlatformModel
 
     protected $hidden = ['token_hash', 'user_version'];
 
-    protected $casts = ['expires_at' => 'immutable_datetime', 'revoked_at' => 'immutable_datetime'];
+    protected $casts = ['expires_at' => 'immutable_datetime', 'revoked_at' => 'immutable_datetime',
+        'last_active_at' => 'immutable_datetime', 'remember' => 'boolean'];
 }

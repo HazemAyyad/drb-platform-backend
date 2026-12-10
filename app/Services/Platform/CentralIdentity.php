@@ -11,14 +11,15 @@ use Illuminate\Support\Facades\DB;
 
 final class CentralIdentity
 {
-    public function issue(PlatformUser $user): array
+    public function issue(PlatformUser $user, bool $remember = false): array
     {
         if ($user->status !== 'active') {
             throw new TenantAccessDenied('account_unavailable', 401);
         }
         $secret = bin2hex(random_bytes(32));
         $session = PlatformSession::create(['platform_user_id' => $user->id, 'user_version' => $user->auth_version,
-            'token_hash' => hash('sha256', $secret), 'expires_at' => now()->addHours(12)]);
+            'token_hash' => hash('sha256', $secret), 'remember' => $remember,
+            'last_active_at' => now(), 'expires_at' => now()->addDays($remember ? 30 : 7)]);
 
         return ['token' => 'rps_'.$session->id.'.'.$secret, 'session' => $session];
     }
@@ -45,6 +46,19 @@ final class CentralIdentity
         }
 
         return $user;
+    }
+
+    /** Explicit foreground activity only. Tenant/background polling merely validates. */
+    public function touch(PlatformSession $session): PlatformSession
+    {
+        return DB::connection('platform')->transaction(function () use ($session) {
+            $current = PlatformSession::lockForUpdate()->findOrFail($session->id);
+            $this->requireSession($current);
+            $current->forceFill(['last_active_at' => now(),
+                'expires_at' => now()->addDays($current->remember ? 30 : 7)])->save();
+
+            return $current;
+        });
     }
 
     public function logout(PlatformSession $session): void

@@ -81,6 +81,7 @@ Route::get('public/stores/{slug}/branding', [StoreBrandingController::class, 'pu
 Route::get('stores/{store}/branding', [StoreBrandingController::class, 'show'])->whereUuid('store');
 Route::patch('stores/{store}/branding', [StoreBrandingController::class, 'update'])->whereUuid('store');
 Route::post('stores/{store}/switch', [Identity::class, 'switchStore'])->whereUuid('store');
+Route::post('stores/{store}/renew', [Identity::class, 'renewStore'])->whereUuid('store');
 Route::get('stores/{store}/bootstrap', [Identity::class, 'bootstrap'])->whereUuid('store');
 Route::get('stores/{store}/memberships', [Identity::class, 'members'])->whereUuid('store');
 Route::patch('stores/{store}/memberships/{member}', [Identity::class, 'updateMember'])->whereUuid(['store', 'member']);

@@ -146,6 +146,8 @@ def main():
     parser.add_argument('--inventory-web-only', action='store_true', help='Promote shop-scoped original inventory portal without changing local account roles')
     parser.add_argument('--business-only', action='store_true', help='Promote projects, goals and followup contracts with private project media')
     parser.add_argument('--connection-warmup-only', action='store_true', help='Promote only central connection startup and request diagnostics')
+    parser.add_argument('--session-schema-only', action='store_true', help='Promote only the central session idle-policy migration, without executing it')
+    parser.add_argument('--sessions-only', action='store_true', help='Promote only central session expiry, renewal and identity routes')
     args = parser.parse_args()
     manifest = json.loads(args.release.read_text(encoding='utf-8'))
     release = validate_manifest(manifest)
@@ -154,11 +156,17 @@ def main():
     scopes = [args.only_migrations, args.employee_media_only, args.imported_media_only, args.sales_reads_only,
               args.sales_operations_only, args.customer_support_images_only, args.boxes_only, args.inventory_only,
               args.products_only, args.purchases_only, args.checks_only, args.reports_only, args.maintenance_only,
-              args.finance_only, args.inventory_extras_only, args.inventory_files_only, args.business_only, args.shared_statement_only, args.customer_support_media_only, args.general_data_only, args.runtime_adapters_only, args.inventory_web_only, args.connection_warmup_only]
+              args.finance_only, args.inventory_extras_only, args.inventory_files_only, args.business_only, args.shared_statement_only, args.customer_support_media_only, args.general_data_only, args.runtime_adapters_only, args.inventory_web_only, args.connection_warmup_only, args.session_schema_only, args.sessions_only]
     if any(scopes):
         if not args.employee_completion or sum(scopes) != 1:
             raise ValueError('single_completion_scope_required')
-        if args.connection_warmup_only:
+        if args.session_schema_only:
+            limited={'database/platform-migrations/2026_12_10_120000_add_platform_session_idle_policy.php'}
+        elif args.sessions_only:
+            limited={'app/Services/Platform/CentralIdentity.php','app/Services/Platform/StoreIdentity.php',
+                     'app/Models/Platform/PlatformSession.php','app/Http/Controllers/Platform/PlatformIdentityController.php',
+                     'routes/platform_api.php'}
+        elif args.connection_warmup_only:
             limited={'app/Tenancy/PlatformConnectionWarmup.php','app/Tenancy/TenantRuntime.php',
                      'app/Http/Middleware/PlatformApiBoundary.php'}
         elif args.customer_support_media_only:

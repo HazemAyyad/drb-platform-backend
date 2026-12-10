@@ -33,7 +33,7 @@ class PlatformIdentityController extends Controller
 {
     public function login(Request $request)
     {
-        $data = $request->validate(['email' => 'required|email|max:255', 'password' => 'required|string|max:200']);
+        $data = $request->validate(['email' => 'required|email|max:255', 'password' => 'required|string|max:200', 'remember' => 'sometimes|boolean']);
         $email = strtolower(trim($data['email']));
         $limiter = new RateLimiter(Cache::store('file'));
         $key = 'central-login:'.hash('sha256', $email.'|'.$request->ip());
@@ -52,15 +52,18 @@ class PlatformIdentityController extends Controller
             throw new TenantAccessDenied('invalid_credentials', 401);
         }
         $limiter->clear($key);
-        $issued = app(CentralIdentity::class)->issue($user);
+        $issued = app(CentralIdentity::class)->issue($user, (bool) ($data['remember'] ?? false));
         app(PlatformAudit::class)->record('identity.login', $issued['session'], null, null, $user->id);
 
-        return response()->json(['platform_token' => $issued['token'], 'expires_at' => $issued['session']->expires_at, 'user' => $user]);
+        return response()->json(['platform_token' => $issued['token'], 'expires_at' => $issued['session']->expires_at,
+            'remember' => $issued['session']->remember, 'user' => $user]);
     }
 
     public function me(PlatformApiContext $context)
     {
-        return response()->json(['user' => $context->user, 'expires_at' => $context->session->expires_at]);
+        $session = app(CentralIdentity::class)->touch($context->session);
+
+        return response()->json(['user' => $context->user, 'expires_at' => $session->expires_at, 'remember' => $session->remember]);
     }
 
     public function logout(PlatformApiContext $context)
@@ -132,6 +135,14 @@ class PlatformIdentityController extends Controller
 
         return response()->json(['store' => $membership->store, 'role' => $membership->role,
             'branding' => app(Branding::class)->payload($membership->store), 'api_prefix' => '/api', 'store_token_required' => true]);
+    }
+
+    public function renewStore(string $store, Request $request, PlatformApiContext $context)
+    {
+        $data = $request->validate(['store_token' => 'required|string|max:120']);
+        $token = app(StoreIdentity::class)->renewStore($context, $store, $data['store_token']);
+
+        return response()->json(['store_id' => $store, 'expires_at' => $token->expires_at->toISOString()]);
     }
 
     public function members(string $store, PlatformApiContext $context)

@@ -39,6 +39,7 @@ final class StoreIdentity
                 $session = $context->session->newQuery()->lockForUpdate()->findOrFail($context->session->id);
                 app(CentralIdentity::class)->requireSession($session);
                 $membership = $this->member($context->user, $storeId);
+                app(CentralIdentity::class)->touch($session);
                 StoreAccessToken::where('platform_session_id', $session->id)->delete();
                 SupportAccessSession::where('platform_session_id', $session->id)->whereNull('ended_at')->update(['ended_at' => now()]);
                 $plain = app(StoreTokenIssuer::class)->issue($context->user, $membership);
@@ -47,6 +48,38 @@ final class StoreIdentity
                 app(PlatformAudit::class)->record('identity.store_switched', $membership, null, ['store_id' => $storeId, 'session_id' => $session->id]);
 
                 return $plain;
+            });
+        });
+    }
+
+    /** Extend only this device's existing shop grant; never recreate revoked grants. */
+    public function renewStore(PlatformApiContext $context, string $storeId, string $bearer): StoreAccessToken
+    {
+        if (! preg_match('/^rtp_([a-f0-9-]{36})\.([a-f0-9]{64})$/D', $bearer, $parts)) {
+            throw new TenantAccessDenied('store_token_invalid', 401);
+        }
+
+        return app(StoreOperationLock::class)->run($storeId, function () use ($context, $storeId, $parts) {
+            return DB::connection('platform')->transaction(function () use ($context, $storeId, $parts) {
+                $session = $context->session->newQuery()->lockForUpdate()->findOrFail($context->session->id);
+                app(CentralIdentity::class)->requireSession($session);
+                $token = StoreAccessToken::lockForUpdate()->find($parts[1]);
+                if (! $token || ! hash_equals($token->token_hash, hash('sha256', $parts[2]))
+                    || $token->platform_session_id !== $session->id || $token->store_id !== $storeId
+                    || $token->platform_user_id !== $context->user->id || $token->support_session_id !== null) {
+                    throw new TenantAccessDenied('store_token_revoked', 401);
+                }
+                $membership = $this->member($context->user, $storeId);
+                if ($token->membership_id !== $membership->id || $token->membership_version !== $membership->auth_version) {
+                    throw new TenantAccessDenied('store_token_revoked', 401);
+                }
+                $session = app(CentralIdentity::class)->touch($session);
+                // The authenticated central session permits recovery after the
+                // short shop token expires, but still bounds the renewed expiry.
+                $token->expires_at = now()->addHour()->min($session->expires_at);
+                $token->save();
+
+                return $token;
             });
         });
     }
