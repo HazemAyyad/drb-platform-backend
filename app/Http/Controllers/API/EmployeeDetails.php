@@ -1662,6 +1662,9 @@ private function getEmployeeMonthlyFinancialData($employeeId, ?string $monthValu
                 }
 
                 Logs::createLog('اضافة موظف جديد', 'اضافة الموظف '.$data['name'], 'employees');
+                if (config('platform.mode') === 'platform') {
+                    app(\App\Tenancy\Runtime\AccountMail::class)->welcomeEmployee($user);
+                }
 
                 return [$user, $employee];
             });

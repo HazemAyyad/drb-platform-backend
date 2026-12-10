@@ -29,7 +29,7 @@ function readProvisioningManifest(string $path): array
 
 try {
     $mode = $argv[1] ?? '';
-    requireProvisioningScope(PHP_SAPI === 'cli' && in_array($mode, ['--dry-run', '--run'], true), 'explicit_cli_mode_required');
+    requireProvisioningScope(PHP_SAPI === 'cli' && in_array($mode, ['--dry-run', '--run', '--account-mail'], true), 'explicit_cli_mode_required');
     $shared = PROVISIONING_ROOT.'/shared';
     requireProvisioningScope(realpath($shared) === $shared, 'private_scope_changed');
     $active = readProvisioningManifest($shared.'/active-release.json');
@@ -54,6 +54,12 @@ try {
     $claim = readProvisioningManifest($shared.'/database-claim.json');
     requireProvisioningScope($db->selectOne('SELECT DATABASE() AS db')->db === PROVISIONING_DATABASE
         && $db->table('_retail_platform_identity')->first()->resource_uuid === $claim['databases']['central']['resource_uuid'], 'central_identity_changed');
+    if ($mode === '--account-mail') {
+        $exit = $kernel->call('platform:account-mail');
+        ob_end_clean();
+        echo $kernel->output();
+        exit($exit);
+    }
     $report = [
         'worker' => 'tenant-operations',
         'central_verified' => true,

@@ -14,6 +14,11 @@ class ExternalDelivery
     public function mail(array $config, string $to, string $subject, string $body): void
     {
         $this->enabled();
+        $this->smtp($config, $to, $subject, $body);
+    }
+
+    public function smtp(array $config, string $to, string $subject, string $body): void
+    {
         $mailer = app(MailManager::class)->build([
             'transport' => 'smtp', 'scheme' => $config['port'] === 465 ? 'smtps' : 'smtp',
             'host' => $config['host'], 'port' => $config['port'],

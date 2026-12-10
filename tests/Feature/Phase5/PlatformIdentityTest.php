@@ -398,6 +398,37 @@ class PlatformIdentityTest extends TenantRuntimeTest
         $this->assertFalse(app(TenantContext::class)->active());
     }
 
+    public function test_platform_recovery_sends_a_single_use_code_and_revokes_old_access(): void
+    {
+        $previous = $this->login();
+        $mailer = \Mockery::mock(\App\Tenancy\Runtime\AccountMail::class);
+        $mailer->shouldReceive('ready')->andReturnTrue();
+        $code = null;
+        $mailer->shouldReceive('send')->once()->withArgs(function (string $recipient, string $subject, string $body) use (&$code): bool {
+            preg_match('/[0-9]{6}/', $body, $parts);
+            $code = $parts[0] ?? null;
+
+            return $recipient === $this->owner->email && $code !== null;
+        });
+        $this->app->instance(\App\Tenancy\Runtime\AccountMail::class, $mailer);
+
+        $this->postJson('/api/platform/auth/recovery/request', ['email' => $this->owner->email])
+            ->assertOk()->assertJson(['accepted' => true]);
+        $this->postJson('/api/platform/auth/recovery/request', ['email' => 'missing@example.test'])
+            ->assertOk()->assertJson(['accepted' => true]);
+
+        $service = app(\App\Services\Platform\AccountRecovery::class);
+        $this->assertSame('sent', $service->deliver($this->owner->id, $mailer));
+        $this->assertSame('skipped', $service->deliver($this->owner->id, $mailer));
+        $data = ['email' => $this->owner->email, 'code' => $code, 'password' => 'new-disposable-password',
+            'password_confirmation' => 'new-disposable-password'];
+        $this->postJson('/api/platform/auth/recovery/reset', $data)->assertOk()->assertJson(['password_reset' => true]);
+        $this->postJson('/api/platform/auth/recovery/reset', $data)->assertUnprocessable();
+        $this->withToken($previous)->getJson('/api/platform/me')->assertUnauthorized();
+        $this->withoutHeader('Authorization')->postJson('/api/platform/auth/login',
+            ['email' => $this->owner->email, 'password' => $data['password']])->assertOk();
+    }
+
     public function test_organization_owner_can_queue_the_first_store_once(): void
     {
         config()->set('tenant_operations.enabled', true);

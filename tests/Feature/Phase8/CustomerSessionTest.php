@@ -8,6 +8,30 @@ use Tests\Support\Phase8CustomerTestCase;
 
 class CustomerSessionTest extends Phase8CustomerTestCase
 {
+    public function test_registration_journals_one_welcome_email_in_the_new_customers_store(): void
+    {
+        $schema = "CREATE TABLE platform_mail_outbox (
+            id TEXT PRIMARY KEY, store_id TEXT, environment TEXT, category TEXT,
+            encrypted_payload TEXT, status TEXT, expires_at TEXT, created_at TEXT, updated_at TEXT
+        )";
+        foreach ($this->anchors as $tenant) {
+            $tenant->exec($schema);
+        }
+        $this->partialMock(\App\Tenancy\Runtime\AccountMail::class, fn ($mailer) => $mailer->shouldReceive('ready')->andReturnTrue());
+
+        $this->callStore('a', 'register', $this->account())->assertCreated();
+        $row = $this->anchors['a']->query('SELECT * FROM platform_mail_outbox')->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('account', $row['category']);
+        $this->assertSame($this->stores['a']->id, $row['store_id']);
+        $this->assertSame('pending', $row['status']);
+        $mail = json_decode(\Illuminate\Support\Facades\Crypt::decryptString($row['encrypted_payload']), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('customer@example.test', $mail['to']);
+        $this->assertStringNotContainsString('sample-password', $mail['body']);
+        $this->callStore('a', 'register', $this->account())->assertUnprocessable();
+        $this->assertSame(1, (int) $this->anchors['a']->query('SELECT COUNT(*) FROM platform_mail_outbox')->fetchColumn());
+        $this->assertSame(0, (int) $this->anchors['b']->query('SELECT COUNT(*) FROM platform_mail_outbox')->fetchColumn());
+    }
+
     public function test_registration_reuses_onboarding_without_admin_privileges_or_plaintext_tokens(): void
     {
         $response = $this->callStore('a', 'register', $this->account(['email' => '  CUSTOMER@example.test  ']))->assertCreated();

@@ -38,8 +38,8 @@ final class CustomerSessions
         $user->forceFill(['name' => strstr($data['email'], '@', true), 'email' => $data['email'],
             'phone' => $data['phone_number'], 'password' => Hash::make($data['password']),
             'type' => 'User', 'is_blocked' => false])->save();
-        // Existing customer/account-link/audit rules; no notifications or external integrations.
         app(StoreCustomerOnboardingService::class)->ensureCustomerAccount($user);
+        app(\App\Tenancy\Runtime\AccountMail::class)->welcomeCustomer($user);
     }
 
     public function login(Request $request, Store $store): array

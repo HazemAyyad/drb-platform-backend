@@ -12,13 +12,13 @@ use Illuminate\Support\Facades\DB;
 
 final class RecoveryDelivery
 {
-    public function deliver(Store $store, object $run, array $payload): void
+    public function deliver(Store $store, object $run, array $payload, bool $account = false): void
     {
-        $settings = app(IntegrationConnections::class)->require($store->id, 'smtp');
-        if (! config('platform_runtime.external_delivery_enabled')) {
+        $settings = $account ? null : app(IntegrationConnections::class)->require($store->id, 'smtp');
+        if (! $account && ! config('platform_runtime.external_delivery_enabled')) {
             throw new OperationFailed('external_delivery_disabled');
         }
-        app(RuntimeScope::class)->run($store, function () use ($store, $payload, $settings) {
+        app(RuntimeScope::class)->run($store, function () use ($store, $payload, $settings, $account) {
             $db = DB::connection();
             $outbox = $db->table('online_store_customer_recovery_outbox')->where('id', $payload['outbox_id'])
                 ->where('store_uuid', $store->id)->first();
@@ -50,8 +50,13 @@ final class RecoveryDelivery
             }
             $db->table('online_store_customer_recovery_outbox')->where('id', $outbox->id)->update(['status' => 'sending', 'updated_at' => now()]);
             try {
-                app(ExternalDelivery::class)->mail($settings, $material['to'], $store->name.' — رمز استعادة الحساب',
-                    'رمز استعادة حسابك: '.$material['otp']."\n".rtrim(config('app.url'), '/').'/'.$path);
+                $subject = $store->name.' — رمز استعادة الحساب';
+                $body = 'رمز استعادة حسابك: '.$material['otp']."\n".rtrim(config('app.url'), '/').'/'.$path;
+                if ($account) {
+                    app(AccountMail::class)->send($material['to'], $subject, $body);
+                } else {
+                    app(ExternalDelivery::class)->mail($settings, $material['to'], $subject, $body);
+                }
                 $db->table('online_store_customer_recovery_outbox')->where('id', $outbox->id)
                     ->update(['status' => 'sent', 'encrypted_payload' => null, 'updated_at' => now()]);
             } catch (\Throwable) {

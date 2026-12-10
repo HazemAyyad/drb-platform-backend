@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Platform\AccountRecoveryController;
+
 use App\Http\Controllers\Platform\CustomerCatalogController;
 use App\Http\Controllers\Platform\CustomerCollectionsController;
 use App\Http\Controllers\Platform\CustomerImagesController;
@@ -30,6 +32,8 @@ Route::match(['get', 'post'], 'customer/stores/{slug}/engagement', StorefrontEng
 Route::get('public/stores/{slug}/startup', StoreStartupController::class)->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 
 Route::post('auth/login', [Identity::class, 'login']);
+Route::post('auth/recovery/request', [AccountRecoveryController::class, 'request']);
+Route::post('auth/recovery/reset', [AccountRecoveryController::class, 'reset']);
 Route::post('auth/logout', [Identity::class, 'logout']);
 Route::post('auth/logout-all', [Identity::class, 'logoutAll']);
 Route::get('me', [Identity::class, 'me']);
