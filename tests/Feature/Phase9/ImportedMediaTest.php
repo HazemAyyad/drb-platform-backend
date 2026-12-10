@@ -51,6 +51,32 @@ class ImportedMediaTest extends Phase8MemoryTestCase
         }
     }
 
+    public function test_initial_listing_response_signs_resolved_media_paths_without_opening_the_editor(): void
+    {
+        $this->fixture('a', true);
+        $source = 'tenants/'.$this->stores['a']->id.'/public/imported/'.$this->name;
+        $response = response()->json(['data' => [[
+            'id' => 42,
+            'media' => [[
+                'source_type' => 'normal_image', 'source_id' => 7,
+                'resolved_path' => $source, 'store_media_path' => null,
+                'is_main' => true, 'is_visible' => true,
+            ]],
+        ]], 'meta' => ['current_page' => 1]]);
+
+        app(EmployeePrivateMedia::class)->rewrite($response);
+
+        $data = $response->getData(true);
+        $url = $data['data'][0]['media'][0]['resolved_path'];
+        $this->assertStringContainsString('/api/platform-media/'.$this->stores['a']->id.'/', $url);
+        $this->assertStringContainsString('/ImportedAssets/'.$this->name, $url);
+        $request = \Illuminate\Http\Request::create($url);
+        $this->assertSame($this->stores['a']->id, app(EmployeePrivateMedia::class)->authenticate($request)->store_id);
+        $this->assertSame(7, $data['data'][0]['media'][0]['source_id']);
+        $this->assertNull($data['data'][0]['media'][0]['store_media_path']);
+        $this->assertSame(1, $data['meta']['current_page']);
+    }
+
     private string $name;
 
     protected function setUp(): void

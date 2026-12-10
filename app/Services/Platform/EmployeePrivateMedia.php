@@ -31,7 +31,7 @@ final class EmployeePrivateMedia
 
     private const FIELDS = ['profile_picture_url', 'media_url', 'employee_image', 'employee_img', 'admin_img', 'image', 'image_url', 'image_path',
         'photo', 'avatar', 'audio', 'images', 'admin_images', 'employee_images', 'document_img', 'document_image', 'url', 'path',
-        'original_path', 'processed_path', 'employee_signature_path', 'employee_signature_original_path',
+        'resolved_path', 'original_path', 'processed_path', 'employee_signature_path', 'employee_signature_original_path',
         'imageUrl', 'videoUrl', 'profile_image_path', 'ID_image', 'license_image', 'receipt_image', 'receipt_images',
         'partnership_papers', 'customer_img', 'seller_img', 'front_image', 'back_image', 'img', 'invoice_img', 'media', 'media_files', 'files', 'file', 'file_path', 'poster_path', 'video_path',
         'product_image', 'product_viewImages', 'product_normalImages', 'product_image3d', 'product_variantImages', 'product_video'];
