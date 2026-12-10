@@ -2,6 +2,12 @@
 
 return [
     'enabled' => (bool) env('TENANT_OPERATIONS_ENABLED', false),
+    'provisioner' => env('TENANT_DATABASE_PROVISIONER', 'mysql'),
+    'hostinger' => [
+        'account' => env('TENANT_HOSTINGER_ACCOUNT', ''),
+        'website' => env('TENANT_HOSTINGER_WEBSITE', ''),
+        'token_file' => env('TENANT_HOSTINGER_TOKEN_FILE', ''),
+    ],
     // A separate infrastructure account. Never used by HTTP or tenant queries.
     'host' => env('TENANT_PROVISIONER_HOST', ''),
     'port' => env('TENANT_PROVISIONER_PORT', 3306),

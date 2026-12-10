@@ -91,6 +91,9 @@ class OrganizationStoresController extends Controller
 
                     return $run;
                 }
+                if (! $operations->canQueueOrganizationProvision()) {
+                    throw new TenantAccessDenied('organization_provisioner_unavailable', 409);
+                }
                 $plan = Plan::lockForUpdate()->find($org->new_store_plan_id);
                 if (! $plan?->is_active) {
                     throw new TenantAccessDenied('organization_store_plan_required', 409);
@@ -131,6 +134,9 @@ class OrganizationStoresController extends Controller
                 $org = $this->requireOwner($context, $organization, lock: true);
                 $record = $org->stores()->findOrFail($store);
                 $run = $this->provisionRun($record, $context)->firstOrFail();
+                if (! $operations->canQueueOrganizationProvision()) {
+                    throw new TenantAccessDenied('organization_provisioner_unavailable', 409);
+                }
                 $run = $operations->queueOrganizationProvision($store, $run->idempotency_key, $context->user->id);
 
                 return response()->json(['store_id' => $store, 'provision_status' => $run->status], 202);

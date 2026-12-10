@@ -11,6 +11,12 @@ class TenantDatabaseAllocator
 {
     public function allocate(TenantOperationRun $run): TenantDatabaseResource
     {
+        if (config('tenant_operations.provisioner') === 'hostinger') {
+            return app(HostingerTenantDatabase::class)->allocate($run);
+        }
+        if (config('tenant_operations.provisioner', 'mysql') !== 'mysql') {
+            throw new OperationFailed('unknown_database_provisioner');
+        }
         $resource = TenantDatabaseResource::where('operation_id', $run->id)->first();
         if (! $resource) {
             $id = (string) Str::uuid();

@@ -35,9 +35,13 @@ final class TenantOperations
     {
         return config('platform.mode') === 'platform'
             && config('tenant_operations.enabled')
-            && filled(config('tenant_operations.host'))
-            && filled(config('tenant_operations.username'))
-            && filled(config('tenant_operations.password'));
+            && match (config('tenant_operations.provisioner', 'mysql')) {
+                'hostinger' => app(HostingerTenantDatabase::class)->configured(),
+                'mysql' => filled(config('tenant_operations.host'))
+                    && filled(config('tenant_operations.username'))
+                    && filled(config('tenant_operations.password')),
+                default => false,
+            };
     }
 
     public function queueOrganizationProvision(string $storeId, string $key, string $ownerId): TenantOperationRun
@@ -142,6 +146,11 @@ final class TenantOperations
                     }
                     if ($run->kind === 'provision' && $store->organization?->status !== 'active') {
                         throw new OperationFailed('organization_not_active');
+                    }
+                    if ($run->kind === 'provision' && str_starts_with($run->idempotency_key, 'organization:')
+                        && ! OrganizationMembership::where('organization_id', $store->organization_id)
+                            ->where('platform_user_id', $run->owner_id)->where('role', 'owner')->where('status', 'active')->exists()) {
+                        throw new OperationFailed('organization_owner_required');
                     }
                     $store->forceFill(['status' => $run->kind === 'provision' ? 'provisioning' : 'maintenance'])->save();
                     $result = match ($run->kind) {

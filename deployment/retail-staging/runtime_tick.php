@@ -56,7 +56,9 @@ try {
     $central = new PDO('mysql:host=localhost;dbname='.RT_DBS['central'].';charset=utf8mb4', RT_DBS['central'], $env['PLATFORM_DB_PASSWORD'], $options);
     rtIdentity($central, $claim, 'central');
     $cipher = new Illuminate\Encryption\Encrypter(base64_decode(substr($env['APP_KEY'], 7)), 'AES-256-CBC');
-    $rows = $central->query('SELECT id,database_name,connection_config FROM stores ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+    $boundStores = $central->prepare('SELECT id,database_name,connection_config FROM stores WHERE id IN (?, ?) ORDER BY id');
+    $boundStores->execute(array_values(RT_STORES));
+    $rows = $boundStores->fetchAll(PDO::FETCH_ASSOC);
     rtAssert(array_column($rows, 'id') === array_values(RT_STORES), 'store_scope_changed');
     foreach (RT_STORES as $role => $id) {
         $row = array_values(array_filter($rows, fn ($row) => $row['id'] === $id))[0];

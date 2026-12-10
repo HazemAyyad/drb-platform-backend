@@ -413,14 +413,29 @@ class PlatformIdentityTest extends TenantRuntimeTest
         $url = '/api/platform/organizations/'.$organization->id.'/stores';
         config()->set(['tenant_operations.host' => '', 'tenant_operations.username' => '', 'tenant_operations.password' => '']);
         $this->getJson($url)->assertOk()->assertJsonPath('can_create', false);
-        config()->set(['tenant_operations.host' => 'localhost', 'tenant_operations.username' => 'fixture', 'tenant_operations.password' => 'fixture']);
-        $this->getJson($url)->assertOk()->assertJsonPath('can_create', true);
         $data = ['request_id' => (string) \Illuminate\Support\Str::uuid(), 'name' => 'New shop',
             'slug' => 'new-shop', 'currency' => 'ILS', 'timezone' => 'Asia/Hebron'];
-        $this->postJson('/api/platform/organizations/'.$this->stores['a']->organization_id.'/stores', $data)->assertForbidden();
-        $this->postJson($url, $data)->assertAccepted()->assertJsonPath('provision_status', 'queued');
-        $this->postJson($url, $data)->assertAccepted()->assertJsonPath('store_id', $data['request_id']);
-        $this->getJson($url)->assertOk()->assertJsonPath('stores.0.provision_status', 'queued');
+        $this->postJson($url, $data)->assertConflict();
+        $this->assertSame(0, $organization->stores()->count());
+
+        $tokenFile = tempnam(sys_get_temp_dir(), 'rp-hostinger-fixture-');
+        try {
+            file_put_contents($tokenFile, 'test-token-never-used');
+            config()->set([
+                'tenant_operations.provisioner' => 'hostinger',
+                'tenant_operations.host' => 'localhost',
+                'tenant_operations.hostinger.account' => 'u123456789',
+                'tenant_operations.hostinger.website' => 'example.test',
+                'tenant_operations.hostinger.token_file' => $tokenFile,
+            ]);
+            $this->getJson($url)->assertOk()->assertJsonPath('can_create', true);
+            $this->postJson('/api/platform/organizations/'.$this->stores['a']->organization_id.'/stores', $data)->assertForbidden();
+            $this->postJson($url, $data)->assertAccepted()->assertJsonPath('provision_status', 'queued');
+            $this->postJson($url, $data)->assertAccepted()->assertJsonPath('store_id', $data['request_id']);
+            $this->getJson($url)->assertOk()->assertJsonPath('stores.0.provision_status', 'queued');
+        } finally {
+            unlink($tokenFile);
+        }
         $this->assertSame(1, $organization->stores()->count());
         $this->assertSame($organization->new_store_plan_id, Subscription::where('store_id', $data['request_id'])->sole()->plan_id);
         $this->assertSame($owner->id, TenantOperationRun::where('store_id', $data['request_id'])->sole()->owner_id);
