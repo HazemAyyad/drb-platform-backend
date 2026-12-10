@@ -122,6 +122,9 @@ class PlatformIdentityController extends Controller
         return response()->json([
             'stores' => $rows,
             'owned_organizations' => OrganizationStoresController::ownedBy($context->user)->orderBy('name')->get(['id', 'name']),
+            'store_invitation_expires_at' => StoreInvitation::where('email', strtolower($context->user->email))
+                ->whereIn('status', ['pending', 'accepting'])->where('expires_at', '>', now())
+                ->orderByDesc('expires_at')->first(['expires_at'])?->expires_at,
         ]);
     }
 
@@ -198,7 +201,7 @@ class PlatformIdentityController extends Controller
                 throw new TenantAccessDenied('invitation_already_accepted', 409);
             }
             DB::connection('platform')->transaction(function () use ($record): void {
-                $record->update(['status' => 'revoked']);
+                $record->update(['status' => 'revoked', 'encrypted_mail_token' => null]);
                 app(PlatformAudit::class)->record('identity.invitation_revoked', $record);
             });
 
@@ -213,6 +216,14 @@ class PlatformIdentityController extends Controller
         $member = app(StoreIdentity::class)->accept($invitation, $data['invitation_token'], $data, $context->user);
 
         return response()->json(['membership' => $member, 'login_required' => true], 201);
+    }
+
+    public function checkInvitation(Request $request, string $invitation, PlatformApiContext $context)
+    {
+        $data = $request->validate(['invitation_token' => 'required|string|size:64']);
+        $invite = app(StoreIdentity::class)->checkInvitation($invitation, $data['invitation_token'], $context->user);
+
+        return response()->json(['available' => true, 'expires_at' => $invite->expires_at]);
     }
 
     public function support(Request $request, PlatformApiContext $context)

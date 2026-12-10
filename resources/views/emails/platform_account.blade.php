@@ -19,7 +19,11 @@
                         <td align="right" style="padding:8px 28px 28px">
                             <h1 dir="auto" style="margin:0 0 16px;color:#28241d;font-size:23px;line-height:1.6">{{ $mailSubject }}</h1>
                             @foreach (preg_split('/\R/u', $mailBody) as $line)
-                                <div dir="auto" style="min-height:12px;font-size:16px;line-height:1.9;overflow-wrap:anywhere">{{ $line }}</div>
+                                @if (str_starts_with($line, rtrim(config('app.url'), '/').'/platform/store-invitation#'))
+                                    <p style="margin:16px 0"><a href="{{ $line }}" style="display:inline-block;background:#755417;color:#fff;padding:9px 18px;border-radius:6px;text-decoration:none">فتح دعوة المحل</a></p>
+                                @else
+                                    <div dir="auto" style="min-height:12px;font-size:16px;line-height:1.9;overflow-wrap:anywhere">{{ $line }}</div>
+                                @endif
                             @endforeach
                         </td>
                     </tr>

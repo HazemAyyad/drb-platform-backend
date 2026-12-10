@@ -12,10 +12,12 @@ use App\Models\Platform\SupportAccessSession;
 use App\Models\User;
 use App\Tenancy\Operations\StoreOperationLock;
 use App\Tenancy\Operations\TenantExecution;
+use App\Tenancy\Runtime\AccountMail;
 use App\Tenancy\StoreResolver;
 use App\Tenancy\StoreTokenIssuer;
 use App\Tenancy\TenantAccessDenied;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 
 final class StoreIdentity
@@ -99,6 +101,9 @@ final class StoreIdentity
             $invite = DB::connection('platform')->transaction(function () use ($actor, $storeId, $email, $role, $secret) {
                 $invite = StoreInvitation::create(['store_id' => $storeId, 'invited_by' => $actor->id, 'email' => $email,
                     'role' => $role, 'token_hash' => hash('sha256', $secret), 'expires_at' => now()->addHours(48)]);
+                if (app(AccountMail::class)->ready()) {
+                    $invite->update(['encrypted_mail_token' => Crypt::encryptString($secret)]);
+                }
                 app(PlatformAudit::class)->record('identity.invited', $invite, null, ['store_id' => $storeId, 'role' => $role]);
 
                 return $invite;
@@ -171,12 +176,25 @@ final class StoreIdentity
             return DB::connection('platform')->transaction(function () use ($invite, $user, $localId) {
                 $membership = StoreMembership::create(['store_id' => $invite->store_id, 'platform_user_id' => $user->id,
                     'tenant_user_id' => $localId, 'role' => $invite->role, 'status' => 'active']);
-                $invite->update(['status' => 'accepted', 'accepted_at' => now()]);
+                $invite->update(['status' => 'accepted', 'accepted_at' => now(), 'encrypted_mail_token' => null]);
                 app(PlatformAudit::class)->record('identity.invitation_accepted', $invite, null,
                     ['store_id' => $invite->store_id, 'platform_user_id' => $user->id, 'membership_id' => $membership->id]);
 
                 return $membership;
             });
         });
+    }
+
+    public function checkInvitation(string $id, string $secret, ?PlatformUser $user): StoreInvitation
+    {
+        $invite = StoreInvitation::find($id);
+        if (! $invite || ! preg_match('/^[a-f0-9]{64}$/D', $secret)
+            || ! hash_equals($invite->token_hash, hash('sha256', $secret))
+            || ! in_array($invite->status, ['pending', 'accepting'], true) || $invite->expires_at->isPast()
+            || ($user && strcasecmp($user->email, $invite->email) !== 0)) {
+            throw new TenantAccessDenied('invitation_invalid', 404);
+        }
+
+        return $invite;
     }
 }

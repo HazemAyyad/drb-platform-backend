@@ -7,4 +7,5 @@ return [
     'username' => env('PLATFORM_ACCOUNT_MAIL_USERNAME', ''),
     'from_name' => env('PLATFORM_ACCOUNT_MAIL_FROM_NAME', 'DR Bike Platform'),
     'password_file' => env('PLATFORM_ACCOUNT_MAIL_PASSWORD_FILE', ''),
+    'organization_signup_plan_code' => env('PLATFORM_ORGANIZATION_SIGNUP_PLAN_CODE', ''),
 ];

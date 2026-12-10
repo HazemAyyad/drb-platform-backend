@@ -14,6 +14,7 @@ use App\Http\Controllers\Platform\CustomerSessionController;
 use App\Http\Controllers\Platform\CustomerSupportController;
 use App\Http\Controllers\Platform\CustomerToolsController;
 use App\Http\Controllers\Platform\OrganizationStoresController;
+use App\Http\Controllers\Platform\OrganizationRegistrationController;
 use App\Http\Controllers\Platform\PlatformIdentityController as Identity;
 use App\Http\Controllers\Platform\ProductReviewsController;
 use App\Http\Controllers\Platform\PublicStoreController;
@@ -34,6 +35,8 @@ Route::get('public/stores/{slug}/startup', StoreStartupController::class)->where
 Route::post('auth/login', [Identity::class, 'login']);
 Route::post('auth/recovery/request', [AccountRecoveryController::class, 'request']);
 Route::post('auth/recovery/reset', [AccountRecoveryController::class, 'reset']);
+Route::post('auth/organization-registration/start', [OrganizationRegistrationController::class, 'start']);
+Route::post('auth/organization-registration/verify', [OrganizationRegistrationController::class, 'verify']);
 Route::post('auth/logout', [Identity::class, 'logout']);
 Route::post('auth/logout-all', [Identity::class, 'logoutAll']);
 Route::get('me', [Identity::class, 'me']);
@@ -97,6 +100,7 @@ Route::post('stores/{store}/invitations', [Identity::class, 'invite'])->whereUui
 Route::get('stores/{store}/invitations', [Identity::class, 'invitations'])->whereUuid('store');
 Route::delete('stores/{store}/invitations/{invitation}', [Identity::class, 'revokeInvitation'])->whereUuid(['store', 'invitation']);
 Route::post('invitations/{invitation}/accept', [Identity::class, 'accept'])->whereUuid('invitation');
+Route::post('invitations/{invitation}/check', [Identity::class, 'checkInvitation'])->whereUuid('invitation');
 Route::post('support-access', [Identity::class, 'support']);
 Route::patch('support-access/{support}', [Identity::class, 'elevateSupport'])->whereUuid('support');
 Route::delete('support-access/{support}', [Identity::class, 'endSupport'])->whereUuid('support');

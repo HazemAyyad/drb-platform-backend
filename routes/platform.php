@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/login', [PlatformAuthController::class, 'show'])->name('login');
 Route::post('/login', [PlatformAuthController::class, 'login'])->name('login.submit');
 Route::view('/store-app-request', 'platform.store-app-owner')->name('store-app-owner');
+Route::view('/store-invitation', 'platform.store-invitation')->name('store-invitation');
 Route::middleware(RequirePlatformAdmin::class)->group(function (): void {
     Route::get('/store-apps', [StoreAppRequestController::class, 'index'])->name('store-apps');
     Route::get('/store-apps/{id}', [StoreAppRequestController::class, 'edit'])->whereUuid('id')->name('store-apps.edit');

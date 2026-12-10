@@ -214,10 +214,18 @@ class PlatformIdentityTest extends TenantRuntimeTest
         $platform = $this->login();
         $invite = $this->withToken($platform)->postJson('/api/platform/stores/'.$this->stores['a']->id.'/invitations', ['email' => $existing->email, 'role' => 'employee'])->assertCreated()->json();
         $data = ['invitation_token' => $invite['invitation_token']];
+        $invitePath = '/api/platform/invitations/'.$invite['invitation']['id'];
+        $this->getJson('/api/platform/stores')->assertOk()->assertJsonPath('store_invitation_expires_at', null);
+        $this->postJson($invitePath.'/check', $data)->assertNotFound();
         $this->withoutHeader('Authorization');
-        $this->postJson('/api/platform/invitations/'.$invite['invitation']['id'].'/accept', $data)->assertUnauthorized();
+        $this->postJson($invitePath.'/check', $data)->assertOk()->assertJson(['available' => true]);
+        $this->postJson($invitePath.'/accept', $data)->assertUnauthorized();
         $memberPlatform = $this->login($existing);
-        $this->withToken($memberPlatform)->postJson('/api/platform/invitations/'.$invite['invitation']['id'].'/accept', $data)->assertCreated();
+        $this->withToken($memberPlatform)->getJson('/api/platform/stores')->assertOk()
+            ->assertJsonPath('store_invitation_expires_at', $invite['invitation']['expires_at']);
+        $this->postJson($invitePath.'/accept', $data)->assertCreated();
+        $this->postJson($invitePath.'/check', $data)->assertNotFound();
+        $this->getJson('/api/platform/stores')->assertOk()->assertJsonPath('store_invitation_expires_at', null);
         $member = StoreMembership::where('platform_user_id', $existing->id)->sole();
         $this->inspectTenant('a', fn ($db) => $this->assertSame(1, $db->table('employee_details')->where('user_id', $member->tenant_user_id)->count()));
         $this->assertTrue(Hash::check('disposable-password', $existing->fresh()->password));
@@ -396,6 +404,56 @@ class PlatformIdentityTest extends TenantRuntimeTest
         $this->withToken($this->tokens['a'])->postJson('/api/update/profile', ['name' => 'Updated', 'email' => 'owner-a@example.test'])
             ->assertStatus(500)->assertJsonPath('code', 'profile_update_failed')->assertDontSee('private-connection-secret');
         $this->assertFalse(app(TenantContext::class)->active());
+    }
+
+    public function test_owner_registration_creates_an_organization_only_after_email_verification(): void
+    {
+        $plan = Plan::sole();
+        $plan->update(['price_minor' => 0, 'is_active' => true]);
+        config()->set([
+            'platform_account_mail.organization_signup_plan_code' => $plan->code,
+            'tenant_operations.enabled' => true,
+            'tenant_operations.host' => 'localhost',
+            'tenant_operations.username' => 'fixture',
+            'tenant_operations.password' => 'fixture',
+        ]);
+        $email = 'new-organization-'.bin2hex(random_bytes(6)).'@example.test';
+        $mailer = \Mockery::mock(\App\Tenancy\Runtime\AccountMail::class);
+        $mailer->shouldReceive('ready')->andReturnTrue();
+        $code = null;
+        $mailer->shouldReceive('send')->once()->withArgs(function ($recipient, $subject, $body) use ($email, &$code) {
+            preg_match('/[0-9]{6}/', $body, $parts);
+            $code = $parts[0] ?? null;
+
+            return $recipient === $email && $code !== null;
+        });
+        $this->app->instance(\App\Tenancy\Runtime\AccountMail::class, $mailer);
+
+        $url = '/api/platform/auth/organization-registration/';
+        $password = 'disposable-password-1';
+        $id = $this->postJson($url.'start', [
+            'email' => $email, 'owner_name' => 'New owner', 'organization_name' => 'New organization',
+            'password' => $password, 'password_confirmation' => $password,
+        ])->assertAccepted()->json('registration_id');
+        $this->assertFalse(Organization::where('name', 'New organization')->exists());
+        $this->assertFalse(PlatformUser::where('email', $email)->exists());
+        $this->postJson($url.'verify', ['registration_id' => $id, 'code' => '000000'])->assertUnprocessable();
+
+        $service = app(\App\Services\Platform\OrganizationRegistration::class);
+        $this->assertSame('sent', $service->deliver($id, $mailer));
+        $this->assertSame('skipped', $service->deliver($id, $mailer));
+        $verification = ['registration_id' => $id, 'code' => $code];
+        $this->postJson($url.'verify', $verification)->assertCreated();
+        $this->postJson($url.'verify', $verification)->assertUnprocessable();
+
+        $token = $this->postJson('/api/platform/auth/login', ['email' => $email, 'password' => $password])
+            ->assertOk()->json('platform_token');
+        $organization = Organization::where('name', 'New organization')->sole();
+        $this->assertSame($plan->id, $organization->new_store_plan_id);
+        $this->withToken($token)->getJson('/api/platform/stores')->assertOk()
+            ->assertJsonPath('owned_organizations.0.id', $organization->id)->assertJsonCount(0, 'stores');
+        $this->getJson('/api/platform/organizations/'.$organization->id.'/stores')
+            ->assertOk()->assertJsonPath('can_create', true);
     }
 
     public function test_platform_recovery_sends_a_single_use_code_and_revokes_old_access(): void
