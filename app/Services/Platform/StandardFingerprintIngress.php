@@ -27,6 +27,7 @@ final class StandardFingerprintIngress
             if (Cache::store('file')->add('adms-connection-observation:'.hash('sha256', (string) $request->ip()), true, 60)) {
                 Log::warning('fingerprint.standard_connection', [
                     'source_ip' => $request->ip(), 'action' => $action, 'method' => $request->method(),
+                    'body_bytes' => strlen($request->getContent()),
                     'serial_sha256' => is_string($observedSerial) ? hash('sha256', $observedSerial) : null,
                 ]);
             }
@@ -76,8 +77,10 @@ final class StandardFingerprintIngress
             }
             return $response;
         } catch (HttpExceptionInterface $error) {
+            Log::warning('fingerprint.standard_rejected', ['status' => $error->getStatusCode(), 'body_bytes' => strlen($request->getContent())]);
             return response('ERROR', $error->getStatusCode())->header('Content-Type', 'text/plain')->header('Cache-Control', 'no-store');
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
+            Log::warning('fingerprint.standard_failed', ['exception_type' => get_class($error)]);
             return response('ERROR', 503)->header('Content-Type', 'text/plain')->header('Cache-Control', 'no-store');
         }
     }
