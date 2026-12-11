@@ -136,7 +136,11 @@ class PlatformIdentityController extends Controller
     {
         $token = app(StoreIdentity::class)->switchStore($context, $store);
 
-        return response()->json(['store_id' => $store, 'store_token' => $token, 'expires_in' => 3600, 'clear_store_state' => true]);
+        $grant = \App\Models\Platform\StoreAccessToken::findOrFail(substr(explode('.', $token)[0], 4));
+
+        return response()->json(['store_id' => $store, 'store_token' => $token,
+            'expires_in' => max(0, $grant->expires_at->getTimestamp() - now()->getTimestamp()),
+            'expires_at' => $grant->expires_at->toISOString(), 'clear_store_state' => true]);
     }
 
     public function bootstrap(string $store, PlatformApiContext $context)

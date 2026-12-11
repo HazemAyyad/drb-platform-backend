@@ -41,12 +41,10 @@ final class StoreIdentity
                 $session = $context->session->newQuery()->lockForUpdate()->findOrFail($context->session->id);
                 app(CentralIdentity::class)->requireSession($session);
                 $membership = $this->member($context->user, $storeId);
-                app(CentralIdentity::class)->touch($session);
+                $session = app(CentralIdentity::class)->touch($session);
                 StoreAccessToken::where('platform_session_id', $session->id)->delete();
                 SupportAccessSession::where('platform_session_id', $session->id)->whereNull('ended_at')->update(['ended_at' => now()]);
-                $plain = app(StoreTokenIssuer::class)->issue($context->user, $membership);
-                $id = substr(explode('.', $plain)[0], 4);
-                StoreAccessToken::findOrFail($id)->update(['platform_session_id' => $session->id]);
+                $plain = app(StoreTokenIssuer::class)->issue($context->user, $membership, $session);
                 app(PlatformAudit::class)->record('identity.store_switched', $membership, null, ['store_id' => $storeId, 'session_id' => $session->id]);
 
                 return $plain;
@@ -76,9 +74,8 @@ final class StoreIdentity
                     throw new TenantAccessDenied('store_token_revoked', 401);
                 }
                 $session = app(CentralIdentity::class)->touch($session);
-                // The authenticated central session permits recovery after the
-                // short shop token expires, but still bounds the renewed expiry.
-                $token->expires_at = now()->addHour()->min($session->expires_at);
+                // The central session bounds both new and renewed shop grants.
+                $token->expires_at = app(StoreTokenIssuer::class)->expiresForSession($session);
                 $token->save();
 
                 return $token;
