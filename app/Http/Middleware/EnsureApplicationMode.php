@@ -16,6 +16,12 @@ class EnsureApplicationMode
     public function handle(Request $request, Closure $next): Response
     {
         if (config('platform.mode') === 'platform'
+            && in_array($request->method(), ['GET', 'HEAD'], true)
+            && in_array($request->path(), ['privacy-policy', 'data-deletion'], true)) {
+            // Public legal information contains no tenant data and must not boot a tenant session.
+            return response()->view('legal.'.($request->path() === 'privacy-policy' ? 'privacy-policy' : 'data-deletion'));
+        }
+        if (config('platform.mode') === 'platform'
             && preg_match('~^(?:public/)?iclock/(cdata|getrequest|devicecmd)/?$~D', $request->path(), $clock)) {
             return app(\App\Services\Platform\StandardFingerprintIngress::class)->handle($request, $clock[1]);
         }
