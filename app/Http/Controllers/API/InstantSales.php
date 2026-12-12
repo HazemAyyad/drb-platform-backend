@@ -682,10 +682,7 @@ class InstantSales extends Controller
         return $this->clampBoxLogNote($note);
     }
 
-    /**
-     * After sale is saved, enrich the payment box log created during receive step.
-     */
-    private function linkPaymentBoxLogToInstantSale(InstantSale $sale): void
+    private function recordInstantSaleReceipt(InstantSale $sale): void
     {
         if (! $sale->payment_box_id) {
             return;
@@ -699,36 +696,36 @@ class InstantSales extends Controller
         $note = $this->instantSaleBoxLogNote($sale, 'receive');
         $description = 'قبض — بيع فوري #'.$sale->id;
 
-        $query = BoxLog::query()
-            ->where('box_id', $sale->payment_box_id)
-            ->where('created_at', '>=', now()->subMinutes(10));
+        // Only legacy clients post a separate receipt before saving the sale.
+        // Equal amounts on two platform invoices are two independent receipts.
+        if (config('platform.mode') === 'legacy') {
+            $query = BoxLog::query()
+                ->where('box_id', $sale->payment_box_id)
+                ->where('created_at', '>=', now()->subMinutes(10));
 
-        if (Schema::hasColumn('box_logs', 'type')) {
-            $query->where('type', 'add');
+            if (Schema::hasColumn('box_logs', 'type')) {
+                $query->where('type', 'add');
+            }
+
+            if (Schema::hasColumn('box_logs', 'value')) {
+                $query->where(function ($q) use ($amount) {
+                    $q->where('value', $amount)
+                        ->orWhere('value', (string) $amount);
+                });
+            }
+
+            $log = $query->orderByDesc('id')->first();
+
+            if ($log) {
+                $log->update([
+                    'description' => $description,
+                    'note' => $note,
+                ]);
+                return;
+            }
         }
 
-        if (Schema::hasColumn('box_logs', 'value')) {
-            $query->where(function ($q) use ($amount) {
-                $q->where('value', $amount)
-                    ->orWhere('value', (string) $amount);
-            });
-        }
-
-        $log = $query->orderByDesc('id')->first();
-
-        if ($log) {
-            $log->update([
-                'description' => $description,
-                'note' => $note,
-            ]);
-            return;
-        }
-
-        $box = Box::lockForUpdate()->find($sale->payment_box_id);
-        if (! $box) {
-            return;
-        }
-
+        $box = Box::lockForUpdate()->findOrFail($sale->payment_box_id);
         $box->total = round((float) ($box->total ?? 0) + $amount, 2);
         $box->save();
 
@@ -1538,7 +1535,7 @@ public function store(Request $request)
         }
 
         if (! $isClosedDayAdministrativeCorrection && ! $isClosedDayFinancialSettlement) {
-            $this->linkPaymentBoxLogToInstantSale(
+            $this->recordInstantSaleReceipt(
                 $mainInstantSale->fresh(['product', 'subProducts.product'])
             );
         }
@@ -1877,7 +1874,7 @@ public function store(Request $request)
             }
 
             if (! $isClosedDayAdministrativeCorrection && ! $isClosedDayFinancialSettlement) {
-                $this->linkPaymentBoxLogToInstantSale(
+                $this->recordInstantSaleReceipt(
                     $mainInstantSale->fresh(['offerPackage', 'subProducts.product'])
                 );
             }
