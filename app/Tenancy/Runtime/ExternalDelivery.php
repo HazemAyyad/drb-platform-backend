@@ -43,7 +43,11 @@ class ExternalDelivery
         $messaging = $this->messaging($config);
         // Data-only: clients must verify shop/app/actor before showing anything.
         $messaging->send(CloudMessage::new()->withToken($token)->withData($data)
-            ->withAndroidConfig(['priority' => 'high', 'ttl' => '300s']));
+            ->withAndroidConfig(['priority' => 'high', 'ttl' => '300s'])
+            ->withApnsConfig([
+                'headers' => ['apns-push-type' => 'background', 'apns-priority' => '5'],
+                'payload' => ['aps' => ['content-available' => 1]],
+            ]));
     }
 
     protected function messaging(array $config): Messaging

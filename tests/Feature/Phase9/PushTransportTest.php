@@ -22,6 +22,9 @@ class PushTransportTest extends Phase9RuntimeTestCase
             $this->assertArrayNotHasKey('topic', $wire);
             $this->assertSame('high', $wire['android']['priority']);
             $this->assertSame('300s', $wire['android']['ttl']);
+            $this->assertSame('background', $wire['apns']['headers']['apns-push-type']);
+            $this->assertSame('5', $wire['apns']['headers']['apns-priority']);
+            $this->assertSame(1, $wire['apns']['payload']['aps']['content-available']);
 
             return true;
         })->andReturn(['name' => 'synthetic-only']);
