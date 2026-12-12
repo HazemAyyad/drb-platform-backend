@@ -111,7 +111,8 @@ class PlatformAdminTest extends TestCase
     public function test_only_central_tables_are_migrated_and_a_second_migration_is_noop(): void
     {
         $tables = DB::connection('platform')->getSchemaBuilder()->getTableListing(null, false);
-        $this->assertCount(21, $tables);
+        $this->assertCount(35, $tables); // 34 central tables and the migration ledger.
+        $this->assertContains('platform_app_updates', $tables);
         $this->assertNotContains('users', $tables);
         $this->assertNotContains('products', $tables);
         $this->assertSame(0, Artisan::call('platform:migrate', ['--force' => true]));
@@ -332,5 +333,61 @@ class PlatformAdminTest extends TestCase
         });
         $this->post('/platform/login', ['email' => $user->email, 'password' => 'central-test-password'])->assertStatus(500);
         $this->assertGuest('platform');
+    }
+
+    public function test_drb_updates_are_central_and_public_checks_respect_release_thresholds(): void
+    {
+        $path = '/platform/app-updates';
+        $check = fn ($v, $b, $os = 'ios') => $this->getJson("/api/platform/public/app-update?platform=$os&current_version=$v&current_build=$b");
+        $check('1.0.0', 70)->assertOk()->assertJson(['has_update' => false]);
+        $this->get($path)->assertRedirect(route('platform.login'));
+        $owner = $this->authenticate();
+        $this->get($path)->assertOk()->assertSee('Windows');
+        $data = ['mode' => 'optional', 'latest_version' => '1.0.1', 'latest_build' => 3,
+            'minimum_version' => '', 'minimum_build' => '2', 'url' => 'https://example.org/drb',
+            'title' => 'تحديث', 'message' => 'DRB'];
+        $save = fn ($changes) => $this->post($path.'/ios', $changes + $data);
+        $save([])->assertSessionHasErrors('confirmed');
+        $save(['minimum_build' => 4])->assertSessionHasErrors('minimum_build');
+        $save(['url' => 'http://example.org'])->assertSessionHasErrors('url');
+        $save(['confirmed' => 1])->assertSessionHasNoErrors()->assertRedirect();
+        $this->get($path)->assertOk()->assertSee('1.0.1 (3)');
+        $check('1.0.0', 70)->assertJson(['has_update' => true, 'force_update' => true]);
+        $check('1.0.1', 2)->assertJson(['has_update' => true, 'force_update' => false]);
+        $check('1.0.1', 3)->assertJson(['has_update' => false]);
+        $check('1.0.2', 1)->assertJson(['has_update' => false]);
+        $check('1.0.0', 1, 'android')->assertJson(['has_update' => false]);
+        $this->actingAs($owner, "platform");
+        $save(['mode' => 'required', 'confirmed' => 1])->assertSessionHasNoErrors();
+        Auth::guard('platform')->logout();
+        $check('1.0.1', 2)->assertJson(['force_update' => true]);
+        $this->actingAs($this->admin(['email' => 'regular@example.test','is_super_admin' => false]), 'platform');
+        $save(['mode' => 'off'])->assertForbidden();
+    }
+
+    public function test_drb_version_report_tracks_only_authorized_store_installs(): void
+    {
+        $path = '/platform/app-versions';
+        $this->get($path)->assertRedirect(route('platform.login'));
+        $owner = $this->authenticate();
+        $this->get($path)->assertOk();
+        $this->post('/platform/organizations', ['name' => 'DRB', 'status' => 'active'])->assertRedirect();
+        $this->post('/platform/stores', $this->storeData(Organization::firstOrFail()))->assertRedirect();
+        $store = Store::firstOrFail();
+        $auth = app(\App\Services\Platform\CentralIdentity::class)->issue($owner);
+        $api = '/api/platform/app-version';
+        $payload = ['store_id' => $store->id, 'installation' => (string) Str::uuid(), 'platform' => 'android', 'version' => '1.2.5', 'build' => 5];
+        $this->postJson($api, $payload)->assertUnauthorized();
+        $this->withToken($auth['token'])->postJson($api, $payload)->assertForbidden();
+        $membership = \App\Models\Platform\StoreMembership::create(['platform_user_id' => $owner->id,
+            'store_id' => $store->id, 'tenant_user_id' => 1, 'role' => 'owner']);
+        \App\Models\Platform\StoreAccessToken::create(['platform_user_id' => $owner->id,
+            'store_id' => $store->id, 'membership_id' => $membership->id, 'membership_version' => $membership->auth_version,
+            'platform_session_id' => $auth['session']->id, 'token_hash' => hash('sha256', Str::random()), 'expires_at' => now()->addHour()]);
+        $this->postJson($api, $payload)->assertOk();
+        $this->postJson($api, ['build' => 6] + $payload)->assertOk();
+        $this->assertSame(1, DB::connection('platform')->table('platform_app_versions')->count());
+        $this->actingAs($owner, 'platform')->get($path)->assertOk()->assertSee('1.2.5 (6)')->assertSee($store->name);
+        $this->get($path.'?platform=ios')->assertOk()->assertDontSee('1.2.5');
     }
 }

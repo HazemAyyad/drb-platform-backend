@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Platform\AppUpdateController;
 use App\Http\Controllers\Platform\PlatformAdminController;
 use App\Http\Controllers\Platform\PlatformAuthController;
 use App\Http\Controllers\Platform\PlatformResourceController;
@@ -12,6 +13,9 @@ Route::post('/login', [PlatformAuthController::class, 'login'])->name('login.sub
 Route::view('/store-app-request', 'platform.store-app-owner')->name('store-app-owner');
 Route::view('/store-invitation', 'platform.store-invitation')->name('store-invitation');
 Route::middleware(RequirePlatformAdmin::class)->group(function (): void {
+    Route::get('/app-updates', [AppUpdateController::class, 'index'])->name('app-updates');
+    Route::get('/app-versions', [AppUpdateController::class, 'report'])->name('app-versions');
+    Route::post('/app-updates/{platform}', [AppUpdateController::class, 'save'])->whereIn('platform', ['android', 'ios', 'windows'])->name('app-updates.save');
     Route::get('/store-apps', [StoreAppRequestController::class, 'index'])->name('store-apps');
     Route::get('/store-apps/{id}', [StoreAppRequestController::class, 'edit'])->whereUuid('id')->name('store-apps.edit');
     Route::post('/store-apps/{id}', [StoreAppRequestController::class, 'review'])->whereUuid('id')->name('store-apps.review');

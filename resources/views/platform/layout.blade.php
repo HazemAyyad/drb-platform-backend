@@ -24,6 +24,8 @@
             @foreach(\App\Services\Platform\PlatformResources::RESOURCES as $key => $definition)
                 <a href="{{ route('platform.resources.index', $key) }}" @if(request()->route('resource') === $key) aria-current="page" @endif>{{ $definition[1] }}</a>
             @endforeach
+            <a href="{{ route('platform.app-updates') }}" @if(request()->routeIs('platform.app-updates*')) aria-current="page" @endif>تحديثات DRB</a>
+            <a href="{{ route('platform.app-versions') }}" @if(request()->routeIs('platform.app-versions')) aria-current="page" @endif>تقرير نسخ DRB</a>
             <a href="{{ route('platform.audit') }}" @if(request()->routeIs('platform.audit')) aria-current="page" @endif>سجل التدقيق</a>
             @if(config('platform.store_app_requests_enabled'))<a href="{{ route('platform.store-apps') }}" @if(request()->routeIs('platform.store-apps*')) aria-current="page" @endif>طلبات تطبيقات المتجر</a>@endif
         </nav>

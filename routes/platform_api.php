@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Platform\AccountRecoveryController;
+use App\Http\Controllers\Platform\AppUpdateController;
 
 use App\Http\Controllers\Platform\CustomerCatalogController;
 use App\Http\Controllers\Platform\CustomerCollectionsController;
@@ -31,6 +32,9 @@ Route::match(['get', 'post'], 'public/stores/{slug}/engagement', StorefrontEngag
 Route::match(['get', 'post'], 'customer/stores/{slug}/engagement', StorefrontEngagementController::class)->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
 
 Route::get('public/stores/{slug}/startup', StoreStartupController::class)->where('slug', '[a-z0-9][a-z0-9-]{0,79}');
+
+Route::get('public/app-update', [AppUpdateController::class, 'check']);
+Route::post('app-version', [AppUpdateController::class, 'seen']);
 
 Route::post('auth/login', [Identity::class, 'login']);
 Route::post('auth/recovery/request', [AccountRecoveryController::class, 'request']);
