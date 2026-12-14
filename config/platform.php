@@ -4,6 +4,7 @@ return [
     // Platform mode exposes central administration and the audited tenant routes
     // below. Every other operational route remains closed.
     'mode' => env('PLATFORM_MODE', 'legacy'),
+    'connection_sample_percent' => (int) env('PLATFORM_CONNECTION_SAMPLE_PERCENT', 1),
     // Enable only after applying the central migration and validating the flow.
     'store_app_requests_enabled' => env('PLATFORM_STORE_APP_REQUESTS_ENABLED', false),
     'storefront_read_enabled' => env('PLATFORM_STOREFRONT_READ_ENABLED', false),

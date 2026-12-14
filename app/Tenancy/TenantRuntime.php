@@ -113,6 +113,23 @@ final class TenantRuntime
             $request->setUserResolver(fn ($guard = null) => Auth::guard($guard ?: 'sanctum')->user());
             $token->forceFill(['last_used_at' => now()])->save();
             $response = app(EmployeeOperationsWorkspace::class)->handle($request, $next);
+            if ($request->isMethod('POST') && $request->path() === 'api/me'
+                && $request->header('X-Store-Bootstrap') === '1' && ! $support
+                && $response instanceof JsonResponse && $response->isSuccessful()
+                && ($payload = $response->getData(true)) && ($payload['status'] ?? null) === 'success') {
+                // These reads are available to the authenticated user on this same lease.
+                $routes = config('platform.tenant_routes', []);
+                if (in_array('GET api/app/settings', $routes, true)) {
+                    $settings = app(\App\Http\Controllers\API\AppSettingsController::class)->show($request)->getData(true);
+                    if (($settings['status'] ?? null) === 'success') {
+                        $payload['app_settings'] = $settings;
+                    }
+                }
+                if ($localUser->type === 'admin' && in_array('GET api/admin/ui-preferences', $routes, true)) {
+                    $payload['ui_preferences'] = app(\App\Http\Controllers\API\AdminUiPreferencesController::class)->show($request)->getData(true);
+                }
+                $response->setData($payload);
+            }
             app(EmployeePrivateMedia::class)->rewrite($response);
             // A delayed callback/stream could run after connection cleanup.
             if ($response instanceof StreamedResponse) {

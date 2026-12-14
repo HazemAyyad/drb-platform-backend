@@ -89,10 +89,17 @@ class FingerprintIngressTest extends Phase9RuntimeTestCase
         $this->call('POST', $url, [], [], [], $server + ['HTTP_X_STORE_ID' => $this->stores['b']->id], $body)->assertForbidden();
         // Exercise the production HTTP authorization boundary, not CLI privileges.
         $console = new \ReflectionProperty($this->app, 'isRunningInConsole');
+        $opens = 0;
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Database\Events\ConnectionEstablished::class, function ($event) use (&$opens) {
+            if (str_starts_with($event->connection->getName(), 'tenant_')) {
+                $opens++;
+            }
+        });
         $previous = $console->getValue($this->app);
         $console->setValue($this->app, false);
         try {
             $this->call('POST', $url, [], [], [], $server, $body)->assertOk()->assertSeeText('OK')->assertHeader('X-Store-ID', $this->stores['a']->id);
+            $this->assertSame(1, $opens, 'Receipt and processing must share one tenant connection.');
         } finally {
             $console->setValue($this->app, $previous);
         }

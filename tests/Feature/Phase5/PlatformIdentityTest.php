@@ -46,6 +46,16 @@ class PlatformIdentityTest extends TenantRuntimeTest
         return $response->json('platform_token');
     }
 
+    public function test_optional_switch_branding_matches_bootstrap_and_legacy_shape(): void
+    {
+        $platform = $this->login();
+        $path = '/api/platform/stores/'.$this->stores['a']->id;
+        $this->withToken($platform)->postJson($path.'/switch')->assertOk()->assertJsonMissingPath('branding');
+        $branding = $this->getJson($path.'/bootstrap')->assertOk()->json('branding');
+        $this->postJson($path.'/switch', [], ['X-Store-Bootstrap' => '1'])->assertOk()
+            ->assertJsonStructure(['store_token', 'branding'])->assertJsonPath('branding', $branding);
+    }
+
     private function select(string $platform, string $key): string
     {
         return $this->withToken($platform)->postJson('/api/platform/stores/'.$this->stores[$key]->id.'/switch')

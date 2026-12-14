@@ -3,13 +3,8 @@
 namespace App\Services\Platform;
 
 use App\Http\Controllers\Platform\FingerprintIngressController;
-use App\Models\Platform\Store;
-use App\Tenancy\Operations\StoreOperationLock;
 use App\Tenancy\PlatformConnectionWarmup;
 use App\Tenancy\Runtime\IntegrationConnections;
-use App\Tenancy\Operations\TenantExecution;
-use App\Models\FingerprintRawLog;
-use App\Services\FingerprintAttendanceProcessor;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -61,19 +56,7 @@ final class StandardFingerprintIngress
             // checked centrally; only this private clone receives the internal token.
             $forwarded = clone $request;
             $forwarded->headers->set('X-ADMS-Token', $settings['webhook_secret']);
-            $response = app(FingerprintIngressController::class)->handle($forwarded, $binding->store_id, $action);
-            if ($response->isSuccessful()) {
-                // Drain at most 200 newly tagged logs on uploads and heartbeats. This
-                // also retries processing after a committed receipt; imported logs
-                // remain untouched, and no unrelated scheduled tasks are enabled.
-                app(StoreOperationLock::class)->run($binding->store_id, fn () =>
-                    app(TenantExecution::class)->runStorefront(Store::findOrFail($binding->store_id), fn ($db) => $db->transaction(function () use ($binding) {
-                        foreach (FingerprintRawLog::where('processing_status', 'pending')->where('raw_payload->platform_store_id', $binding->store_id)->orderBy('scan_time')->limit(200)->lockForUpdate()->get() as $row) {
-                            app(FingerprintAttendanceProcessor::class)->processRawLog($row);
-                        }
-                    }), false));
-            }
-            return $response;
+            return app(FingerprintIngressController::class)->receive($forwarded, $binding->store_id, $action, true);
         } catch (HttpExceptionInterface $error) {
             Log::warning('fingerprint.standard_rejected', ['status' => $error->getStatusCode(), 'body_bytes' => strlen($request->getContent())]);
             return response('ERROR', $error->getStatusCode())->header('Content-Type', 'text/plain')->header('Cache-Control', 'no-store');

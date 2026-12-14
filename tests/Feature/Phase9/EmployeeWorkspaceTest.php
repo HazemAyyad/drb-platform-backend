@@ -93,6 +93,60 @@ class EmployeeWorkspaceTest extends Phase8StorefrontTestCase
             ->assertJsonPath('employee_permissions.0.permission_name_en', 'Stock');
     }
 
+    public function test_signed_image_key_is_stable_within_minute_and_scoped_to_grant(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $context = app(\App\Tenancy\TenantContext::class);
+        $media = app(\App\Services\Platform\EmployeePrivateMedia::class);
+        $urls = [];
+        try {
+            foreach (['a', 'b'] as $key) {
+                $grant = \App\Models\Platform\StoreAccessToken::findOrFail(substr(explode('.', $this->tokens[$key])[0], 4));
+                $context->activate($this->stores[$key], $this->memberships[$key], $grant);
+                $urls[$key] = $media->url('EmployeeImages/photo.jpg');
+                $this->travel(5)->seconds();
+                $this->assertSame($urls[$key], $media->url('EmployeeImages/photo.jpg'));
+                $grant->expires_at = now()->addSeconds(10);
+                $this->assertStringContainsString('/'.$grant->expires_at->timestamp.'/', $media->url('EmployeeImages/photo.jpg'));
+                $context->clear();
+            }
+            $this->assertNotSame($urls['a'], $urls['b']);
+        } finally {
+            $context->clear();
+            $this->travelBack();
+        }
+    }
+
+    public function test_owner_bundle_matches_the_two_dashboard_reads_and_opens_one_tenant_connection(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->tokens['a'], 'X-Store-ID' => $this->stores['a']->id];
+        $settings = $this->getJson('/api/app/settings', $headers)->assertOk()->assertJsonPath('status', 'success')->json();
+        $preferences = $this->getJson('/api/admin/ui-preferences', $headers)->assertOk()->json();
+        $opens = 0;
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Database\Events\ConnectionEstablished::class, function ($event) use (&$opens) {
+            if (str_starts_with($event->connection->getName(), 'tenant_')) {
+                $opens++;
+            }
+        });
+        $this->postJson('/api/me', [], $headers + ['X-Store-Bootstrap' => '1'])->assertOk()
+            ->assertJsonPath('app_settings', $settings)->assertJsonPath('ui_preferences', $preferences);
+        $this->assertSame(1, $opens);
+    }
+
+    public function test_combined_profile_respects_store_and_does_not_add_admin_preferences_to_employee(): void
+    {
+        $this->enroll('a');
+        $token = $this->switchEmployee('a', $this->loginEmployee('a'));
+        $this->flushHeaders();
+        $headers = ['Authorization' => 'Bearer '.$token, 'X-Store-ID' => $this->stores['a']->id];
+        $settings = $this->getJson('/api/app/settings', $headers)->assertOk()->assertJsonPath('status', 'success')->json();
+        $this->postJson('/api/me', [], $headers)->assertOk()->assertJsonMissingPath('app_settings');
+        $headers['X-Store-Bootstrap'] = '1';
+        $this->postJson('/api/me', [], $headers)->assertOk()->assertJsonPath('app_settings', $settings)
+            ->assertJsonMissingPath('ui_preferences');
+        $this->postJson('/api/me', [], [...$headers, 'X-Store-ID' => $this->stores['b']->id])->assertForbidden();
+    }
+
     public function test_home_and_preferences_use_the_logged_in_employee_and_selected_shop(): void
     {
         foreach (['a', 'b', 'a'] as $key) {

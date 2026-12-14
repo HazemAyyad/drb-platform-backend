@@ -48,7 +48,8 @@ final class TenantConnectionManager
                         throw $error;
                     }
                     DB::purge($name);
-                    usleep($attempt === 0 ? 100000 : 250000);
+                    // Spread reconnects across the host's per-second admission window.
+                    usleep($attempt === 0 ? mt_rand(150000, 350000) : mt_rand(700000, 1000000));
                 }
             }
         } catch (\Throwable $error) {

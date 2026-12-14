@@ -52,6 +52,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        if (config('platform.mode') === 'platform' && ! $this->app->runningInConsole()
+            && ! $this->app->bound('db.connector.mysql')) {
+            $this->app->bind('db.connector.mysql', \App\Tenancy\MeasuredMySqlConnector::class);
+            $this->app['events']->listen(\Illuminate\Foundation\Http\Events\RequestHandled::class,
+                [\App\Tenancy\MeasuredMySqlConnector::class, 'report']);
+        }
         // A request/job-scoped queue prevents recursion and never leaks timeline
         // reprojection state across concurrent requests or Octane workers.
         $this->app->scoped(PartyAccountingTimelineService::class);

@@ -181,7 +181,9 @@ final class EmployeePrivateMedia
         $this->assertRelative($relative);
         $context = app(TenantContext::class);
         $token = $context->token();
-        $expiry = min(now()->timestamp + 900, $token->expires_at->timestamp);
+        // Identical signed URLs within a minute allow image clients to coalesce reads.
+        // Never extend the grant or the original 15-minute capability lifetime.
+        $expiry = min(intdiv(now()->timestamp, 60) * 60 + 900, $token->expires_at->timestamp);
         $store = $context->store()->id;
 
         return rtrim((string) config('app.url'), '/').'/api/platform-media/'.$store.'/'.$token->id.'/'.$expiry.'/'.

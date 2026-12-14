@@ -20,7 +20,8 @@ final class PlatformConnectionWarmup
                 if ((int) ($error->errorInfo[1] ?? 0) === 2002 && $attempt < 2
                     && $connection->transactionLevel() === 0 && ! app(TenantContext::class)->active()) {
                     DB::purge('platform');
-                    usleep($attempt === 0 ? 100000 : 250000);
+                    // Spread reconnects across the host's per-second admission window.
+                    usleep($attempt === 0 ? mt_rand(150000, 350000) : mt_rand(700000, 1000000));
 
                     continue;
                 }

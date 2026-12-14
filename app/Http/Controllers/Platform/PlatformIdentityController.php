@@ -138,7 +138,13 @@ class PlatformIdentityController extends Controller
 
         $grant = \App\Models\Platform\StoreAccessToken::findOrFail(substr(explode('.', $token)[0], 4));
 
-        return response()->json(['store_id' => $store, 'store_token' => $token,
+        $extra = [];
+        if (request()->header('X-Store-Bootstrap') === '1') {
+            $membership = app(StoreIdentity::class)->member($context->user, $store);
+            $extra['branding'] = app(Branding::class)->payload($membership->store);
+        }
+
+        return response()->json($extra + ['store_id' => $store, 'store_token' => $token,
             'expires_in' => max(0, $grant->expires_at->getTimestamp() - now()->getTimestamp()),
             'expires_at' => $grant->expires_at->toISOString(), 'clear_store_state' => true]);
     }
