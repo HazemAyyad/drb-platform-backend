@@ -176,12 +176,12 @@ class Bills extends Controller
 
                 'products.*.product_id'=>['required','integer','exists:products,id'],
                 'products.*.quantity'=>['required','numeric','min:1'],
-                'products.*.purchase_price'=>['required','numeric','min:1'],
+                'products.*.purchase_price'=>['required','numeric','gt:0'],
                 'products.*.manual_override'=>['nullable','boolean'],
                 'products.*.size_id'=>['nullable','integer','exists:sizes,id'],
                 'products.*.size_color_id'=>['nullable','integer','exists:size_colors,id'],
 
-                'total'=>'nullable|numeric|min:1',
+                'total'=>'nullable|numeric|gt:0',
                 'currency'=>'nullable|string',
                 'notes'=>'nullable|string',
                 'initial_payment' => ['nullable', 'numeric', 'min:0'],
@@ -273,11 +273,11 @@ class Bills extends Controller
                 'products' => ['required', 'array', 'min:1'],
                 'products.*.product_id' => ['required', 'integer', 'exists:products,id'],
                 'products.*.quantity' => ['required', 'numeric', 'min:1'],
-                'products.*.purchase_price' => ['required', 'numeric', 'min:1'],
+                'products.*.purchase_price' => ['required', 'numeric', 'gt:0'],
                 'products.*.manual_override' => ['nullable', 'boolean'],
                 'products.*.size_id' => ['nullable', 'integer', 'exists:sizes,id'],
                 'products.*.size_color_id' => ['nullable', 'integer', 'exists:size_colors,id'],
-                'total' => ['nullable', 'numeric', 'min:1'],
+                'total' => ['nullable', 'numeric', 'gt:0'],
                 'currency' => ['nullable', 'string'],
                 'notes' => ['nullable', 'string'],
             ]);
