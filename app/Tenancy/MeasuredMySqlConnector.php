@@ -31,16 +31,19 @@ final class MeasuredMySqlConnector extends MySqlConnector
         $request = $event->request;
         $opens = $request->attributes->getInt('_mysql_opens');
         $failed = $request->attributes->getInt('_mysql_failures');
+        $start = $request->server->get('REQUEST_TIME_FLOAT');
+        $elapsed = is_numeric($start) ? max(0, round((microtime(true) - (float) $start) * 1000, 1)) : null;
         if (! $opens && ! $failed) {
             return;
         }
         $sample = (int) config('platform.connection_sample_percent', 1);
-        if (! $failed && $opens <= 2 && mt_rand(1, 100) > $sample) {
+        $always = $failed || $opens > 2 || $elapsed >= 1000 || $event->response->getStatusCode() >= 500;
+        if (! $always && mt_rand(1, 100) > $sample) {
             return;
         }
         try {
             // Route templates only. Never record signed paths, headers or SQL.
-            Log::info('platform.mysql_connections', [
+            $metrics = [
                 'method' => $request->method(),
                 'route' => $request->route()?->uri() ?? match (true) {
                     $request->is('iclock/*', 'public/iclock/*') => 'iclock/{action}',
@@ -49,8 +52,10 @@ final class MeasuredMySqlConnector extends MySqlConnector
                 },
                 'status' => $event->response->getStatusCode(),
                 'opens' => $opens, 'failed' => $failed,
-                'sample_percent' => $failed || $opens > 2 ? 100 : $sample,
-            ]);
+                'sample_percent' => $always ? 100 : $sample,
+                'duration_ms' => $elapsed,
+            ];
+            Log::channel('platform_metrics')->info('platform.mysql_connections', $metrics);
         } catch (\Throwable) {
             // Diagnostics cannot break a completed request.
         }

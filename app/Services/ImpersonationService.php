@@ -14,6 +14,14 @@ class ImpersonationService
      */
     public function impersonateEmployee(User $impersonator, int $employeeId): array
     {
+        if (config('platform.mode') === 'platform') {
+            try {
+                return app(\App\Services\Platform\EmployeeView::class)->start($impersonator, $employeeId);
+            } catch (\App\Tenancy\TenantAccessDenied) {
+                return ['status' => 'error', 'message' => 'تحقق من صلاحية الدخول وحالة حساب الموظف في هذا المحل.'];
+            }
+        }
+
         if ($impersonator->type === 'employee') {
             $impersonator->loadMissing('employee');
             if ($impersonator->employee && (int) $impersonator->employee->id === $employeeId) {

@@ -49,7 +49,7 @@ final class StoreIdentity
 
                 return $plain;
             });
-        });
+        }, waitSeconds: 2);
     }
 
     /** Extend only this device's existing shop grant; never recreate revoked grants. */
@@ -80,7 +80,7 @@ final class StoreIdentity
 
                 return $token;
             });
-        });
+        }, waitSeconds: 2);
     }
 
     public function invite(PlatformUser $actor, string $storeId, string $email, string $role): array

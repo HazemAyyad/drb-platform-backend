@@ -22,7 +22,9 @@ class AppSettingsController extends Controller
         try {
             return response()->json([
                 'status' => 'success',
-                'settings' => $this->readAllSettings(),
+                'settings' => config('platform.mode') === 'platform'
+                    ? AppSetting::snapshot(fn () => $this->readAllSettings())
+                    : $this->readAllSettings(),
             ], 200);
         } catch (\Throwable $e) {
             Log::error('app_settings.show_failed', ['message' => $e->getMessage()]);

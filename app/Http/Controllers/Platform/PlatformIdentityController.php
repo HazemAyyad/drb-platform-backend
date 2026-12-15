@@ -142,6 +142,12 @@ class PlatformIdentityController extends Controller
         if (request()->header('X-Store-Bootstrap') === '1') {
             $membership = app(StoreIdentity::class)->member($context->user, $store);
             $extra['branding'] = app(Branding::class)->payload($membership->store);
+            $logo = $extra['branding']['logo_base64'] ?? null;
+            if (is_string($logo) && $logo !== '' && hash_equals(hash('sha256', $logo),
+                (string) request()->header('X-Store-Logo-SHA256'))) {
+                unset($extra['branding']['logo_base64']);
+                $extra['branding']['reuse_logo'] = true;
+            }
         }
 
         return response()->json($extra + ['store_id' => $store, 'store_token' => $token,

@@ -8,9 +8,9 @@ use Illuminate\Support\Str;
 
 final class StoreOperationLock
 {
-    public function run(string $storeId, Closure $callback): mixed
+    public function run(string $storeId, Closure $callback, int $waitSeconds = 0): mixed
     {
-        $release = $this->acquire($storeId);
+        $release = $this->acquire($storeId, $waitSeconds);
         try {
             return $callback();
         } finally {

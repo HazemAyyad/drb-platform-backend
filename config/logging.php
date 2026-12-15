@@ -51,6 +51,13 @@ return [
     */
 
     'channels' => [
+        'platform_metrics' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/platform-metrics.log'),
+            'days' => 7,
+            'permission' => 0600,
+            'level' => 'info',
+        ],
         'stack' => [
             'driver' => 'stack',
             'channels' => ['single'],

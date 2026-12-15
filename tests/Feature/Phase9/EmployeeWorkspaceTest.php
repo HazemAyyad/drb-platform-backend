@@ -47,6 +47,25 @@ class EmployeeWorkspaceTest extends Phase8StorefrontTestCase
         }
     }
 
+    public function test_employee_view_is_bound_to_store_grant_and_revalidates_the_target(): void
+    {
+        $this->enroll('a');
+        $this->enroll('b');
+        $auth = fn ($token) => ['Authorization' => 'Bearer '.$token];
+        $owner = $this->tokens['a'];
+        $response = $this->postJson('/api/admin/impersonate-employee/1', [], $auth($owner))
+            ->assertOk()->assertJsonPath('status', 'success')->assertJsonMissingPath('token');
+        $suffix = '.view.'.$response->json('employee_view');
+        $this->postJson('/api/me', [], $auth($owner.$suffix))->assertOk()->assertJsonPath('user.id', 2)
+            ->assertJsonPath('user.type', 'employee');
+        $this->postJson('/api/me', [], $auth($this->tokens['b'].$suffix))->assertForbidden();
+        $this->postJson('/api/me', [], $auth($owner.$suffix.'0'))->assertForbidden();
+        $this->postJson('/api/admin/impersonate-employee/1', [], $auth($owner.$suffix))->assertForbidden();
+        $this->anchors['a']->exec('UPDATE employee_details SET is_suspended=1 WHERE id=1');
+        $this->postJson('/api/me', [], $auth($owner.$suffix))->assertForbidden();
+        $this->postJson('/api/me', [], $auth($owner))->assertOk()->assertJsonPath('user.type', 'admin');
+    }
+
     private function enroll(string $key): void
     {
         app(ExistingEmployeeIdentity::class)->link($this->stores[$key]->id, 2, 'staff-'.$key.'@example.test', true);
@@ -103,6 +122,10 @@ class EmployeeWorkspaceTest extends Phase8StorefrontTestCase
             foreach (['a', 'b'] as $key) {
                 $grant = \App\Models\Platform\StoreAccessToken::findOrFail(substr(explode('.', $this->tokens[$key])[0], 4));
                 $context->activate($this->stores[$key], $this->memberships[$key], $grant);
+                $paper = response()->json(['paper_image' => 'public/Papers/sample.jpg', 'img' => ['public/Papers/sample.jpg']]);
+                $media->rewrite($paper);
+                $this->assertSame($media->url('Papers/sample.jpg'), $paper->getData(true)['paper_image']);
+                $this->assertSame($paper->getData(true)['img'][0], $paper->getData(true)['paper_image']);
                 $urls[$key] = $media->url('EmployeeImages/photo.jpg');
                 $this->travel(5)->seconds();
                 $this->assertSame($urls[$key], $media->url('EmployeeImages/photo.jpg'));

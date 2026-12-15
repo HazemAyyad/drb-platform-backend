@@ -155,8 +155,29 @@ class AppSetting extends Model
         'value',
     ];
 
+    /** Only for this synchronous settings serialization. Never shared across stores. */
+    public static function snapshot(callable $read): mixed
+    {
+        $connection = static::query()->getConnection();
+        $key = 'app_settings_snapshot_'.spl_object_id($connection);
+        $attributes = request()->attributes;
+        $attributes->set($key, static::query()->pluck('value', 'key')->all());
+        try {
+            return $read();
+        } finally {
+            $attributes->remove($key);
+        }
+    }
+
     public static function get(string $key, mixed $default = null): mixed
     {
+        if (app()->bound('request') && config('platform.mode') === 'platform') {
+            $keyName = 'app_settings_snapshot_'.spl_object_id(static::query()->getConnection());
+            if (request()->attributes->has($keyName)) {
+                return request()->attributes->get($keyName)[$key] ?? $default;
+            }
+        }
+
         return Cache::remember("app_setting:{$key}", 300, function () use ($key, $default) {
             $row = static::query()->where('key', $key)->first();
 

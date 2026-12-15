@@ -106,6 +106,9 @@ final class TenantRuntime
             if ($localUser->type === 'employee' && EmployeeAccountWorkspace::pending((int) $localUser->id)) {
                 throw new TenantAccessDenied('employee_identity_sync_pending', 503);
             }
+            if ($request->attributes->has('_employee_view')) {
+                $localUser = app(\App\Services\Platform\EmployeeView::class)->apply($localUser, $request->attributes->get('_employee_view'), $request);
+            }
             Log::shareContext(['tenant_user_id' => $localUser->id]);
             $localUser->withAccessToken($token);
             Auth::guard('sanctum')->setUser($localUser);
@@ -197,6 +200,10 @@ final class TenantRuntime
     private function authenticate(Request $request): StoreAccessToken
     {
         $bearer = (string) $request->bearerToken();
+        if (str_contains($bearer, '.view.')) {
+            [$bearer, $selector] = explode('.view.', $bearer, 2);
+            $request->attributes->set('_employee_view', $selector);
+        }
         if (! preg_match('/^rtp_([a-f0-9-]{36})\.([a-f0-9]{64})$/D', $bearer, $parts)) {
             throw new TenantAccessDenied('store_token_required', 401);
         }
