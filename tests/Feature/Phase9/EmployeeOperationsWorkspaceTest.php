@@ -111,6 +111,29 @@ class EmployeeOperationsWorkspaceTest extends Phase8StorefrontTestCase
         $this->operation('employee/add/overtime/order', ['overtime_value' => 2])->assertJsonPath('status', 'success');
     }
 
+    public function test_admin_employee_view_can_submit_a_pending_loan_for_the_selected_employee(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->adminToken, 'X-Operation-ID' => (string) Str::uuid()];
+        $path = '/api/employee/add/loan/order';
+        $body = ['loan_value' => 100];
+        $this->postJson($path, $body, $headers)->assertForbidden();
+
+        $view = $this->postJson('/api/admin/impersonate-employee/1', [], $headers)
+            ->assertOk()->json('employee_view');
+        $delegated = $headers;
+        $delegated['Authorization'] .= '.view.'.$view;
+        $this->postJson($path, $body + ['employee_id' => 2], $delegated)->assertForbidden();
+        $this->postJson('/api/employee/add/overtime/order', ['overtime_value' => 1], $delegated)->assertForbidden();
+
+        $this->postJson($path, $body, $delegated)->assertOk()->assertJsonPath('status', 'success');
+        $this->postJson($path, $body, $delegated)->assertOk()->assertJsonPath('status', 'success');
+        $this->assertSame(1, $this->rows('a', 'employee_orders'));
+        $this->assertSame(0, $this->rows('b', 'employee_orders'));
+        $order = $this->anchors['a']->query('SELECT employee_id, status FROM employee_orders')->fetch();
+        $this->assertSame(1, (int) $order['employee_id']);
+        $this->assertSame('pending', $order['status']);
+    }
+
     public function test_request_ledger_failure_rolls_back_task_and_order_changes(): void
     {
         $this->anchors['a']->exec("CREATE TRIGGER reject_operation BEFORE INSERT ON employee_operation_requests BEGIN SELECT RAISE(ABORT, 'synthetic-ledger-failure'); END");

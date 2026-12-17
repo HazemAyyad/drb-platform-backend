@@ -68,13 +68,19 @@ final class EmployeeAttendanceWorkspace
         });
     }
 
-    public function assertSelf(Request $request): void
+    public function assertSelf(Request $request, bool $allowAdminEmployeeView = false): void
     {
         $context = app(TenantContext::class);
         $user = $request->user();
         if (! $context->active() || $context->support() || ! $user || $user->type !== 'employee'
-            || $context->membership()->role !== 'employee' || $user->is_blocked
+            || $user->is_blocked
             || ! $user->employee || $user->employee->is_suspended) {
+            throw new TenantAccessDenied('employee_workspace_required');
+        }
+        $role = $context->membership()->role;
+        $adminEmployeeView = $allowAdminEmployeeView && in_array($role, ['owner', 'manager'], true)
+            && $request->attributes->has('_employee_view');
+        if ($role !== 'employee' && ! $adminEmployeeView) {
             throw new TenantAccessDenied('employee_workspace_required');
         }
         foreach (['id', 'user_id', 'userId', 'UserId', 'employee_id', 'employeeId', 'tenant_user_id'] as $key) {

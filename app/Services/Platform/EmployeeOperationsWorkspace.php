@@ -363,7 +363,10 @@ final class EmployeeOperationsWorkspace
             return;
         }
         if (str_starts_with($action, 'order')) {
-            app(EmployeeAttendanceWorkspace::class)->assertSelf($request);
+            app(EmployeeAttendanceWorkspace::class)->assertSelf(
+                $request,
+                allowAdminEmployeeView: $request->isMethod('POST') && $request->path() === 'api/employee/add/loan/order',
+            );
 
             return;
         }
