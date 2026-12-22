@@ -3,12 +3,17 @@
 declare(strict_types=1);
 
 use App\Models\Platform\Store;
+use App\Services\SpecialTasks\SpecialTaskRolloverService;
+use App\Tenancy\Operations\StoreOperationLock;
+use App\Tenancy\Runtime\RuntimeScope;
+use App\Tenancy\StoreResolver;
 use App\Tenancy\Runtime\BusinessPushOutbox;
 use App\Tenancy\Runtime\TaskRuns;
+use Carbon\Carbon;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 
-// Staging-only, bounded FCM/Meta-read runner. It never starts the legacy scheduler,
+// Staging-only, bounded FCM/Meta-read and special-task runner. It never starts the legacy scheduler,
 // a global queue worker, SMTP, Shiply, financial jobs or a database migration.
 ini_set('display_errors', '0');
 ini_set('log_errors', '0');
@@ -29,6 +34,26 @@ function rtIdentity(PDO $pdo, array $claim, string $role): void {
     $rows = $pdo->query('SELECT resource_uuid,store_uuid FROM _retail_platform_identity')->fetchAll(PDO::FETCH_ASSOC);
     rtAssert(count($rows) === 1 && $rows[0]['resource_uuid'] === $claim['databases'][$role]['resource_uuid']
         && $rows[0]['store_uuid'] === $claim['databases'][$role]['store_uuid'], 'database_identity_mismatch');
+}
+
+function rtRolloverSpecialTasks(array $previous, float $deadline): array {
+    $results = $previous;
+    foreach (Store::query()->where('status', 'active')->orderBy('id')->cursor() as $store) {
+        if (microtime(true) >= $deadline) break;
+        $now = Carbon::now($store->timezone);
+        $week = $now->copy()->startOfWeek(Carbon::SATURDAY)->toDateString();
+        if (($results[$store->id]['week'] ?? null) === $week && ($results[$store->id]['status'] ?? null) === 'succeeded') continue;
+        try {
+            app(StoreResolver::class)->requireStore($store);
+            $moved = app(StoreOperationLock::class)->run($store->id, fn () => app(RuntimeScope::class)->run($store,
+                fn () => app(SpecialTaskRolloverService::class)->moveEndingWeekToNoDate($now)));
+            $results[$store->id] = ['week' => $week, 'status' => 'succeeded', 'moved' => $moved, 'finished_at' => gmdate(DATE_ATOM)];
+        } catch (Throwable $error) {
+            $results[$store->id] = ['week' => $week, 'status' => 'deferred', 'finished_at' => gmdate(DATE_ATOM)];
+        }
+    }
+
+    return $results;
 }
 
 try {
@@ -84,6 +109,12 @@ try {
         rtAssert($lock !== false && flock($lock, LOCK_EX | LOCK_NB), 'runner_already_active');
         chmod($lockPath, 0600);
         $deadline = microtime(true) + 45;
+        $health = RT_ROOT.'/shared/retail-runtime-push-health.json';
+        $previousHealth = file_exists($health) || is_link($health) ? rtJson($health) : [];
+        rtAssert(($previousHealth['service'] ?? $report['service']) === $report['service'], 'health_file_scope_changed');
+        // Run once per store's local Saturday week. A missed Saturday or failed
+        // execution is retried automatically on subsequent cron ticks.
+        $report['special_task_rollovers'] = rtRolloverSpecialTasks($previousHealth['special_task_rollovers'] ?? [], $deadline);
         // Only explicitly bound poll-mode pages. No webhook subscription changes,
         // provider message sends, mail or original scheduler are made here.
         foreach (RT_STORES as $id) {
@@ -125,7 +156,6 @@ try {
             } catch(\Throwable) { $report['states']['zip_deferred']=($report['states']['zip_deferred'] ?? 0)+1; }
         }
         $report['finished_at'] = gmdate(DATE_ATOM);
-        $health = RT_ROOT.'/shared/retail-runtime-push-health.json';
         if (file_exists($health) || is_link($health)) {
             rtAssert((rtJson($health)['service'] ?? '') === $report['service'], 'health_file_scope_changed');
         }
