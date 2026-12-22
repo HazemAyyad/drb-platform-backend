@@ -14,7 +14,7 @@ final class TaskCatalog
         return [
             'assets:run-monthly-depreciation' => ['cron' => '5 0 1 * *'],
             'checks:send-due-reminders' => ['cron' => '0 0,1 * * *', 'requires' => ['fcm']],
-            'checks:dispatch-sms-notifications' => ['cron' => '*/5 * * * *', 'requires' => ['sms', 'fcm']],
+            'checks:dispatch-sms-notifications' => ['cron' => '*/5 * * * *', 'requires_any' => ['sms', 'fcm']],
             'whatsapp:send-no-reply-reminders' => ['cron' => '*/5 * * * *', 'requires' => ['whatsapp']],
             'notes:send-due-reminders' => ['cron' => '* * * * *', 'requires' => ['fcm']],
             'employees:send-daily-task-reminders' => ['cron' => '0 10 * * *', 'requires' => ['fcm']],
@@ -25,7 +25,7 @@ final class TaskCatalog
             'employees:send-hourly-reminders' => ['cron' => '0 7-21 * * *', 'requires' => ['fcm']],
             'employees:dispatch-task-reminders' => ['cron' => '*/5 * * * *', 'requires' => ['fcm']],
             'employees:dispatch-operational-reminders' => ['cron' => '*/5 * * * *', 'requires' => ['fcm']],
-            'employees:mark-overdue-tasks' => ['cron' => '0 * * * *', 'requires' => ['fcm']],
+            'employees:mark-overdue-tasks' => ['cron' => '0 * * * *'],
             'fingerprint:process-pending' => ['cron' => '* * * * *', 'requires' => ['fingerprint']],
             'attendance:notify-absent-employees' => ['cron' => '0 15 * * *', 'requires' => ['fcm']],
             'shiply:sync-addresses' => ['cron' => '0 3 * * *', 'requires' => ['shiply']],

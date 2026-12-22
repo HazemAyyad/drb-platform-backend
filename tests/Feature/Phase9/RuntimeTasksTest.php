@@ -6,6 +6,7 @@ use App\Jobs\RunTenantTask;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Tenancy\Operations\OperationFailed;
 use App\Tenancy\Runtime\RuntimeScope;
+use App\Tenancy\Runtime\ScheduledStoreTasks;
 use App\Tenancy\Runtime\TaskCatalog;
 use App\Tenancy\Runtime\TaskHandlers;
 use App\Tenancy\Runtime\TaskRuns;
@@ -46,6 +47,33 @@ class RuntimeTasksTest extends Phase9RuntimeTestCase
             $this->assertStringContainsString(RunTenantTask::class, str_replace('\\\\', '\\', $payload));
             $this->assertStringNotContainsString('connection_config', $payload);
         }
+    }
+
+    public function test_hosting_scheduler_uses_each_stores_enabled_integrations_and_deduplicates_ticks(): void
+    {
+        $scheduler = app(ScheduledStoreTasks::class);
+        $withoutProviders = $scheduler->eligibleTasks([]);
+        $withPushAndFingerprint = $scheduler->eligibleTasks(['fcm', 'fingerprint']);
+        $this->assertContains('database:backup', $withoutProviders);
+        $this->assertContains('employees:mark-overdue-tasks', $withoutProviders);
+        $this->assertNotContains('notes:send-due-reminders', $withoutProviders);
+        $this->assertContains('notes:send-due-reminders', $withPushAndFingerprint);
+        $this->assertContains('fingerprint:process-pending', $withPushAndFingerprint);
+        $this->assertNotContains('shiply:sync-addresses', $withPushAndFingerprint);
+        $this->assertContains('checks:dispatch-sms-notifications', $withPushAndFingerprint);
+        $this->assertNotContains('checks:dispatch-sms-notifications', $withoutProviders);
+
+        $this->firebase('a');
+        $at = CarbonImmutable::parse('2026-12-01 08:00:00', 'UTC');
+        $scheduler->dispatch($at);
+        $settings = DB::connection('platform')->table('platform_runtime_stores')->pluck('tasks', 'store_id');
+        $this->assertContains('notes:send-due-reminders', json_decode($settings[$this->stores['a']->id], true));
+        $this->assertNotContains('notes:send-due-reminders', json_decode($settings[$this->stores['b']->id], true));
+        $count = DB::connection('platform')->table('platform_task_runs')->count();
+        $this->assertGreaterThan(0, $count);
+        $scheduler->dispatch($at);
+        $this->assertSame($count, DB::connection('platform')->table('platform_task_runs')->count());
+        $this->assertFalse(app(TenantContext::class)->active());
     }
 
     public function test_store_pause_after_enqueue_blocks_job_and_health_is_replayed_once(): void

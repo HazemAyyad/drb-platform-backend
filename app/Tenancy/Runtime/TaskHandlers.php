@@ -8,9 +8,11 @@ use App\Services\EmployeeReminderService;
 use App\Services\FingerprintAttendanceProcessor;
 use App\Services\Platform\StockExportFiles;
 use App\Services\ShiplyService;
+use App\Services\WhatsApp\WhatsAppCloudApiService;
+use App\Services\WhatsApp\WhatsAppNoReplyReminderService;
 use App\Tenancy\Operations\OperationFailed;
-use App\Tenancy\Operations\TenantOperations;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 
 class TaskHandlers
 {
@@ -85,9 +87,38 @@ class TaskHandlers
 
             return;
         }
+        if ($run->task === 'checks:dispatch-sms-notifications') {
+            $providers = DB::connection('platform')->table('platform_integration_connections')->where([
+                'store_id' => $store->id, 'environment' => config('platform_runtime.environment'), 'enabled' => true,
+            ])->whereIn('provider', ['sms', 'fcm'])->pluck('provider')->all();
+            if ($providers === []) throw new OperationFailed('integration_not_configured');
+            $channels = [];
+            foreach ($providers as $provider) {
+                app(IntegrationConnections::class)->require($store->id, $provider);
+                $channels[] = $provider === 'fcm' ? 'push' : 'sms';
+            }
+            $previous = config('platform_runtime.external_delivery_enabled');
+            try {
+                config()->set('platform_runtime.external_delivery_enabled', in_array('sms', $channels, true));
+                app(RuntimeScope::class)->run($store, function () use ($run, $channels) {
+                    if (Artisan::call($run->task, ['--channel' => $channels]) !== 0) throw new OperationFailed('runtime_command_failed');
+                });
+            } finally {
+                config()->set('platform_runtime.external_delivery_enabled', $previous);
+            }
+            return;
+        }
+        if ($run->task === 'whatsapp:send-no-reply-reminders') {
+            $binding = app(IntegrationConnections::class)->require($store->id, 'whatsapp');
+            app(RuntimeScope::class)->run($store, function () use ($binding) {
+                $stats = app(WhatsAppNoReplyReminderService::class)->sendDue(
+                    new WhatsAppCloudApiService(platformBinding: $binding), $binding['phone_number_id']);
+                if ($stats['failed'] > 0) throw new OperationFailed('runtime_command_failed');
+            });
+            return;
+        }
         if (($spec['handler'] ?? null) === 'backup') {
-            $operation = app(TenantOperations::class)->request('backup', $store->id, 'runtime-'.$run->id);
-            app(TenantOperations::class)->enqueue($operation);
+            app(RuntimeScope::class)->run($store, fn () => app(ScheduledDatabaseBackup::class)->create($store, $run->id));
 
             return;
         }

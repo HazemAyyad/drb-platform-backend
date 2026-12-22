@@ -12,7 +12,7 @@ use Illuminate\Console\Command;
 
 class ChecksDispatchSmsNotifications extends Command
 {
-    protected $signature = 'checks:dispatch-sms-notifications';
+    protected $signature = 'checks:dispatch-sms-notifications {--channel=* : Limit to push or sms}';
 
     protected $description = 'Dispatch scheduled SMS notifications for checks.';
 
@@ -24,9 +24,13 @@ class ChecksDispatchSmsNotifications extends Command
         $now = now();
         $sent = 0;
 
+        $channels = $this->option('channel');
+        if (array_diff($channels, ['push', 'sms'])) return self::FAILURE;
+
         $rules = CheckNotificationRule::query()
             ->where('is_active', true)
             ->where('trigger_mode', 'at_time')
+            ->when($channels !== [], fn ($query) => $query->whereIn('channel', $channels))
             ->get();
 
         foreach ($rules as $rule) {

@@ -18,13 +18,13 @@ use RuntimeException;
 
 class WhatsAppCloudApiService
 {
-    public function __construct(private readonly ?WhatsAppAccount $account = null)
+    public function __construct(private readonly ?WhatsAppAccount $account = null, private readonly ?array $platformBinding = null)
     {
     }
 
     public function forAccount(?WhatsAppAccount $account): self
     {
-        return new self($account);
+        return new self($account, $this->platformBinding);
     }
 
     public function validateConfig(): void
@@ -561,11 +561,18 @@ class WhatsAppCloudApiService
 
     private function accessToken(): ?string
     {
+        if ($this->platformBinding !== null) return $this->platformBinding['access_token'];
         return $this->account?->accessToken() ?: config('whatsapp.access_token');
     }
 
     private function phoneNumberId(): ?string
     {
+        if ($this->platformBinding !== null) {
+            if ($this->account && $this->account->phone_number_id !== $this->platformBinding['phone_number_id']) {
+                throw new RuntimeException('WhatsApp account does not match the store binding');
+            }
+            return $this->platformBinding['phone_number_id'];
+        }
         return $this->account?->phone_number_id ?: config('whatsapp.phone_number_id');
     }
 }

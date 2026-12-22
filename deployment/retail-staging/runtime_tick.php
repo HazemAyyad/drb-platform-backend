@@ -6,15 +6,17 @@ use App\Models\Platform\Store;
 use App\Services\SpecialTasks\SpecialTaskRolloverService;
 use App\Tenancy\Operations\StoreOperationLock;
 use App\Tenancy\Runtime\RuntimeScope;
+use App\Tenancy\Runtime\ScheduledStoreTasks;
 use App\Tenancy\StoreResolver;
 use App\Tenancy\Runtime\BusinessPushOutbox;
 use App\Tenancy\Runtime\TaskRuns;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 
-// Staging-only, bounded FCM/Meta-read and special-task runner. It never starts the legacy scheduler,
-// a global queue worker, SMTP, Shiply, financial jobs or a database migration.
+// Claim-guarded hosting runner. Reviewed per-store schedules and push delivery
+// execute through the tenant runtime; no legacy or global queue worker starts here.
 ini_set('display_errors', '0');
 ini_set('log_errors', '0');
 umask(0077);
@@ -115,6 +117,10 @@ try {
         // Run once per store's local Saturday week. A missed Saturday or failed
         // execution is retried automatically on subsequent cron ticks.
         $report['special_task_rollovers'] = rtRolloverSpecialTasks($previousHealth['special_task_rollovers'] ?? [], $deadline);
+        $scheduler = app(ScheduledStoreTasks::class);
+        $report['scheduled_stores'] = $scheduler->dispatch(CarbonImmutable::now('UTC')->startOfMinute());
+        $report['scheduled_runs'] = $scheduler->executePending($deadline);
+        $report['processed_zip_stores'] = $report['scheduled_runs']['tasks']['stock-images:queue-work']['succeeded'] ?? 0;
         // Only explicitly bound poll-mode pages. No webhook subscription changes,
         // provider message sends, mail or original scheduler are made here.
         foreach (RT_STORES as $id) {
@@ -133,28 +139,34 @@ try {
                 $report['processed_meta_stores']++;
             } catch (\Throwable) { $report['states']['meta_deferred'] = ($report['states']['meta_deferred'] ?? 0) + 1; }
         }
-        // Only user-requested tenant ZIP exports are processed here. No legacy
-        // queue, financial schedules, mail or carrier delivery runs are enabled.
+        // Deliver the tenant outbox after the scheduled notification commands commit.
         config()->set('platform_runtime.external_delivery_enabled', true);
-        foreach (RT_STORES as $id) {
-            $report['created_push_runs'] += app(BusinessPushOutbox::class)->dispatch(Store::findOrFail($id), enqueue: false);
+        $pushStores = DB::connection('platform')->table('platform_integration_connections')->where([
+            'environment' => config('platform_runtime.environment'), 'provider' => 'fcm', 'enabled' => true,
+        ])->pluck('store_id')->all();
+        foreach ($pushStores as $id) {
+            if (microtime(true) >= $deadline) break;
+            try {
+                $store = app(StoreResolver::class)->requireStore(Store::findOrFail($id));
+                $report['created_push_runs'] += app(BusinessPushOutbox::class)->dispatch($store, enqueue: false);
+            } catch (Throwable) {
+                $report['states']['push_deferred'] = ($report['states']['push_deferred'] ?? 0) + 1;
+            }
         }
-        $pending = DB::connection('platform')->table('platform_task_runs')->whereIn('store_id', array_values(RT_STORES))
+        $pending = DB::connection('platform')->table('platform_task_runs')->whereIn('store_id', $pushStores)
             ->where(['environment' => 'staging', 'task' => 'runtime.push', 'status' => 'queued'])->orderBy('created_at')->orderBy('id')->limit(50)->get();
         foreach ($pending as $run) {
             if (microtime(true) >= $deadline) break;
-            app(TaskRuns::class)->execute($run->store_id, $run->id);
+            try {
+                app(TaskRuns::class)->execute($run->store_id, $run->id);
+            } catch (Throwable) {
+                // Keep other shops and their scheduled jobs moving after a failure.
+            }
             $state = DB::connection('platform')->table('platform_task_runs')->where('id', $run->id)->value('status');
             $report['states'][$state] = ($report['states'][$state] ?? 0) + 1;
         }
         config()->set('platform_runtime.external_delivery_enabled', false);
-        foreach (RT_STORES as $id) {
-            if(microtime(true) >= $deadline) break;
-            try {
-                app(\App\Tenancy\Operations\StoreOperationLock::class)->run($id,fn()=>app(\App\Tenancy\Runtime\RuntimeScope::class)->run(Store::findOrFail($id),fn()=>app(\App\Services\Platform\StockExportFiles::class)->processPending()));
-                $report['processed_zip_stores']++;
-            } catch(\Throwable) { $report['states']['zip_deferred']=($report['states']['zip_deferred'] ?? 0)+1; }
-        }
+        $report['backup_runs'] = $scheduler->executePending($deadline, backups: true);
         $report['finished_at'] = gmdate(DATE_ATOM);
         if (file_exists($health) || is_link($health)) {
             rtAssert((rtJson($health)['service'] ?? '') === $report['service'], 'health_file_scope_changed');

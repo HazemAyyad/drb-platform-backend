@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 class WhatsAppNoReplyReminderService
 {
-    public function sendDue(WhatsAppCloudApiService $api): array
+    public function sendDue(WhatsAppCloudApiService $api, ?string $phoneNumberId = null): array
     {
         $stats = ['eligible' => 0, 'sent' => 0, 'failed' => 0];
         $windowStart = now()->subHours(24);
@@ -18,6 +18,8 @@ class WhatsAppNoReplyReminderService
             ->with('whatsappAccount')
             ->whereIn('status', ['open', 'pending'])
             ->whereHas('whatsappAccount', fn ($query) => $query->where('is_active', true))
+            ->when($phoneNumberId !== null, fn ($query) => $query->whereHas('whatsappAccount',
+                fn ($account) => $account->where('phone_number_id', $phoneNumberId)))
             ->whereHas('messages', fn ($query) => $query
                 ->where('direction', 'inbound')
                 ->whereBetween('created_at', [$windowStart, $reminderDueAt]))
