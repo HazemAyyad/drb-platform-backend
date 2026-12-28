@@ -200,6 +200,7 @@ class EmployeeWorkspaceTest extends Phase8StorefrontTestCase
             ]);
             DB::table('employee_salary_periods')->insert([
                 'employee_id' => 1, 'salary_month' => '2026-12-01', 'gross_entitlement' => 200,
+                'normal_salary' => 170, 'overtime_salary' => 20, 'bonuses' => 10,
                 'advances_applied' => 25, 'total_paid' => 100, 'remaining' => 75, 'status' => 'partial',
                 'calculation_snapshot' => '{}',
             ]);
@@ -212,6 +213,11 @@ class EmployeeWorkspaceTest extends Phase8StorefrontTestCase
             ->assertJsonPath('employee_details.monthly_payroll', [
                 'month' => '2026-12', 'worked_minutes' => 480, 'gross_entitlement' => 200,
                 'advances' => 25, 'paid' => 100, 'remaining' => 75, 'issued' => true,
+                'breakdown' => [
+                    'normal_salary' => 170, 'overtime_salary' => 20, 'bonuses' => 10,
+                    'normal_hours' => null, 'overtime_hours' => null,
+                    'approved_overtime_minutes' => null, 'excluded_overtime_minutes' => null,
+                ],
             ]);
         $this->getJson('/api/employee/home/data?include_monthly_payroll=1&employee_id=2', $headers)
             ->assertForbidden();

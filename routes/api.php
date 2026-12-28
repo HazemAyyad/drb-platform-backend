@@ -393,6 +393,10 @@ Route::group(['middleware'=>['auth:sanctum','refresh.token.expiry']] , function(
         ->middleware('check.permission:Employees Logs View,Employees View');
     Route::get('/employee/attendance/history', [EmployeeDetails::class, 'employeeAttendanceHistory'])
         ->middleware('check.permission:Employees Attendance View');
+    Route::get('/admin/attendance-corrections', [\App\Http\Controllers\API\EmployeeAttendanceCorrectionController::class, 'index'])
+        ->middleware('check.permission:Employees Attendance Manage');
+    Route::post('/admin/attendance-corrections/{correction}/review', [\App\Http\Controllers\API\EmployeeAttendanceCorrectionController::class, 'review'])
+        ->whereNumber('correction')->middleware('check.permission:Employees Attendance Manage');
     Route::get('/employee/attendance/weekly-off-import-candidates', [EmployeeDetails::class, 'weeklyOffAttendanceImportCandidates'])
         ->middleware('check.permission:Employees Attendance Manage');
     Route::post('/employee/attendance/import-weekly-off-day', [EmployeeDetails::class, 'importWeeklyOffAttendanceDay'])
@@ -1679,6 +1683,8 @@ Route::group(['middleware'=>['auth:sanctum','admin','refresh.token.expiry']] , f
     Route::get('/employee/performance', [EmployeePerformanceController::class, 'show']);
     Route::post('/employee/wifi-presence', [EmployeeDetails::class, 'updateWifiPresence']);
     Route::get('/employee/my/attendance/history', [EmployeeDetails::class, 'employeeMyAttendanceHistory']);
+    Route::get('/employee/attendance-corrections', [\App\Http\Controllers\API\EmployeeAttendanceCorrectionController::class, 'mine']);
+    Route::post('/employee/attendance-corrections', [\App\Http\Controllers\API\EmployeeAttendanceCorrectionController::class, 'store']);
     Route::get('/get/attendance/details', [EmployeeData::class, 'attendanceReport']);
 
     Route::get('/employee/notifications', [\App\Http\Controllers\API\EmployeeNotificationCenterController::class, 'index']);

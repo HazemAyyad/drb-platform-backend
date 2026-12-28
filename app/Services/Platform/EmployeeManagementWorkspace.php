@@ -33,6 +33,7 @@ final class EmployeeManagementWorkspace
         'POST api/get/employee/financial/data/report' => ['Employees Financial View'],
         'GET api/employee/logs' => ['Employees Logs View'],
         'GET api/employee/attendance/history' => ['Employees Attendance View'],
+        'GET api/admin/attendance-corrections' => ['Employees Attendance Manage'],
         'GET api/employee-attendance/reports' => ['Employees Attendance View'],
         'GET api/payroll/employees' => ['Employees Financial View', 'Employees Salary Pay'],
         'GET api/payroll/boxes' => ['Employees Salary Pay'],
@@ -97,7 +98,7 @@ final class EmployeeManagementWorkspace
         if (preg_match('~^(?:PUT|DELETE) api/employee-reward-rules/[1-9][0-9]{0,17}$~D', $route)) {
             return ['write' => true, 'permissions' => ['Employees Rewards Rules Manage']];
         }
-        if (preg_match('~^(?:POST api/admin/employees/[1-9][0-9]{0,17}/attendance/manual-checkout|PUT api/admin/employees/[1-9][0-9]{0,17}/attendance/day)$~D', $route)) {
+        if (preg_match('~^(?:POST api/admin/employees/[1-9][0-9]{0,17}/attendance/manual-checkout|PUT api/admin/employees/[1-9][0-9]{0,17}/attendance/day|POST api/admin/attendance-corrections/[1-9][0-9]{0,17}/review)$~D', $route)) {
             return ['write' => true, 'permissions' => ['Employees Attendance Manage']];
         }
         if (preg_match('~^POST api/employee/attendance/overtime-requests/[1-9][0-9]{0,17}/(?:approve|reject)$~D', $route)) {

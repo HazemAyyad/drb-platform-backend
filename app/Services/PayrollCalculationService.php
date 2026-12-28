@@ -14,7 +14,9 @@ class PayrollCalculationService
     /** @return array<string, mixed> */
     public function employeeMonthlySummary(EmployeeDetail $employee, string $month): array
     {
-        $calculation = $this->calculate($employee, $month);
+        $calculation = $this->calculate($employee, $month, includeRecordedBreakdown: true);
+        $recorded = $calculation['recorded_breakdown'];
+        $attendance = $recorded ? ($recorded['attendance'] ?? []) : $calculation['attendance'];
 
         return [
             'month' => $calculation['salary_month'],
@@ -24,11 +26,20 @@ class PayrollCalculationService
             'paid' => $calculation['total_paid'],
             'remaining' => $calculation['remaining'],
             'issued' => $calculation['period_id'] !== null,
+            'breakdown' => [
+                'normal_salary' => $recorded['normal_salary'] ?? $calculation['normal_salary'],
+                'overtime_salary' => $recorded['overtime_salary'] ?? $calculation['overtime_salary'],
+                'bonuses' => $recorded['bonuses'] ?? $calculation['bonuses'],
+                'normal_hours' => $attendance['normal_hours'] ?? null,
+                'overtime_hours' => $attendance['overtime_hours'] ?? null,
+                'approved_overtime_minutes' => $attendance['approved_overtime_minutes'] ?? null,
+                'excluded_overtime_minutes' => $attendance['excluded_unapproved_overtime_minutes'] ?? null,
+            ],
         ];
     }
 
     /** @return array<string, mixed> */
-    public function calculate(EmployeeDetail $employee, string $month): array
+    public function calculate(EmployeeDetail $employee, string $month, bool $includeRecordedBreakdown = false): array
     {
         $start = Carbon::createFromFormat('Y-m', $month)->startOfMonth();
         $end = $start->copy()->endOfMonth();
@@ -60,7 +71,7 @@ class PayrollCalculationService
             ->whereDate('salary_month', $start->toDateString())
             ->first();
 
-        return [
+        $result = [
             'employee_id' => (int) $employee->id,
             'employee_name' => (string) ($employee->user?->name ?? ''),
             'salary_month' => $start->format('Y-m'),
@@ -78,6 +89,17 @@ class PayrollCalculationService
             'attendance' => $attendance,
             'advances' => $advances->values()->all(),
         ];
+
+        if ($includeRecordedBreakdown) {
+            $result['recorded_breakdown'] = $existing ? [
+                'normal_salary' => (float) $existing->normal_salary,
+                'overtime_salary' => (float) $existing->overtime_salary,
+                'bonuses' => (float) $existing->bonuses,
+                'attendance' => $existing->calculation_snapshot['attendance'] ?? null,
+            ] : null;
+        }
+
+        return $result;
     }
 
     public function outstandingAdvances(EmployeeDetail $employee, Carbon $through)

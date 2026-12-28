@@ -34,6 +34,8 @@ final class EmployeeOperationsWorkspace
         'POST api/admin/notifications/mark-all-read' => 'inbox_write',
         'GET api/employee/performance' => 'order_read',
         'GET api/get/attendance/details' => 'order_read',
+        'GET api/employee/attendance-corrections' => 'order_read',
+        'POST api/employee/attendance-corrections' => 'order_write',
         'GET api/employee/notifications' => 'order_read',
         'GET api/employee/notifications/unread-count' => 'order_read',
         'POST api/employee/notifications/mark-all-read' => 'order_write',

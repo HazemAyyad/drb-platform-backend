@@ -2808,7 +2808,12 @@ private function getEmployeeMonthlyFinancialData($employeeId, ?string $monthValu
                 : null;
             $overtimeGraceMinutes = $salaryService->overtimeGraceMinutesForDate($dateStr);
             if ($actualLastCheckOut && $calculatedLastCheckOut && ! $calculatedLastCheckOut->equalTo($actualLastCheckOut)) {
-                $workedMinutes = max(0, $workedMinutes - (int) ($calculatedLastCheckOut->diffInMinutes($actualLastCheckOut, true)));
+                $workedMinutes = $dayScans->isEmpty()
+                    ? max(0, $workedMinutes - (int) $calculatedLastCheckOut->diffInMinutes($actualLastCheckOut, true))
+                    : EmployeeAttendanceScan::computeWorkedMinutesAsOf(
+                        $dayScans->filter(fn ($scan) => $scan->scanned_at->lte($calculatedLastCheckOut)),
+                        $calculatedLastCheckOut
+                    );
             }
 
             $onTime = null;

@@ -140,14 +140,16 @@ class AttendanceSalaryService
             ->get();
 
         $workedByDate = [];
+        $actualByDate = [];
         foreach ($scans->groupBy(fn ($scan) => $scan->work_date instanceof Carbon
             ? $scan->work_date->format('Y-m-d')
             : Carbon::parse($scan->work_date)->format('Y-m-d')) as $date => $dayScans) {
             $attendance = $attendances->get($date);
             $wasAdminEdited = $dayScans->contains(fn ($scan) => (string) ($scan->source ?? '') === 'admin_edit');
+            $actualByDate[$date] = EmployeeAttendanceScan::computeWorkedMinutes($dayScans);
             $workedByDate[$date] = $wasAdminEdited && $attendance
                 ? max(0, (int) ($attendance->worked_minutes ?? 0))
-                : EmployeeAttendanceScan::computeWorkedMinutes($dayScans);
+                : $actualByDate[$date];
         }
 
         foreach ($attendances as $date => $attendance) {
@@ -174,7 +176,7 @@ class AttendanceSalaryService
                 (int) ($attendance?->overtime_minutes ?? 0)
             );
 
-            $actual += $worked;
+            $actual += $actualByDate[$date] ?? $worked;
             $approvedOvertime += $day['approved_overtime_minutes'];
             $excludedOvertime += $day['excluded_overtime_minutes'];
             $eligible += $day['eligible_worked_minutes'];

@@ -166,6 +166,58 @@ class EmployeeAttendanceWorkspaceTest extends Phase8StorefrontTestCase
             ->assertJsonPath('days.0.calculated_worked_minutes', 480);
     }
 
+    public function test_employee_correction_waits_for_an_authorized_review_and_preserves_breaks(): void
+    {
+        foreach ($this->stores as $store) {
+            app(TenantExecution::class)->run($store, function () {
+                (require database_path('migrations/2026_11_29_000002_create_employee_operation_requests_table.php'))->up();
+                (require database_path('migrations/2026_12_28_120000_create_employee_attendance_corrections_table.php'))->up();
+            });
+        }
+        $this->scan('a', (string) Str::uuid())->assertJsonPath('scan', 'in');
+        $this->at('2026-11-29 12:00:00');
+        $this->scan('a', (string) Str::uuid())->assertJsonPath('scan', 'out');
+        $this->at('2026-11-29 13:00:00');
+        $this->scan('a', (string) Str::uuid())->assertJsonPath('scan', 'in');
+        $this->at('2026-11-29 18:00:00');
+        $payload = ['work_date' => '2026-11-29', 'check_in' => '08:45', 'check_out' => '17:15', 'next_day' => false, 'reason' => 'Missing final scan'];
+        $admin = PlatformUser::query()->where('email', 'admin@example.test')->sole();
+        $member = StoreMembership::query()->where('platform_user_id', $admin->id)->sole();
+        $adminToken = app(StoreTokenIssuer::class)->issue($admin, $member);
+        $headers = fn (string $token) => ['Authorization' => 'Bearer '.$token, 'X-Operation-ID' => (string) Str::uuid()];
+        $id = $this->postJson('/api/employee/attendance-corrections', $payload, $headers($this->tokens['a']))
+            ->assertCreated()->json('id');
+        $this->assertSame(3, $this->countRows('a', 'employee_attendance_scans'));
+        $this->postJson('/api/employee/attendance-corrections', $payload, $headers($this->tokens['a']))->assertConflict();
+        $review = '/api/admin/attendance-corrections/'.$id.'/review';
+        $this->postJson($review, ['decision' => 'approved'], $headers($this->tokens['a']))->assertForbidden();
+        $this->getJson('/api/employee/attendance-corrections', $headers($this->tokens['b']))->assertOk()->assertJsonCount(0, 'corrections');
+        $this->getJson('/api/admin/attendance-corrections?employee_id=1', $headers($adminToken))
+            ->assertOk()->assertJsonPath('corrections.0.status', 'pending');
+        $this->anchors['a']->exec("INSERT INTO employee_salary_periods (employee_id, salary_month, gross_entitlement, remaining) VALUES (1, '2026-11-01', 400, 200)");
+        $approvalHeaders = $headers($adminToken);
+        $this->postJson($review, ['decision' => 'approved'], $approvalHeaders)->assertOk()->assertJsonPath('payroll_issued', true);
+        $this->postJson($review, ['decision' => 'approved'], $approvalHeaders)->assertOk();
+        $this->assertSame(200.0, (float) $this->anchors['a']->query('SELECT remaining FROM employee_salary_periods')->fetchColumn());
+        $this->assertSame(4, $this->countRows('a', 'employee_attendance_scans'));
+        $this->assertSame(1, $this->countRows('a', 'employee_attendance_adjustments'));
+        $this->history('a', '?from_date=2026-11-29&to_date=2026-11-29')
+            ->assertOk()->assertJsonPath('days.0.actual_worked_minutes', 450)
+            ->assertJsonPath('days.0.away_minutes', 60);
+        $this->getJson('/api/employee/attendance-corrections', $headers($this->tokens['a']))
+            ->assertOk()->assertJsonPath('corrections.0.status', 'approved');
+
+        $staleId = $this->postJson('/api/employee/attendance-corrections', $payload, $headers($this->tokens['a']))
+            ->assertCreated()->json('id');
+        $this->anchors['a']->exec('UPDATE employee_attendances SET worked_minutes=455 WHERE employee_id=1');
+        $staleReview = '/api/admin/attendance-corrections/'.$staleId.'/review';
+        $this->postJson($staleReview, ['decision' => 'approved'], $headers($adminToken))->assertConflict();
+        $this->postJson($staleReview, ['decision' => 'rejected', 'review_note' => 'Attendance already updated'], $headers($adminToken))->assertOk();
+        $this->getJson('/api/employee/attendance-corrections', $headers($this->tokens['a']))
+            ->assertOk()->assertJsonPath('corrections.0.status', 'rejected')
+            ->assertJsonPath('corrections.0.review_note', 'Attendance already updated');
+    }
+
     public function test_failure_to_persist_the_replay_result_rolls_back_the_scan_and_attendance(): void
     {
         $this->anchors['a']->exec("CREATE TRIGGER reject_request BEFORE INSERT ON employee_attendance_requests BEGIN SELECT RAISE(ABORT, 'synthetic-request-failure'); END");
