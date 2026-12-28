@@ -154,6 +154,18 @@ class EmployeeAttendanceWorkspaceTest extends Phase8StorefrontTestCase
         $this->assertSame(0, (int) $this->anchors['a']->query("SELECT overtime_minutes FROM employee_attendances WHERE date='2026-11-29'")->fetchColumn());
     }
 
+    public function test_history_preserves_actual_minutes_and_applies_checkout_grace_once(): void
+    {
+        $this->anchors['a']->exec("UPDATE employee_details SET start_work_time='09:00:00', end_work_time='17:00:00' WHERE id=1");
+        $this->scan('a', (string) Str::uuid())->assertJsonPath('scan', 'in');
+        $this->at('2026-11-29 17:10:00');
+        $this->scan('a', (string) Str::uuid())->assertJsonPath('scan', 'out');
+
+        $this->history('a', '?from_date=2026-11-29&to_date=2026-11-29')->assertOk()
+            ->assertJsonPath('days.0.actual_worked_minutes', 490)
+            ->assertJsonPath('days.0.calculated_worked_minutes', 480);
+    }
+
     public function test_failure_to_persist_the_replay_result_rolls_back_the_scan_and_attendance(): void
     {
         $this->anchors['a']->exec("CREATE TRIGGER reject_request BEFORE INSERT ON employee_attendance_requests BEGIN SELECT RAISE(ABORT, 'synthetic-request-failure'); END");

@@ -12,6 +12,22 @@ class PayrollCalculationService
     public function __construct(private AttendanceSalaryService $salaryService) {}
 
     /** @return array<string, mixed> */
+    public function employeeMonthlySummary(EmployeeDetail $employee, string $month): array
+    {
+        $calculation = $this->calculate($employee, $month);
+
+        return [
+            'month' => $calculation['salary_month'],
+            'worked_minutes' => $calculation['attendance']['actual_worked_minutes'],
+            'gross_entitlement' => $calculation['recorded_gross_entitlement'] ?? $calculation['gross_entitlement'],
+            'advances' => $calculation['advances_to_apply'],
+            'paid' => $calculation['total_paid'],
+            'remaining' => $calculation['remaining'],
+            'issued' => $calculation['period_id'] !== null,
+        ];
+    }
+
+    /** @return array<string, mixed> */
     public function calculate(EmployeeDetail $employee, string $month): array
     {
         $start = Carbon::createFromFormat('Y-m', $month)->startOfMonth();
@@ -58,6 +74,7 @@ class PayrollCalculationService
             'remaining' => $existing ? (float) $existing->remaining : round($gross - $advancesToApply, 2),
             'status' => $existing?->status ?? 'calculated',
             'period_id' => $existing?->id,
+            'recorded_gross_entitlement' => $existing ? (float) $existing->gross_entitlement : null,
             'attendance' => $attendance,
             'advances' => $advances->values()->all(),
         ];

@@ -2817,16 +2817,6 @@ private function getEmployeeMonthlyFinancialData($employeeId, ?string $monthValu
                 $onTime = $firstCheckIn->lte($scheduledStart);
             }
 
-            $actualWorkedMinutes = $workedMinutes;
-            $actualLastCheckOut = $lastCheckOut ? Carbon::parse($lastCheckOut) : null;
-            $calculatedLastCheckOut = $actualLastCheckOut
-                ? $salaryService->countedCheckoutAt($employee, $dateStr, $actualLastCheckOut)
-                : null;
-            $overtimeGraceMinutes = $salaryService->overtimeGraceMinutesForDate($dateStr);
-            if ($actualLastCheckOut && $calculatedLastCheckOut && ! $calculatedLastCheckOut->equalTo($actualLastCheckOut)) {
-                $workedMinutes = max(0, $workedMinutes - (int) ($calculatedLastCheckOut->diffInMinutes($actualLastCheckOut, true)));
-            }
-
             $financialBaseAttendance = $legacy;
             // If scans exist but the daily row isn't flushed yet (should be rare),
             // still compute projections from live totals.

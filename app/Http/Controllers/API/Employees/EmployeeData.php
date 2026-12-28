@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\EmployeeDetail;
 use App\Services\EmployeePointsService;
 use App\Services\Goals\GoalNotificationService;
+use App\Services\PayrollCalculationService;
 use App\Support\DashboardSectionBadges;
 use App\Support\EmployeeVisibleTasks;
 use App\Support\EmployeeWorkingDays;
 use App\Tenancy\TenantAccessDenied;
+use App\Tenancy\TenantContext;
 use ArPHP\I18N\Arabic;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -64,6 +66,13 @@ class EmployeeData extends Controller
             $employee['shared_goals'] = app(GoalNotificationService::class)->employeeGoals((int) $employee->id);
             $employee['today_tasks_summary'] = EmployeeVisibleTasks::todaySummaryForEmployee($employee->id);
             $employee['dashboard_badges'] = DashboardSectionBadges::forUser($user);
+
+            if ($request->boolean('include_monthly_payroll')) {
+                $tenant = app(TenantContext::class);
+                $timezone = $tenant->active() ? $tenant->store()->timezone : config('app.timezone');
+                $employee['monthly_payroll'] = rescue(fn () => app(PayrollCalculationService::class)
+                    ->employeeMonthlySummary($user->employee, Carbon::now($timezone)->format('Y-m')));
+            }
 
             return response()->json([
                 'status' => 'success',

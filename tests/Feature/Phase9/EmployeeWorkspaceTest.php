@@ -190,6 +190,33 @@ class EmployeeWorkspaceTest extends Phase8StorefrontTestCase
         }
     }
 
+    public function test_home_payroll_uses_actual_attendance_and_the_issued_monthly_balance(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 28)->setTime(12, 0));
+        app(TenantExecution::class)->run($this->stores['a'], function () {
+            DB::table('employee_attendances')->insert([
+                ['employee_id' => 1, 'date' => '2026-12-21', 'worked_minutes' => 480],
+                ['employee_id' => 2, 'date' => '2026-12-21', 'worked_minutes' => 720],
+            ]);
+            DB::table('employee_salary_periods')->insert([
+                'employee_id' => 1, 'salary_month' => '2026-12-01', 'gross_entitlement' => 200,
+                'advances_applied' => 25, 'total_paid' => 100, 'remaining' => 75, 'status' => 'partial',
+                'calculation_snapshot' => '{}',
+            ]);
+        });
+        $this->enroll('a');
+        $token = $this->switchEmployee('a', $this->loginEmployee('a'));
+        $headers = ['Authorization' => 'Bearer '.$token, 'X-Store-ID' => $this->stores['a']->id];
+
+        $this->getJson('/api/employee/home/data?include_monthly_payroll=1', $headers)->assertOk()
+            ->assertJsonPath('employee_details.monthly_payroll', [
+                'month' => '2026-12', 'worked_minutes' => 480, 'gross_entitlement' => 200,
+                'advances' => 25, 'paid' => 100, 'remaining' => 75, 'issued' => true,
+            ]);
+        $this->getJson('/api/employee/home/data?include_monthly_payroll=1&employee_id=2', $headers)
+            ->assertForbidden();
+    }
+
     public function test_conflicting_central_identity_is_not_overwritten_and_blocked_employee_is_not_enrolled(): void
     {
         $central = PlatformUser::create(['name' => 'Unrelated', 'email' => 'staff-a@example.test', 'password' => 'different-password', 'status' => 'active']);
