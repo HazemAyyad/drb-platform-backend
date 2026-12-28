@@ -42,6 +42,10 @@ return [
         'api_key' => env('GOOGLE_CLOUD_VISION_API_KEY'),
     ],
 
+    'sales_sentence_ai' => [
+        'api_key' => env('SALES_SENTENCE_GROQ_API_KEY'),
+    ],
+
     'firebase' => [
         'credentials' => env('FIREBASE_CREDENTIALS'),
     ],

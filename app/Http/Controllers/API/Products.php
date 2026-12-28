@@ -15,6 +15,7 @@ use App\Models\SubCategory;
 use App\Models\SubCategoryProduct;
 use App\Models\ViewImageProduct;
 use App\Services\ProductStockService;
+use App\Services\SalesSentenceAi;
 use App\Support\InstantSaleSentence;
 use App\Support\ProductSearchFilter;
 use Illuminate\Database\QueryException;
@@ -142,6 +143,13 @@ class Products extends Controller
         ];
     }
 
+    public function transcribeSaleSentence(Request $request, SalesSentenceAi $ai)
+    {
+        $data = $request->validate(['audio' => 'required|file|mimes:m4a,mp4,aac|max:2048']);
+
+        return response()->json(['status' => 'success', 'text' => $ai->transcribe($data['audio'])]);
+    }
+
     public function pasteSuggestions(Request $request)
     {
         $data = $request->validate([
@@ -149,9 +157,14 @@ class Products extends Controller
             'customer_id' => 'nullable|integer|exists:customers,id',
             'seller_id' => 'nullable|integer|exists:sellers,id',
             'store_section_id' => 'nullable|string|max:255',
+            'use_ai' => 'sometimes|boolean',
         ]);
 
-        $requests = InstantSaleSentence::lines($data['text']);
+        $useAi = $request->boolean('use_ai');
+        if ($useAi && mb_strlen($data['text']) > 2000) {
+            throw ValidationException::withMessages(['text' => __('sales_sentence.ai_text_limit')]);
+        }
+        $requests = $useAi ? app(SalesSentenceAi::class)->lines($data['text']) : InstantSaleSentence::lines($data['text']);
         if (count($requests) > 30) {
             throw ValidationException::withMessages(['text' => __('sales_sentence.too_many_items')]);
         }

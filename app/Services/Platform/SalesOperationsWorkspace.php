@@ -12,6 +12,7 @@ final class SalesOperationsWorkspace
         'POST api/get/product/projects', 'POST api/get/subsales', 'POST api/get/instant/sale/invoice',
         'GET api/instant/sale/customer-product-prices',
         'POST api/products/paste-suggestions',
+        'POST api/products/sentence-transcription',
         'GET api/suspended/instant/sales', 'GET api/suspended/instant/sale', 'GET api/suspended/instant/sale/history',
         'GET api/sales/daily-sessions/open', 'GET api/sales/daily-sessions/today-overview', 'GET api/sales/daily-sessions',
         'GET api/sales/daily-reopen/pending',
@@ -55,6 +56,10 @@ final class SalesOperationsWorkspace
 
     public static function upload(Request $request): bool
     {
+        if ($request->isMethod('POST') && $request->path() === 'api/products/sentence-transcription') {
+            return true;
+        }
+
         return in_array($request->method().' '.$request->path(), ['POST api/create/profit/sale', 'POST api/edit/profit/sale',
             'POST api/sales/order', 'POST api/sales/order/update', 'POST api/sales/order/note', 'POST api/sales/order/media'], true);
     }

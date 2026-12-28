@@ -1166,6 +1166,8 @@ Route::group(['middleware' => ['auth:sanctum','check.permission:Sales,Follow-up 
 
     Route::post('/product/retail-price' , [Products::class,'updateRetailPrice']);
     Route::post('/products/paste-suggestions' , [Products::class,'pasteSuggestions']);
+    Route::post('/products/sentence-transcription', [Products::class, 'transcribeSaleSentence'])
+        ->middleware('check.permission:Sales');
     Route::post('/products/paste-alias' , [Products::class,'storePasteAlias']);
     Route::post('/products/ocr-text' , [Products::class,'ocrText']);
   });
