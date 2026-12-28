@@ -15,11 +15,13 @@ use App\Models\SubCategory;
 use App\Models\SubCategoryProduct;
 use App\Models\ViewImageProduct;
 use App\Services\ProductStockService;
+use App\Support\InstantSaleSentence;
 use App\Support\ProductSearchFilter;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -29,7 +31,6 @@ class Products extends Controller
 {
     private array $pasteStopWords = [
         'عدد', 'كمية', 'حبة', 'حبه', 'قطع', 'قطعة', 'قطعه',
-        'عادي', 'كبير', 'كبيرة', 'صغير', 'صغيرة',
     ];
 
     public function allProducts(Request $request){
@@ -147,7 +148,19 @@ class Products extends Controller
             'text' => 'required|string|max:10000',
             'customer_id' => 'nullable|integer|exists:customers,id',
             'seller_id' => 'nullable|integer|exists:sellers,id',
+            'store_section_id' => 'nullable|string|max:255',
         ]);
+
+        $requests = InstantSaleSentence::lines($data['text']);
+        if (count($requests) > 30) {
+            throw ValidationException::withMessages(['text' => __('sales_sentence.too_many_items')]);
+        }
+        if (collect($requests)->contains(fn ($line) => $line['quantity'] < 1 || $line['quantity'] > 999999)) {
+            throw ValidationException::withMessages(['text' => __('sales_sentence.invalid_quantity')]);
+        }
+        if ($requests === []) {
+            return response()->json(['status' => 'success', 'lines' => []]);
+        }
 
         $stockService = app(ProductStockService::class);
         $settings = $this->personProductSettingsForRequest($request);
@@ -164,6 +177,7 @@ class Products extends Controller
             ->get([
                 'id',
                 'nameAr',
+                'nameEng',
                 'stock',
                 'normailPrice',
                 'wholesalePrice',
@@ -174,36 +188,39 @@ class Products extends Controller
                 'store_section_id',
             ])
             ->reject(fn ($product) => (bool) ($settings->get($product->id)?->is_hidden ?? false))
-            ->values();
+            ->keyBy('id');
 
-        $aliasRows = ProductAliasMapping::query()
-            ->with('product:id,nameAr,product_code')
+        $filter = $this->parseStoreSectionFilter($request->input('store_section_id'));
+        if ($filter['ids'] !== [] || $filter['include_none']) {
+            $products = $products->filter(fn ($product) => $product->store_section_id === null
+                ? $filter['include_none'] : in_array((int) $product->store_section_id, $filter['ids'], true));
+        }
+
+        $aliasRows = Schema::hasTable('product_alias_mappings') ? ProductAliasMapping::query()
+            ->whereIn('normalized_alias', array_map(fn ($line) => $this->normalizeAlias($line['search_text']), $requests))
             ->get()
-            ->groupBy('normalized_alias');
+            ->groupBy('normalized_alias') : collect();
 
-        $lines = collect(preg_split('/\R/u', $data['text']))
-            ->map(fn ($line) => trim((string) $line))
-            ->filter()
-            ->values()
-            ->map(function (string $line, int $index) use ($products, $settings, $stockService, $aliasRows, $canViewCostPrice) {
-                $parsed = $this->parsePasteLine($line);
+        $searchFields = $products->map(fn ($product) => $this->normalizeAlias(implode(' ', $this->productSearchFields($product))));
+        $formatted = [];
+        $lines = collect($requests)->map(function (array $parsed, int $index) use ($products, $searchFields, $settings, $stockService, $aliasRows, $canViewCostPrice, &$formatted) {
                 $normalized = $this->normalizeAlias($parsed['search_text']);
                 $tokens = $this->pasteTokens($parsed['search_text']);
                 $suggestions = [];
 
                 foreach (($aliasRows->get($normalized) ?? collect()) as $alias) {
-                    $product = $products->firstWhere('id', $alias->product_id);
+                    $product = $products->get($alias->product_id);
                     if ($product) {
                         $suggestions[$product->id] = [
-                            'score' => 1000 + (int) $alias->times_used,
+                            'score' => 1000 + min(999, (int) $alias->times_used),
                             'reason' => 'تعلم سابق',
-                            'product' => $this->formatSaleProduct($product, $stockService, $settings, $canViewCostPrice),
+                            'id' => $product->id,
                         ];
                     }
                 }
 
                 foreach ($products as $product) {
-                    $score = $this->scoreProductForPaste($product, $tokens, $parsed['search_text']);
+                    $score = $this->scoreProductForPaste($product, $searchFields[$product->id], $tokens, $normalized);
                     if ($score <= 0) {
                         continue;
                     }
@@ -212,7 +229,7 @@ class Products extends Controller
                         $suggestions[$product->id] = [
                             'score' => $score,
                             'reason' => 'تشابه الاسم والكلمات',
-                            'product' => $this->formatSaleProduct($product, $stockService, $settings, $canViewCostPrice),
+                            'id' => $product->id,
                         ];
                     }
                 }
@@ -221,11 +238,17 @@ class Products extends Controller
                     ->sortByDesc('score')
                     ->take(5)
                     ->values()
+                    ->map(function ($row) use ($products, $stockService, $settings, $canViewCostPrice, &$formatted) {
+                        $id = $row['id'];
+                        $formatted[$id] ??= $this->formatSaleProduct($products[$id], $stockService, $settings, $canViewCostPrice);
+
+                        return ['score' => $row['score'], 'reason' => $row['reason'], 'product' => $formatted[$id]];
+                    })
                     ->all();
 
                 return [
                     'index' => $index,
-                    'raw_line' => $line,
+                    'raw_line' => $parsed['raw_line'],
                     'search_text' => $parsed['search_text'],
                     'quantity' => $parsed['quantity'],
                     'normalized_alias' => $normalized,
@@ -247,6 +270,11 @@ class Products extends Controller
         ]);
 
         $normalized = $this->normalizeAlias($data['alias_text']);
+        if ($normalized === '') {
+            throw ValidationException::withMessages(['alias_text' => __('sales_sentence.invalid_alias')]);
+        }
+        abort_unless(Schema::hasTable('product_alias_mappings'), 503);
+        Product::query()->where('is_sale_blocked', false)->findOrFail($data['product_id']);
         $userId = auth()->id();
 
         $mapping = ProductAliasMapping::query()->firstOrNew([
@@ -344,54 +372,36 @@ class Products extends Controller
         return collect();
     }
 
-    private function parsePasteLine(string $line): array
-    {
-        $text = $this->normalizeDigits($line);
-        $quantity = 1;
-        foreach ([
-            '/(?:عدد|كمية|qty|quantity)\s*[:：]?\s*(\d+)/iu',
-            '/[xX×]\s*(\d+)\s*$/u',
-            '/(\d+)\s*(?:حبة|حبه|قطع|قطعة|قطعه)\s*$/u',
-        ] as $pattern) {
-            if (preg_match($pattern, $text, $matches)) {
-                $quantity = max(1, (int) ($matches[1] ?? 1));
-                $text = trim(preg_replace($pattern, '', $text) ?? $text);
-                break;
-            }
-        }
-
-        $text = trim(preg_replace('/\s+/u', ' ', str_replace(['-', '–', '—'], ' ', $text)) ?? $text);
-
-        return [
-            'search_text' => $text,
-            'quantity' => $quantity,
-        ];
-    }
-
-    private function scoreProductForPaste(Product $product, array $tokens, string $query): int
+    private function scoreProductForPaste(Product $product, string $fullHaystack, array $tokens, string $fullQuery): int
     {
         if (empty($tokens)) {
             return 0;
         }
 
-        $fields = $this->productSearchFields($product);
-        $fullHaystack = $this->normalizeAlias(implode(' ', $fields));
-        $fullQuery = $this->normalizeAlias($query);
+        if ($fullQuery === $this->normalizeAlias((string) $product->product_code)) {
+            return 10000;
+        }
+
         $score = Str::contains($fullHaystack, $fullQuery) ? 120 : 0;
         $matched = 0;
+        $anchor = collect($tokens)->first(fn ($token) => ! preg_match('/\d/u', $token)
+            && ! in_array($token, ['فولت', 'volt', 'v', 'واط', 'وات', 'w', 'امبير', 'amp', 'ah'], true));
 
         foreach ($tokens as $token) {
             $aliases = $this->tokenAliases($token);
             $tokenMatched = false;
             foreach ($aliases as $alias) {
                 $normalizedAlias = $this->normalizeAlias($alias);
-                if ($normalizedAlias !== '' && Str::contains($fullHaystack, $normalizedAlias)) {
+                $matches = preg_match('/\d/u', $normalizedAlias)
+                    ? preg_match('/(?<![0-9])'.preg_quote($normalizedAlias, '/').'(?![0-9])/u', $fullHaystack)
+                    : Str::contains($fullHaystack, $normalizedAlias);
+                if ($normalizedAlias !== '' && $matches) {
                     $score += preg_match('/\d/u', $token) ? 80 : 35;
                     $tokenMatched = true;
                     break;
                 }
             }
-            if (preg_match('/\d/u', $token) && ! $tokenMatched) {
+            if (! $tokenMatched && ($token === $anchor || preg_match('/\d/u', $token))) {
                 return 0;
             }
             if ($tokenMatched) {
@@ -399,7 +409,7 @@ class Products extends Controller
             }
         }
 
-        $required = max(1, (int) ceil(count($tokens) * 0.6));
+        $required = (int) ceil(count($tokens) * 0.75);
         return $matched >= $required ? $score + ($matched * 10) : 0;
     }
 
@@ -407,9 +417,8 @@ class Products extends Controller
     {
         $fields = [
             (string) $product->nameAr,
+            (string) $product->nameEng,
             (string) $product->product_code,
-            (string) $product->id,
-            (string) ($product->storeSection?->name ?? ''),
         ];
 
         foreach ($product->sizes ?? [] as $size) {
@@ -439,10 +448,15 @@ class Products extends Controller
 
     private function tokenAliases(string $token): array
     {
-        return match ($this->normalizeAlias($token)) {
+        $token = preg_replace('/^ال(?=\p{Arabic}{3})/u', '', $token) ?? $token;
+
+        return match ($token) {
             'لوحة', 'لوحه' => ['لوحة', 'لوحه', 'كومبيوتر', 'كمبيوتر', 'كنترولر', 'controller'],
             'w', 'وات', 'واط' => ['w', 'وات', 'واط'],
-            'فحمات', 'فحمه', 'فحمة' => ['فحمات', 'فحمة', 'فحمه', 'فرامل', 'بريك', 'brake'],
+            'فحمات', 'فحمه', 'فرامل', 'بريك', 'brake' => ['فحمات', 'فحمة', 'فرامل', 'بريك', 'brake'],
+            'داخليه', 'تيوب', 'tube' => ['داخلية', 'تيوب', 'تيوب داخلي', 'inner tube', 'tube'],
+            'خلفي', 'خلفيه', 'rear' => ['خلفي', 'خلفية', 'rear', 'back'],
+            'امامي', 'اماميه', 'front' => ['أمامي', 'أمامية', 'front'],
             'مربع' => ['مربع', 'مربعة', 'square'],
             'ضوء', 'ضو' => ['ضوء', 'ضو', 'ليت', 'لمبة', 'لمبه', 'كشاف', 'light'],
             'مدور' => ['مدور', 'دائري', 'دائرة', 'round'],
@@ -464,23 +478,13 @@ class Products extends Controller
 
     private function normalizeAlias(string $text): string
     {
-        $text = mb_strtolower($this->normalizeDigits($text));
+        $text = mb_strtolower(InstantSaleSentence::normalizeDigits($text));
         $text = preg_replace('/[\x{064B}-\x{065F}\x{0670}]/u', '', $text) ?? $text;
         $text = str_replace(['أ', 'إ', 'آ'], 'ا', $text);
         $text = str_replace('ى', 'ي', $text);
         $text = str_replace(['ة'], 'ه', $text);
         $text = preg_replace('/[^\p{Arabic}a-z0-9]+/iu', ' ', $text) ?? $text;
         return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
-    }
-
-    private function normalizeDigits(string $text): string
-    {
-        return strtr($text, [
-            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
-            '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
-            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
-            '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
-        ]);
     }
 
     private function formatSaleProduct(Product $product, ProductStockService $stockService, $settings, bool $includeCostPrice = false): array

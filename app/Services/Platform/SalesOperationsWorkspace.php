@@ -11,6 +11,7 @@ final class SalesOperationsWorkspace
         'GET api/show/instant/sale', 'GET api/show/profit/sale',
         'POST api/get/product/projects', 'POST api/get/subsales', 'POST api/get/instant/sale/invoice',
         'GET api/instant/sale/customer-product-prices',
+        'POST api/products/paste-suggestions',
         'GET api/suspended/instant/sales', 'GET api/suspended/instant/sale', 'GET api/suspended/instant/sale/history',
         'GET api/sales/daily-sessions/open', 'GET api/sales/daily-sessions/today-overview', 'GET api/sales/daily-sessions',
         'GET api/sales/daily-reopen/pending',
@@ -22,6 +23,7 @@ final class SalesOperationsWorkspace
 
     public const WRITES = [
         'POST api/create/instant/sale', 'POST api/edit/instant/sale', 'POST api/cancel/instant/sale',
+        'POST api/products/paste-alias',
         'POST api/create/profit/sale', 'POST api/edit/profit/sale', 'POST api/cancel/profit/sale',
         'POST api/suspended/instant/sale', 'POST api/suspended/instant/sale/note',
         'POST api/suspended/instant/sale/complete', 'POST api/suspended/instant/sale/cancel',

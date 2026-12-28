@@ -69,6 +69,49 @@ class SalesOperationsWorkspaceTest extends Phase8StorefrontTestCase
         return $this->anchors[$store]->query('SELECT * FROM '.$table.' ORDER BY id')->fetchAll(\PDO::FETCH_ASSOC);
     }
 
+    public function test_sentence_suggestions_confirm_dictionary_names_in_the_selected_store_without_creating_sales(): void
+    {
+        foreach ($this->stores as $store) {
+            app(TenantExecution::class)->run($store, function () {
+                if (! \Illuminate\Support\Facades\Schema::hasTable('product_alias_mappings')) {
+                    (require database_path('migrations/2026_07_14_000001_create_product_alias_mappings_table.php'))->up();
+                }
+                DB::table('products')->insert([
+                    ['id' => 100, 'nameAr' => 'تيوب 26', 'product_code' => 'TUBE-26', 'stock' => 10, 'is_sale_blocked' => false],
+                    ['id' => 101, 'nameAr' => 'تيوب 126', 'product_code' => 'TUBE-126', 'stock' => 8, 'is_sale_blocked' => false],
+                    ['id' => 102, 'nameAr' => 'فرامل خلفية هيدروليك', 'product_code' => 'REAR-H', 'stock' => 2, 'is_sale_blocked' => false],
+                    ['id' => 103, 'nameAr' => 'فرامل خلفية ميكانيك', 'product_code' => 'REAR-M', 'stock' => 4, 'is_sale_blocked' => false],
+                    ['id' => 104, 'nameAr' => 'شاحن 84 فولت', 'product_code' => 'CH-84', 'stock' => 4, 'is_sale_blocked' => false],
+                    ['id' => 105, 'nameAr' => 'بطارية 84 فولت', 'product_code' => 'BAT-84', 'stock' => 4, 'is_sale_blocked' => false],
+                ]);
+            });
+        }
+
+        $text = ['text' => 'حط داخليتين ٢٦ وبريك خلفي، الدفع كاش'];
+        $suggestions = $this->write('products/paste-suggestions', $text, (string) Str::uuid())->assertOk()
+            ->assertJsonCount(2, 'lines')->assertJsonPath('lines.0.quantity', 2)
+            ->assertJsonPath('lines.0.suggestions.0.product.id', 100)
+            ->assertJsonCount(1, 'lines.0.suggestions')
+            ->assertJsonCount(2, 'lines.1.suggestions');
+        $this->assertSame('بريك خلفي', $suggestions->json('lines.1.search_text'));
+        $this->write('products/paste-suggestions', ['text' => 'حط شاحنين 84 فولت'], (string) Str::uuid())->assertOk()
+            ->assertJsonPath('lines.0.quantity', 2)->assertJsonCount(1, 'lines.0.suggestions')
+            ->assertJsonPath('lines.0.suggestions.0.product.id', 104);
+        $this->write('products/paste-suggestions', ['text' => 'عدد 0 تيوب'], (string) Str::uuid())->assertUnprocessable();
+        $key = (string) Str::uuid();
+        $alias = ['alias_text' => 'تيوب الورشة', 'product_id' => 100];
+        $this->write('products/paste-alias', $alias, $key)->assertOk();
+        $this->write('products/paste-alias', $alias, $key)->assertOk();
+        $this->assertSame(1, (int) $this->rows('product_alias_mappings')[0]['times_used']);
+        $this->assertCount(0, $this->rows('product_alias_mappings', 'b'));
+        $this->write('products/paste-suggestions', ['text' => 'تيوب الورشة'], (string) Str::uuid())->assertOk()
+            ->assertJsonPath('lines.0.suggestions.0.product.id', 100);
+        $this->write('products/paste-suggestions', ['text' => 'تيوب الورشة'], (string) Str::uuid(), 'b')->assertOk()
+            ->assertJsonPath('lines.0.suggestions', []);
+        $this->assertCount(0, $this->rows('instant_sales'));
+        $this->assertCount(0, $this->rows('instant_sales', 'b'));
+    }
+
     public function test_open_sale_retry_edit_and_cancel_preserve_stock_money_and_shop_isolation(): void
     {
         $key = (string) Str::uuid();
