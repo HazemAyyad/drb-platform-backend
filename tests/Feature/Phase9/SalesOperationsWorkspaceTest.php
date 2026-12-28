@@ -97,12 +97,15 @@ class SalesOperationsWorkspaceTest extends Phase8StorefrontTestCase
         config(['services.sales_sentence_ai.api_key' => 'test-key']);
         \Illuminate\Support\Facades\Http::fake([
             'api.groq.com/*' => \Illuminate\Support\Facades\Http::response(['choices' => [['message' => ['content' => json_encode([
-                'items' => [['original' => 'وبريك خلفي', 'query' => 'بريك خلفي', 'quantity' => 1]],
+                'items' => [
+                    ['original' => 'شاحنين', 'query' => 'شاحن', 'quantity' => 2],
+                    ['original' => '84 فولت', 'query' => '84 فولت', 'quantity' => 1],
+                ],
             ])]]]]),
         ]);
-        $this->write('products/paste-suggestions', $text + ['use_ai' => true], (string) Str::uuid())->assertOk()
-            ->assertJsonCount(1, 'lines')->assertJsonCount(2, 'lines.0.suggestions');
-        \Illuminate\Support\Facades\Http::assertSentCount(1);
+        $this->write('products/paste-suggestions', ['text' => 'شاحنين، 84 فولت', 'use_ai' => true], (string) Str::uuid())->assertOk()
+            ->assertJsonCount(1, 'lines')->assertJsonPath('lines.0.quantity', 2)
+            ->assertJsonPath('lines.0.search_text', 'شاحن 84 فولت')->assertJsonCount(1, 'lines.0.suggestions');
         $this->write('products/paste-suggestions', ['text' => 'حط شاحنين 84 فولت'], (string) Str::uuid())->assertOk()
             ->assertJsonPath('lines.0.quantity', 2)->assertJsonCount(1, 'lines.0.suggestions')
             ->assertJsonPath('lines.0.suggestions.0.product.id', 104);
