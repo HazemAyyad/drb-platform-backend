@@ -17,8 +17,9 @@ final class SalesSentenceAi
                 ->withOptions(['allow_redirects' => false])
                 ->attach('file', $audio->get(), 'sales-sentence.m4a')
                 ->post('https://api.groq.com/openai/v1/audio/transcriptions', [
-                    'model' => 'whisper-large-v3-turbo', 'language' => 'ar',
-                    'response_format' => 'json', 'temperature' => 0,
+                    'model' => 'whisper-large-v3', 'language' => 'ar',
+                    'response_format' => 'verbose_json', 'temperature' => 0,
+                    'prompt' => 'إملاء فاتورة قطع دراجات وسكوترات باللهجة الفلسطينية. مصطلحات شائعة: فحمات تكترو، بريك خلفي، شاحن، تيوب، بطارية، فولت، أمبير، مقاس، حبة، عدد. اكتب الكلام المسموع فقط.',
                 ]);
         } catch (ConnectionException) {
             abort(503, __('sales_sentence.ai_unavailable'));
@@ -26,7 +27,11 @@ final class SalesSentenceAi
         abort_if($response->status() === 429, 429, __('sales_sentence.ai_limit'));
         abort_unless($response->successful(), 503, __('sales_sentence.ai_unavailable'));
         $text = $response->json('text');
-        abort_unless(is_string($text) && trim($text) !== '', 422, __('sales_sentence.ai_unavailable'));
+        $segments = $response->json('segments', []);
+        $hasSpeech = is_array($segments) && collect($segments)->contains(fn ($segment) => is_array($segment)
+            && filled($segment['text'] ?? null) && (float) ($segment['no_speech_prob'] ?? 1) < 0.6
+            && (float) ($segment['avg_logprob'] ?? -2) >= -1.2);
+        abort_unless(is_string($text) && trim($text) !== '' && $hasSpeech, 422, __('sales_sentence.audio_unclear'));
 
         return mb_substr(trim($text), 0, 2000);
     }
