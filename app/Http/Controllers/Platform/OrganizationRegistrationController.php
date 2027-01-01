@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Platform;
 
 use App\Http\Controllers\Controller;
 use App\Services\Platform\OrganizationRegistration;
+use App\Services\Platform\StoreActivity;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 final class OrganizationRegistrationController extends Controller
@@ -16,6 +18,7 @@ final class OrganizationRegistrationController extends Controller
             'owner_name' => 'required|string|max:255',
             'email' => 'required|email|max:255',
             'password' => 'required|string|min:12|max:72|confirmed',
+            'preferred_business_type' => ['sometimes', 'string', Rule::in(StoreActivity::TYPES)],
         ]);
         if (strlen($data['password']) > 72) {
             throw ValidationException::withMessages(['password' => 'كلمة المرور طويلة جدًا.']);

@@ -2,6 +2,7 @@
 
 namespace App\Tenancy\Operations;
 
+use App\Services\Platform\StoreActivity;
 use App\Models\Platform\TenantSchemaVersion;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Artisan;
@@ -17,6 +18,15 @@ class TenantMigrator
             throw new OperationFailed('tenant_migration_failed');
         }
         $files = glob(database_path('migrations/*.php'));
+        $workspace = StoreActivity::workspace($context->store());
+        if (in_array($workspace, ['supermarket', 'restaurant'], true)) {
+            $path = 'database/modules/'.$workspace;
+            if (Artisan::call('migrate', ['--database' => $context->connectionName(),
+                '--path' => $path, '--force' => true]) !== 0) {
+                throw new OperationFailed($workspace.'_migration_failed');
+            }
+            $files = array_merge($files, glob(base_path($path.'/*.php')));
+        }
         sort($files);
         $hash = hash_init('sha256');
         $names = [];

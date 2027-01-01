@@ -45,6 +45,7 @@ Route::post('auth/organization-registration/resend', [OrganizationRegistrationCo
 Route::post('auth/logout', [Identity::class, 'logout']);
 Route::post('auth/logout-all', [Identity::class, 'logoutAll']);
 Route::get('me', [Identity::class, 'me']);
+Route::match(['get', 'patch'], 'me/profile', [Identity::class, 'selfProfile']);
 Route::get('stores', [Identity::class, 'stores']);
 Route::get('organizations/{organization}/stores', [OrganizationStoresController::class, 'index'])->whereUuid('organization');
 Route::patch('organizations/{organization}/profile', [OrganizationStoresController::class, 'updateOrganization'])->whereUuid('organization');

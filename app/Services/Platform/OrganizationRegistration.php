@@ -50,6 +50,9 @@ final class OrganizationRegistration
             'created_at' => now(),
             'updated_at' => now(),
         ];
+        if (isset($data['preferred_business_type'])) {
+            $attributes['preferred_business_type'] = $data['preferred_business_type'];
+        }
         // Give the same response for a new address and an existing platform identity.
         if (! PlatformUser::where('email', $data['email'])->exists()) {
             $this->rows()->insert($attributes);
@@ -94,7 +97,9 @@ final class OrganizationRegistration
                     'billing_email' => $owner->email,
                     'status' => 'active',
                     'new_store_plan_id' => $plan->id,
-                ]);
+                ] + (isset($pending->preferred_business_type)
+                    ? ['preferred_business_type' => $pending->preferred_business_type]
+                    : []));
                 OrganizationMembership::create([
                     'organization_id' => $organization->id,
                     'platform_user_id' => $owner->id,

@@ -67,6 +67,8 @@ class EnsureApplicationMode
         }
         if (config('platform.mode') === 'platform'
             && (in_array($request->method().' '.$request->path(), config('platform.tenant_routes', []), true)
+                || \App\Services\Platform\SupermarketWorkspace::matches($request)
+                || \App\Services\Platform\RestaurantWorkspace::matches($request)
                 || EmployeeOperationsWorkspace::action($request) !== null
                 || \App\Services\Platform\EmployeeView::entering($request)
                 || EmployeePrivateMedia::matches($request)

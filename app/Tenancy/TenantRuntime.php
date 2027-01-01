@@ -81,6 +81,16 @@ final class TenantRuntime
                 $store = $membership->store;
             }
             $this->assertSelectors($request, $store->id, $store->organization_id);
+            $workspace = match (true) {
+                \App\Services\Platform\SupermarketWorkspace::matches($request) => 'supermarket',
+                \App\Services\Platform\RestaurantWorkspace::matches($request) => 'restaurant',
+                default => null,
+            };
+            if ($workspace !== null
+                && ($support || \App\Services\Platform\StoreActivity::workspace($store) !== $workspace
+                    || ! in_array($membership->role, ['owner', 'manager', 'employee'], true))) {
+                throw new TenantAccessDenied($workspace.'_access_denied');
+            }
             if ($support) {
                 $context->activateSupport($store, $support, $token);
                 // Log the attempt before any tenant connection or side effect.
@@ -115,7 +125,11 @@ final class TenantRuntime
             Auth::shouldUse('sanctum');
             $request->setUserResolver(fn ($guard = null) => Auth::guard($guard ?: 'sanctum')->user());
             $token->forceFill(['last_used_at' => now()])->save();
-            $response = app(EmployeeOperationsWorkspace::class)->handle($request, $next);
+            $response = match ($workspace) {
+                'supermarket' => app(\App\Services\Platform\SupermarketWorkspace::class)->handle($request, $context),
+                'restaurant' => app(\App\Services\Platform\RestaurantWorkspace::class)->handle($request, $context),
+                default => app(EmployeeOperationsWorkspace::class)->handle($request, $next),
+            };
             if ($request->isMethod('POST') && $request->path() === 'api/me'
                 && $request->header('X-Store-Bootstrap') === '1' && ! $support
                 && $response instanceof JsonResponse && $response->isSuccessful()

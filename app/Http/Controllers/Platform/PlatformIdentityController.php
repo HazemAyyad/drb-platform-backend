@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Platform;
 
+use App\Services\Platform\StoreActivity;
+
 use App\Http\Controllers\Controller;
 use App\Models\Platform\PlatformAuditLog;
 use App\Models\Platform\OrganizationMembership;
@@ -76,6 +78,52 @@ class PlatformIdentityController extends Controller
         return response()->json(['status' => 'success']);
     }
 
+    public function selfProfile(Request $request, PlatformApiContext $context)
+    {
+        $user = $context->user;
+        if ($request->isMethod('patch')) {
+            $data = $request->validate([
+                'photo_base64' => 'present|nullable|string|max:262144',
+            ]);
+            $photo = $data['photo_base64'] === null ? null
+                : $this->selfPhoto($data['photo_base64']);
+            $user->forceFill(['photo_base64' => $photo])->save();
+            app(PlatformAudit::class)->record('identity.self_photo_updated', $user);
+        }
+
+        return response()->json(['user' => [
+            'id' => $user->id, 'name' => $user->name, 'email' => $user->email,
+            'phone' => $user->phone, 'photo_base64' => $user->photo_base64,
+        ]]);
+    }
+
+    private function selfPhoto(string $base64): string
+    {
+        $bytes = base64_decode($base64, true);
+        $size = $bytes === false ? false : @getimagesizefromstring($bytes);
+        if (! $size || strlen($bytes) > 196608 || max($size[0], $size[1]) > 1024
+            || ! in_array($size['mime'], ['image/png', 'image/jpeg', 'image/webp'], true)) {
+            throw ValidationException::withMessages(['photo_base64' => 'اختر صورة PNG أو JPEG أو WebP صالحة.']);
+        }
+        $source = @imagecreatefromstring($bytes);
+        if ($source === false) {
+            throw ValidationException::withMessages(['photo_base64' => 'تعذّر قراءة الصورة.']);
+        }
+        $ratio = min(1, 240 / max($size[0], $size[1]));
+        $width = max(1, (int) round($size[0] * $ratio));
+        $height = max(1, (int) round($size[1] * $ratio));
+        $target = imagecreatetruecolor($width, $height);
+        imagefill($target, 0, 0, imagecolorallocate($target, 255, 255, 255));
+        imagecopyresampled($target, $source, 0, 0, 0, 0, $width, $height, $size[0], $size[1]);
+        ob_start();
+        imagepng($target);
+        $png = ob_get_clean();
+        imagedestroy($source);
+        imagedestroy($target);
+
+        return base64_encode($png);
+    }
+
     public function logoutAll(PlatformApiContext $context)
     {
         DB::connection('platform')->transaction(function () use ($context): void {
@@ -117,6 +165,8 @@ class PlatformIdentityController extends Controller
             $lastEnteredAt = $lastEntries->get($membership->id);
             $rows[] = ['id' => $store->id, 'organization_id' => $store->organization_id,
                 'organization_name' => $store->organization?->name, 'name' => $store->name,
+                'business_type' => $store->business_type,
+                'workspace' => StoreActivity::workspace($store),
                 'display_name' => $brand?->customized ? $brand->display_name : $store->name,
                 'branding' => $branding->pickerPayload($store, $brand),
                 'last_entered_at' => $lastEnteredAt === null ? null : Carbon::parse($lastEnteredAt)->toISOString(),
@@ -125,7 +175,10 @@ class PlatformIdentityController extends Controller
 
         return response()->json([
             'stores' => $rows,
-            'owned_organizations' => OrganizationStoresController::ownedBy($context->user)->orderBy('name')->get(['id', 'name']),
+            'owned_organizations' => OrganizationStoresController::ownedBy($context->user)->orderBy('name')->get()
+                ->map(fn ($organization) => $organization->only(['id', 'name', 'preferred_business_type']) + [
+                    'creatable_business_types' => StoreActivity::creatable(),
+                ]),
             'store_invitation_expires_at' => StoreInvitation::where('email', strtolower($context->user->email))
                 ->whereIn('status', ['pending', 'accepting'])->where('expires_at', '>', now())
                 ->orderByDesc('expires_at')->first(['expires_at'])?->expires_at,
@@ -141,6 +194,7 @@ class PlatformIdentityController extends Controller
         $extra = [];
         if (request()->header('X-Store-Bootstrap') === '1') {
             $membership = app(StoreIdentity::class)->member($context->user, $store);
+            $extra['workspace'] = StoreActivity::workspace($membership->store);
             $extra['branding'] = app(Branding::class)->payload($membership->store);
             $logo = $extra['branding']['logo_base64'] ?? null;
             if (is_string($logo) && $logo !== '' && hash_equals(hash('sha256', $logo),
@@ -160,6 +214,7 @@ class PlatformIdentityController extends Controller
         $membership = app(StoreIdentity::class)->member($context->user, $store);
 
         return response()->json(['store' => $membership->store, 'role' => $membership->role,
+            'workspace' => StoreActivity::workspace($membership->store),
             'branding' => app(Branding::class)->payload($membership->store), 'api_prefix' => '/api', 'store_token_required' => true]);
     }
 

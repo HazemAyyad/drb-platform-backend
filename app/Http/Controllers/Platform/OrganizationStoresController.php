@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Platform;
 
+use App\Services\Platform\StoreActivity;
+use Illuminate\Validation\Rule;
+
 use App\Http\Controllers\Controller;
 use App\Models\Platform\Organization;
 use App\Models\Platform\OrganizationMembership;
@@ -49,6 +52,8 @@ class OrganizationStoresController extends Controller
         return response()->json([
             'organization' => $org->only(['id', 'name', 'billing_email']) + [
                 'plan' => $plan?->only(['name', 'price_minor', 'is_active']),
+                'preferred_business_type' => $org->preferred_business_type,
+                'creatable_business_types' => StoreActivity::creatable(),
             ],
             'can_create' => $enabled && $plan?->is_active === true,
             'stores' => $stores->map(function (Store $store) use ($memberships, $runs, $brands, $branding, $context, $enabled) {
@@ -64,6 +69,7 @@ class OrganizationStoresController extends Controller
                 }
 
                 return $store->only(['id', 'name', 'slug', 'status', 'timezone', 'currency', 'contact_email', 'contact_phone']) + [
+                    'business_type' => $store->business_type,
                     'branding' => $branding->pickerPayload($store, $brands->get($store->id)),
                     'provision_status' => $run?->status,
                     'can_manage' => $canManage,
@@ -99,10 +105,12 @@ class OrganizationStoresController extends Controller
             'slug' => ['required', 'string', 'max:80', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/D'],
             'timezone' => 'required|timezone',
             'currency' => 'required|in:ILS,USD,JOD',
+            'business_type' => ['sometimes', 'string', Rule::in(StoreActivity::creatable())],
         ] + $this->contactRules());
         $logo = $this->takeLogo($data);
         $id = strtolower($data['request_id']);
         unset($data['request_id']);
+        $data['business_type'] ??= 'retail';
 
         try {
             $run = DB::connection('platform')->transaction(function () use ($organization, $context, $data, $logo, $id, $resources, $operations) {
@@ -128,7 +136,7 @@ class OrganizationStoresController extends Controller
                 if (Store::where('slug', $data['slug'])->exists()) {
                     throw $this->slugTaken();
                 }
-                $store = new Store($data + ['organization_id' => $org->id, 'business_type' => 'retail']);
+                $store = new Store($data + ['organization_id' => $org->id]);
                 $store->id = $id;
                 $store->save();
                 if ($logo !== null) {
